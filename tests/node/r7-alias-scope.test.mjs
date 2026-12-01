@@ -31,7 +31,7 @@ const flush = (ms = 30) => new Promise(r => setTimeout(r, ms));
 
 // ---- the cast: guards who share a label, each always at one place (or off the map near one).
 const guard = (id, name, place, extra = {}) => ({
-    id, name, unknownAs: 'a guard', personality: { summary: `${name}, a town guard.` },
+    schema: 2, id, name, unknownAs: 'a guard', identity: { gist: `${name}, a town guard.` },
     schedule: [{ place, activity: 'standing guard', from: '00:00', to: '23:59', importance: 'high' }], ...extra,
 });
 const BRAN = (place = SQUARE) => guard('guard_a', 'Bran', place);
@@ -170,7 +170,7 @@ test('R7.2b the "Which one?" notice never leaks a name the player has not learne
     assert.deepEqual(notices, ['Which one? a guard (Village Square), a guard (River Docks)'], '/ws-find: the same text as a notice');
     for (const t of [...reasons, ...notices, JSON.stringify(c.chat.map(m => m.extra?.[FOUND] ?? []))]) assert.doesNotMatch(t, REAL, t);
     // Bran's name learned: the notice may say it; Tobin's never.
-    c.chat[k].extra[NPC] = [{ type: 'npc_name', id: 'guard_a', who: 'player', source: 'bracket', swipe: 0 }];
+    c.chat[k].extra[NPC] = [{ type: 'npc_name', v: 2, id: 'guard_a', who: 'player', source: 'bracket', swipe: 0 }];
     const after = (await bracket(c, '[find] a guard')).r.note;
     assert.equal(after, 'Which one? Bran (Village Square), a guard (River Docks)');
     assert.doesNotMatch(after, /Tobin/);

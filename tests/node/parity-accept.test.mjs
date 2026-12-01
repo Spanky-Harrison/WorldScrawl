@@ -69,7 +69,7 @@ function msg(stamps = []) {
     return { mes: 'Hesk is here.', is_user: false, swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_mid: 'm', [NPC_KEY]: stamps } };
 }
 function appearance({ intent, fields = 'body', layer = {}, lasts = null, start = 0, owner = '' }) {
-    const o = scene.makeOwner({ id: 'hesk', intent, fields, layer, lasts, start, message: 'm', swipe: 0, chatId: 'c1' });
+    const o = scene.makeOwner({ id: 'hesk', intent, fields, layer, lasts, start, message: 'm', swipe: 0, chatId: 'c1' }); o.v = 2; // as addNpcStamp stores it
     if (owner) { o.owner = owner; o.identity.owner = owner; }
     return o;
 }
@@ -134,7 +134,7 @@ test('chat Turn off and the map channel share settleNpc, and Undo does not put t
     assert.equal(o.off, true);
     assert.equal(npcAt(c.chat, 0, [HESK], 'hesk').body, 'sturdy');
     assert.equal(prompts.filter(p => !/Looks line/.test(p)).length, 0);
-    gui.postMessage({ type: 'npc_decide', chatId: 'c1', req: 7, identity: o.identity, decisionRev: o.decisionRev, action: 'on', payload: {} });
+    gui.postMessage({ type: 'npc_decide', v: 2, chatId: 'c1', req: 7, identity: o.identity, decisionRev: o.decisionRev, action: 'on', payload: {} });
     await flush();
     assert.equal(o.off, false);
     assert.equal(npcAt(c.chat, 0, [HESK], 'hesk').body, 'a towering woman');
@@ -152,7 +152,7 @@ test('chat Turn off and the map channel share settleNpc, and Undo does not put t
 test('the found row Turn off and Undo go through the chat card', async () => {
     const { c } = boot();
     c.chat = [msg([])];
-    scene.addNpcStamp(c.chat[0], { type: 'npc_found', id: 'hesk', where: 'the bar', place: 'riverton:drowned_rat/bar' });
+    scene.addNpcStamp(c.chat[0], { type: 'npc_found', v: 2, id: 'hesk', where: 'the bar', place: 'riverton:drowned_rat/bar' });
     const found = c.chat[0].extra[NPC_KEY].find(s => s.type === 'npc_found');
     const doc = makeDoc();
     globalThis.document = doc;
@@ -176,13 +176,13 @@ test('automatic rows have Turn off and Undo and no appearance approval', async (
     const { c } = boot();
     c.chat = [msg([])];
     for (const s of [
-        { type: 'npc_memory', id: 'hesk', note: 'she promised a room' },
-        { type: 'npc_follow', id: 'hesk', who: 'player' },
-        { type: 'npc_disposition', id: 'hesk', who: 'player', value: 'friendly', reason: 'a kind word' },
-        { type: 'npc_name', id: 'hesk', who: 'player' },
-        { type: 'npc_rel', id: 'hesk', who: 'player', state: 'met' },
-        { type: 'npc_schedule', id: 'hesk', schedule: [{ activity: 'tending bar' }] },
-        { type: 'npc_fact', id: 'hesk', field: 'fact', text: 'owes a favor' },
+        { type: 'npc_memory', v: 2, id: 'hesk', note: 'she promised a room' },
+        { type: 'npc_follow', v: 2, id: 'hesk', who: 'player' },
+        { type: 'npc_disposition', v: 2, id: 'hesk', who: 'player', value: 'friendly', reason: 'a kind word' },
+        { type: 'npc_name', v: 2, id: 'hesk', who: 'player' },
+        { type: 'npc_rel', v: 2, id: 'hesk', who: 'player', state: 'met' },
+        { type: 'npc_schedule', v: 2, id: 'hesk', schedule: [{ activity: 'tending bar' }] },
+        { type: 'npc_fact', v: 2, id: 'hesk', field: 'fact', text: 'owes a favor' },
     ]) scene.addNpcStamp(c.chat[0], s);
     const doc = makeDoc();
     globalThis.document = doc;
@@ -258,7 +258,7 @@ test('Approve on the chat card wins, and a later Discard from the channel is sta
     renderPatchCards();
     byText(doc, '.worldscrawl_card_btn', 'Approve').click();
     await flush();
-    gui.postMessage({ type: 'npc_decide', chatId: 'c1', req: 9, identity: o.identity, decisionRev: rev, action: 'discard', payload: {} });
+    gui.postMessage({ type: 'npc_decide', v: 2, chatId: 'c1', req: 9, identity: o.identity, decisionRev: rev, action: 'discard', payload: {} });
     await flush();
     assert.equal(o.committed?.layer?.body, 'a towering woman');
     assert.equal(o.candidate, null);
@@ -309,15 +309,15 @@ test('Undo of an earlier lasting owner recomputes, and export is the lasting res
     const first = await scene.exportNpc('hesk', { update: true });
     assert.equal(first.ok, true, first?.error);
     const sent = () => posts.filter(p => p.body?.npc).at(-1).body.npc;
-    assert.equal(sent().appearance.body, 'a towering woman');
-    assert.equal(sent().appearance.outfit, 'a red cloak');
+    assert.equal(sent().appearance.notes, 'a towering woman');
+    assert.equal(sent().outfit.note, 'a red cloak');
     const undone = await scene.settleNpc(c.chat, early.identity, early.decisionRev, 'undo', {});
     assert.equal(undone.ok, true);
     const second = await scene.exportNpc('hesk', { update: true });
     assert.equal(second.ok, true, second?.error);
-    assert.equal(sent().appearance.body, 'sturdy');
-    assert.equal(sent().appearance.outfit, 'a red cloak');
-    assert.equal(posts.filter(p => p.body?.npc).map(p => p.body.npc.appearance.body).filter(b => b === 'a towering woman').length, 1);
+    assert.equal(sent().appearance.notes, 'sturdy');
+    assert.equal(sent().outfit.note, 'a red cloak');
+    assert.equal(posts.filter(p => p.body?.npc).map(p => p.body.npc.appearance.notes).filter(b => b === 'a towering woman').length, 1);
     assert.equal(c.chat[0].extra.worldscrawl_npc_baseline.hesk.body, 'sturdy');
     assert.equal(owners(c.chat).some(s => s.owner === 'ear'), false);
     assert.equal(owners(c.chat).some(s => s.owner === 'lat'), true);
@@ -330,7 +330,7 @@ test('a baseline edit under a lasting owner and a temp is one lasting step, and 
     const temp = commit(appearance({ intent: 'sweaty', fields: 'body', layer: { body: 'a sweaty frame' }, lasts: 60, start: 0, owner: 'tmp' }));
     c.chat = [msg([lasting, temp])];
     c.generateRaw = async (args) => { prompts.push(String(args.prompt)); return '{"body":"broader shoulders, sweaty","outfit":"a red cloak"}'; };
-    const edited = await scene.npcChatEdit({ chatId: 'c1', msg: 0, swipe: 0, id: 'hesk', stamps: [{ type: 'npc_baseline', field: 'body', text: 'broader shoulders' }] });
+    const edited = await scene.npcChatEdit({ chatId: 'c1', msg: 0, swipe: 0, id: 'hesk', stamps: [{ type: 'npc_baseline', v: 2, field: 'body', text: 'broader shoulders' }] });
     assert.equal(edited.ok, true, edited.error);
     const proposal = owners(c.chat).find(s => s.type === 'npc_baseline');
     assert.equal(proposal.committed, null);
@@ -361,8 +361,8 @@ test('a baseline edit under a lasting owner and a temp is one lasting step, and 
     const exported = await scene.exportNpc('hesk', { update: true });
     assert.equal(exported.ok, true, exported?.error);
     const sentNpc = () => posts.filter(p => p?.npc).at(-1).npc;
-    assert.equal(sentNpc().appearance.body, 'broader shoulders');
-    assert.equal(sentNpc().appearance.outfit, 'a red cloak');
+    assert.equal(sentNpc().appearance.notes, 'broader shoulders');
+    assert.equal(sentNpc().outfit.note, 'a red cloak');
     assert.equal(JSON.stringify(sentNpc()).includes('sweaty'), false);
     assert.equal(c.chat[0].extra.worldscrawl_npc_baseline.hesk.body, 'sturdy');
 });
@@ -445,7 +445,7 @@ test('a late completion after discard or a swipe is not stored, and a failed edi
 test('start is assigned on the uncommitted proposal and approval does not move it', async () => {
     const { c } = boot();
     c.chat = [msg([])];
-    const res = await scene.npcChatEdit({ chatId: 'c1', msg: 0, swipe: 0, id: 'hesk', stamps: [{ type: 'npc_baseline', field: 'outfit', text: 'a linen apron' }] });
+    const res = await scene.npcChatEdit({ chatId: 'c1', msg: 0, swipe: 0, id: 'hesk', stamps: [{ type: 'npc_baseline', v: 2, field: 'outfit', text: 'a linen apron' }] });
     assert.equal(res.ok, true, res.error);
     const o = owners(c.chat)[0];
     assert.equal(o.committed, null);
@@ -524,7 +524,7 @@ test('a Looks failure leaves the fields, hides the old line, and export omits Lo
     globalThis.fetch = async (url, opts) => {
         posted = true;
         const body = opts?.body ? JSON.parse(opts.body) : null;
-        assert.equal(body?.npc?.appearance?.body, 'a towering woman');
+        assert.equal(body?.npc?.appearance?.notes, 'a towering woman');
         assert.equal(body?.npc?.appearance?.summary, undefined);
         return { ok: true, status: 200, headers: { get: () => '' }, json: async () => ({ id: 'hesk', file: 'hesk.json', updated: true }) };
     };
@@ -589,17 +589,17 @@ test('reload replays the pin and the compose record, and update then undo export
     };
     assert.equal((await scene.exportNpc('hesk', { update: true })).ok, true);
     const sentNpc = () => posts.filter(p => p?.npc).at(-1).npc;
-    assert.equal(sentNpc().appearance.body, 'broader shoulders');
-    assert.equal(sentNpc().appearance.outfit, 'a red cloak');
+    assert.equal(sentNpc().appearance.notes, 'broader shoulders');
+    assert.equal(sentNpc().outfit.note, 'a red cloak');
     c.chat = JSON.parse(JSON.stringify(saved));
     const kept = c.chat[0].extra[NPC_KEY].find(s => s.owner === 'bd');
     assert.equal((await scene.settleNpc(c.chat, kept.identity, kept.decisionRev, 'undo', {})).ok, true);
     assert.equal((await scene.exportNpc('hesk', { update: true })).ok, true);
     const exported = posts.filter(p => p?.npc);
-    assert.equal(exported[0].npc.appearance.body, 'broader shoulders');
-    assert.equal(exported[1].npc.appearance.body, 'sturdy');
-    assert.equal(exported[1].npc.appearance.outfit, 'a red cloak');
-    assert.equal(exported.filter(p => p.npc.appearance.body === 'broader shoulders').length, 1);
+    assert.equal(exported[0].npc.appearance.notes, 'broader shoulders');
+    assert.equal(exported[1].npc.appearance.notes, 'sturdy');
+    assert.equal(exported[1].npc.outfit.note, 'a red cloak');
+    assert.equal(exported.filter(p => p.npc.appearance.notes === 'broader shoulders').length, 1);
     assert.equal(c.chat[0].extra.worldscrawl_npc_baseline.hesk.body, 'sturdy');
 });
 
@@ -1594,7 +1594,7 @@ const guiCard = (panel, re) => panel.el.querySelectorAll('.cast-card').find(d =>
 test('GUI Changes: a memory card, collapsed; Edit → Approve edited → Turn off → Turn on → Undo run the chat card handler', async () => {
     const { c } = boot();
     c.chat = [msg([])];
-    scene.addNpcStamp(c.chat[0], { type: 'npc_memory', id: 'hesk', note: 'she promised a room' });
+    scene.addNpcStamp(c.chat[0], { type: 'npc_memory', v: 2, id: 'hesk', note: 'she promised a room' });
     const s = c.chat[0].extra[NPC_KEY][0];
     const { panel } = guiPanel(c);
     await panel.refresh();
@@ -1635,7 +1635,7 @@ test('GUI Changes: a memory card, collapsed; Edit → Approve edited → Turn of
 test('GUI Changes stale: a card drawn before the note changed in the chat writes nothing', async () => {
     const { c } = boot();
     c.chat = [msg([])];
-    scene.addNpcStamp(c.chat[0], { type: 'npc_memory', id: 'hesk', note: 'she promised a room' });
+    scene.addNpcStamp(c.chat[0], { type: 'npc_memory', v: 2, id: 'hesk', note: 'she promised a room' });
     const s = c.chat[0].extra[NPC_KEY][0];
     const { panel } = guiPanel(c);
     await panel.refresh();
@@ -1684,7 +1684,7 @@ test('GUI payload: kept rows carry the summary only (no panel rows), with a shor
     const { c } = boot();
     const o = commit(appearance({ intent: 'taller', fields: 'body', layer: { body: 'a towering woman' }, owner: 'opay' }));
     c.chat = [msg([o])];
-    scene.addNpcStamp(c.chat[0], { type: 'npc_fact', id: 'hesk', field: 'fact', text: 'owes a favor' });
+    scene.addNpcStamp(c.chat[0], { type: 'npc_fact', v: 2, id: 'hesk', field: 'fact', text: 'owes a favor' });
     const env = { exists: () => true, relocate: {}, names: a => a, playerAt: () => '', clock: () => ({ elapsed: 0, day: 1, hour: 8, minute: 0, minutes: 480 }) };
     const rows = npcPlayState(c.chat, [HESK], env).find(n => n.id === 'hesk').stamps;
     assert.equal(rows.length, 2);

@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { RIVERTON, TAVERN, copytree, tmpPath, write, clientDir } from './helpers.mjs';
+import { person } from './fixtures/hesk.v2.mjs';
 
 const ext = await import('../../extension/index.js');
 const N = await import('../../extension/names.mjs');
@@ -20,14 +21,14 @@ const PROMPTS = JSON.parse(fs.readFileSync(new URL('../../plugin/prompts/default
 
 // World text that happens to use the words the engine must not: it is the world's, so it stays and is not checked.
 const WORLD_JARGON = 'The game engine in the cellar is off the map of any guild, and its importance is on file in focus.';
-const CARD = {
+const CARD = person({
     id: 'hesk', name: 'Zqxhesk', unknownAs: 'the landlady',
-    personality: { summary: 'Stern, watchful, sharp-tongued.', manner: 'Watches the room.', speech: 'Low and quick.' },
-    appearance: { summary: 'a big woman with copper braids', body: 'Tall and raw-boned.', outfit: 'Widow\'s black and an apron.' },
-    history: 'Came to Riverton as a bargeman\'s daughter.',
-    memory: ['Threw a drunk out last week.'],
+    gist: 'Stern, watchful, sharp-tongued.', manner: 'Watches the room.', speech: 'Low and quick.',
+    looks: 'a big woman with copper braids', notes: 'Tall and raw-boned.', outfit: 'Widow\'s black and an apron.',
+    facts: ['Came to Riverton as a bargeman\'s daughter.'],
+    historical: ['Threw a drunk out last week.'],
     schedule: [{ place: TAVERN, activity: 'pouring drinks', from: '00:00', to: '23:59', importance: 'high' }],
-};
+});
 const ASLEEP = { ...CARD, schedule: [{ activity: 'asleep', where: 'her own room', near: 'riverton:drowned_rat', importance: 'high' }] };
 const servers = new Map();
 function serverFor(card) {
@@ -73,7 +74,7 @@ const bracket = async (c, text) => { const m = say(c, text); await bracketIntent
 // R5 N5: durations as "8h"/"1h30m"/"45m", "door (north)", "you can see", "Since the last reply" and a [pXXXX] handle are jargon too.
 const JARGON = /\bengine\b|\boff the map\b|\bon file\b|\bimportance\b|\bin focus\b|authoritative|\bNOT moved\b|\bthis turn\b|\(expired|\bDisposition\b|saved people|without travelling|for clarity|\bthe party\b|was temporary|\b\d+h\d*m?\b|\b\d+m\b|\bdoor \(|(?<!\bif )you can see|Since the last reply|\[p[0-9a-z]{4}\]/i;
 /** The engine-added text: the facts block with every piece of world text (the planted sentence, the lore, the card) taken out. */
-const engineText = f => [WORLD_JARGON, CARD.personality.summary, CARD.memory[0], CARD.history].reduce((t, w) => t.split(w).join(''), f);
+const engineText = f => [WORLD_JARGON, CARD.identity.gist, CARD.historical[0], ...CARD.facts].reduce((t, w) => t.split(w).join(''), f);
 const jargonIn = f => engineText(f).split('\n').filter(l => JARGON.test(l));
 
 test('jargon: the world\'s own jargon comes through untouched and is not what the check reads', async () => {

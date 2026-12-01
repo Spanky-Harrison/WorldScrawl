@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { RIVERTON, TAVERN, copytree, tmpPath, write, clientDir, isTrackerCall } from './helpers.mjs';
 import { NOWHERE } from '../../plugin/shared/npc.mjs';
+import { createStamp } from './fixtures/hesk.v2.mjs';
 
 const ext = await import('../../extension/index.js');
 const NPC = await import('../../extension/npc.mjs');
@@ -22,7 +23,7 @@ const { NPC_KEY, FOUND_KEY, clockAtMinutes, framesOf, npcWhy, presentAt, schedul
 const PROMPTS = JSON.parse(fs.readFileSync(new URL('../../plugin/prompts/default.json', import.meta.url), 'utf8'));
 const BAR = TAVERN, RAT = 'riverton:drowned_rat', UP = `${RAT}/upstairs`, SQ = 'riverton:streets/square', STORE = 'riverton:general_store/shop';
 const H = (h, m = 0) => h * 60 + m;
-const card = (id, name, schedule) => ({ id, name, personality: { summary: `${name}, a local.` }, disposition: { player: { value: 'indifferent' } }, schedule });
+const card = (id, name, schedule) => ({ schema: 2, id, name, identity: { gist: `${name}, a local.` }, relations: { player: { attitude: 'indifferent' } }, schedule });
 
 // Rolls are seeded (person, entry, block start), so on the Riverton start date each of these lands where its test needs it;
 // every test asserts that precondition first, so a changed seed fails loudly instead of testing the wrong case.
@@ -123,7 +124,7 @@ test('the hesk-trace case: moving out to the square, who is already there is tol
 
 test('a follower who came along is not "already there"; the next (stay) turn has no arrival line at all', async () => {
     const { c, blocks } = boot({ time: '10:00' });
-    c.chat[0].extra[NPC_KEY] = [{ type: 'npc_create', id: 'corwin', name: 'Corwin', line: 'a ferryman with a tarred coat' }, { type: 'npc_follow', id: 'corwin' }];
+    c.chat[0].extra[NPC_KEY] = [createStamp('corwin', { name: 'Corwin', gist: 'a ferryman with a tarred coat' }), { type: 'npc_follow', id: 'corwin', v: 2 }];
     assert.ok(presentIds(c).includes('corwin'), 'precondition: Corwin is with the party');
     await move(c, '[move] out');
     await scene.applyFacts();
@@ -158,7 +159,7 @@ test('found and comings are after the player\'s message, not in the people-here 
 
 test('the not-found line says where they are not, positively, and the identity line follows it', async () => {
     const { c, blocks } = boot({ time: '10:00' });
-    c.chat[0].extra[NPC_KEY] = [{ type: 'npc_name', id: 'nell', who: 'player', source: 'bracket' }];
+    c.chat[0].extra[NPC_KEY] = [{ type: 'npc_name', v: 2, id: 'nell', who: 'player', source: 'bracket' }];
     const { d } = await find(c, 'Nell');
     assert.equal(d.ok, false, d.reason);
     await scene.applyFacts();
@@ -171,7 +172,7 @@ test('the not-found line says where they are not, positively, and the identity l
 
 test('one turn with all of them: attempt, found, comings, not found, identity, in that order', async () => {
     const { c, blocks } = boot({ time: '10:10' });
-    c.chat[0].extra[NPC_KEY] = [{ type: 'npc_name', id: 'nell', who: 'player', source: 'bracket' }];
+    c.chat[0].extra[NPC_KEY] = [{ type: 'npc_name', v: 2, id: 'nell', who: 'player', source: 'bracket' }];
     const w = say(c, '[wait] 30m'); await bracketIntent(w, parseBracket(w.mes)); await scene.prepareNpcs(w);
     const { m } = await find(c, 'Vera'); // no reply in between: the wait's comings are still news on this turn
     m.extra.worldscrawl_dig_failed = true; // a failed attempt on the same turn

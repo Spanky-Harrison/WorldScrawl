@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { RIVERTON, TAVERN, clientDir, isTrackerCall } from './helpers.mjs';
 import { makeDoc } from './fakedom.mjs';
+import { HESK_DRESSED, worldsWith } from './fixtures/hesk.v2.mjs';
 
 globalThis.getComputedStyle = () => ({ getPropertyValue: () => '' });
 const ext = await import('../../extension/index.js');
@@ -21,7 +22,8 @@ await loadCalendar();
 const { onReplyForFlags, mergeFieldItems } = D;
 
 const PROMPTS = JSON.parse(fs.readFileSync(new URL('../../plugin/prompts/default.json', import.meta.url), 'utf8'));
-const server = clientDir(path.dirname(RIVERTON));
+// Hesk with Body and Outfit texts: these cases rewrite them (interim D2 light edit, until M2).
+const server = clientDir(worldsWith({ 'hesk.json': HESK_DRESSED }));
 const NPC = 'worldscrawl_npc';
 const LIGHT_SYS = /^You make a small edit to a person's appearance text/;
 const FULL_SYS = /^You rewrite a person's appearance text/;
@@ -240,7 +242,7 @@ test('a no-op is dropped per field: an Outfit answer that is the outfit as it is
 
 test('the map\'s cast Changes tab draws the same one-field card (shared personReview / personField)', async () => {
     const { stampCard } = await import('../../plugin/ui/castdata.mjs');
-    const x = { type: 'npc_appearance', candidate: 'review', fields: ['outfit'], scopeLevel: 'light', scope: 'light touch', identity: { owner: 'o1' }, owner: 'o1', msg: 1, index: 0, decisionRev: 1, summary: 'Hesk: outfit rewritten',
+    const x = { type: 'npc_appearance', v: 2, candidate: 'review', fields: ['outfit'], scopeLevel: 'light', scope: 'light touch', identity: { owner: 'o1' }, owner: 'o1', msg: 1, index: 0, decisionRev: 1, summary: 'Hesk: outfit rewritten',
         diffs: [{ field: 'body', part: 'lasting', label: 'Body', before: 'tall', after: 'tall', changed: false }, { field: 'outfit', part: 'lasting', label: 'Outfit', before: 'black wool', after: 'black wool, soaked', changed: true }] };
     const card = stampCard(x, { who: 'Hesk' });
     assert.equal(card.desc.title, '👤 Outfit: Proposed person change:');
@@ -492,7 +494,7 @@ test('5A A5: a kept one-field card names its own field in Edit (and Save while e
     assert.doesNotMatch(kept.innerHTML ?? kept.textContent, /body and outfit/);
 
     const { stampCard } = await import('../../plugin/ui/castdata.mjs');
-    const card = stampCard({ type: 'npc_appearance', fields: 'outfit', identity: { owner: 'o1' }, owner: 'o1', msg: 1, index: 0, decisionRev: 1, summary: 'Hesk: outfit soaked' }, { who: 'Hesk' });
+    const card = stampCard({ type: 'npc_appearance', v: 2, fields: 'outfit', identity: { owner: 'o1' }, owner: 'o1', msg: 1, index: 0, decisionRev: 1, summary: 'Hesk: outfit soaked' }, { who: 'Hesk' });
     assert.equal(Object.fromEntries(card.desc.actions.map(x => [x.id, x.title])).edit, 'Change the words or the outfit text of this change');
 });
 

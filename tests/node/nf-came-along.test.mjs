@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { RIVERTON, TAVERN, clientDir, isTrackerCall } from './helpers.mjs';
 import { makeDoc } from './fakedom.mjs';
+import { createStamp } from './fixtures/hesk.v2.mjs';
 
 globalThis.getComputedStyle = () => ({ getPropertyValue: () => '' });
 const ext = await import('../../extension/index.js');
@@ -76,7 +77,7 @@ function boot({ tracker = GOOD, retry = undefined, count = undefined, autoKeep =
     delete s.trackerRetry; delete s.trackerRetryCount;
     Object.assign(s, { flagNpcs: true, flagTags: true, autoKeep, autoKeepWaits: true, moveMode: 'buttons' }, retry ? { trackerRetry: retry } : {}, count ? { trackerRetryCount: count } : {});
     const first = { is_user: false, mes: 'Evening in the common room. The landlady pours ale.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_world: { id: 'riverton', name: 'Riverton' }, worldscrawl_location: TAVERN } };
-    if (two) first.extra[NPC] = [{ type: 'npc_create', id: 'corwin', name: 'Corwin', line: 'a ferryman with a tarred coat' }, { type: 'npc_follow', id: 'corwin' }];
+    if (two) first.extra[NPC] = [createStamp('corwin', { name: 'Corwin', gist: 'a ferryman with a tarred coat' }), { type: 'npc_follow', v: 2, id: 'corwin' }];
     c.chat = [first];
     return { c, calls: () => seen.length, marks, seen, blocks };
 }
@@ -157,7 +158,7 @@ test('no move: she waves from the doorway; the tracker reports nobody; she stays
 test('guards: came_along for someone never in the last scene is dropped; for someone already here, skipped; for a candidate the reply never names, dropped', async () => {
     {
         const { c } = boot({ tracker: () => ({ place: null, people: [{ id: 'mara', action: 'came_along' }], wait: null }) });
-        c.chat[0].extra[NPC] = [{ type: 'npc_create', id: 'mara', name: 'Mara', line: 'a fishwife' }];
+        c.chat[0].extra[NPC] = [createStamp('mara', { name: 'Mara', gist: 'a fishwife' })];
         const id = await moveTurn(c, 'out', 'Mara comes along behind you.');
         assert.deepEqual(stamps(c.chat[id], 'npc_along'), []);
         assert.ok(notes(c.chat[id]).some(x => x.kind === 'came_along' && x.status === 'skipped' && x.reason === 'came_along dropped: Mara was not with the player before the move'), JSON.stringify(notes(c.chat[id])));
@@ -366,7 +367,7 @@ test('5C B1: a plain stay hold (not came along) keeps the "late" wording', async
     c.chat[0].mes = 'The cellar. The landlady is checking the casks.';
     say(c, 'I wait.');
     const r = reply(c, 'The landlady says she will stay down here with you.');
-    c.chat[r].extra[NPC] = [{ type: 'npc_stay', id: 'hesk', place: CELLAR }];
+    c.chat[r].extra[NPC] = [{ type: 'npc_stay', v: 2, id: 'hesk', place: CELLAR }];
     assert.equal(await ext.waitCommand('1h40m'), '');
     say(c, 'I look around.');
     const row = heskRow(c);
@@ -382,7 +383,7 @@ const heskSchedule = might => [
 ];
 async function alongIntoMight(might) {
     const b = boot({ time: '15:30', tracker: k => (k === 0 ? along() : GOOD) });
-    b.c.chat[0].extra[NPC] = [{ type: 'npc_schedule', id: 'hesk', schedule: heskSchedule(might) }];
+    b.c.chat[0].extra[NPC] = [{ type: 'npc_schedule', v: 2, id: 'hesk', schedule: heskSchedule(might) }];
     b.c.chat[0].extra.worldscrawl_location = CELLAR;
     b.c.chat[0].mes = 'The cellar. The landlady is checking the casks.';
     const id = await moveTurn(b.c, 'trapdoor', 'The landlady climbs up through the trapdoor after you, still counting casks.');

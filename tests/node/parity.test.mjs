@@ -23,7 +23,7 @@ function chatWith(stamps, { elapsedAt = 0 } = {}) {
 test('approve binds the reviewed fields and does not call the model; undo does not resurrect the owner', async () => {
     let calls = 0;
     globalThis.SillyTavern.getContext().generateRaw = async () => { calls++; return '{"body":"no","outfit":"no"}'; };
-    const owner = makeOwner({ id: 'hesk', intent: 'taller', fields: 'body', layer: { body: 'a towering woman' }, start: 0, lasts: null, message: 'm1', swipe: 0, chatId: 'c' });
+    const owner = makeOwner({ id: 'hesk', intent: 'taller', fields: 'body', layer: { body: 'a towering woman' }, start: 0, lasts: null, message: 'm1', swipe: 0, chatId: 'c' }); owner.v = 2; // as addNpcStamp stores it
     owner.identity.message = 'm1';
     const { chat, msg } = chatWith([owner]);
     msg.extra.worldscrawl_mid = 'm1';
@@ -50,8 +50,8 @@ test('approve binds the reviewed fields and does not call the model; undo does n
 });
 
 test('unknown combination failure stays unresolved and does not keep a removed effect', async () => {
-    const a = makeOwner({ id: 'hesk', intent: 'gnoll', fields: 'body', start: 0, lasts: 120, message: 'm', swipe: 0 });
-    const b = makeOwner({ id: 'hesk', intent: 'centaur', fields: 'body', start: 0, lasts: 60, message: 'm', swipe: 0 });
+    const a = makeOwner({ id: 'hesk', intent: 'gnoll', fields: 'body', start: 0, lasts: 120, message: 'm', swipe: 0 }); a.v = 2; // as addNpcStamp stores it
+    const b = makeOwner({ id: 'hesk', intent: 'centaur', fields: 'body', start: 0, lasts: 60, message: 'm', swipe: 0 }); b.v = 2; // as addNpcStamp stores it
     a.committed = { kind: 'appearance', intent: 'gnoll', fields: 'body', layer: {} };
     b.committed = { kind: 'appearance', intent: 'centaur', fields: 'body', layer: {} };
     a.contentId = 'c_gnoll'; b.contentId = 'c_centaur';
@@ -67,8 +67,8 @@ test('unknown combination failure stays unresolved and does not keep a removed e
 });
 
 test('both expiry orders and an earlier lasting removal recompute without that contribution', () => {
-    const early = makeOwner({ id: 'hesk', intent: 'gnoll', fields: 'body', layer: { body: 'a gnoll frame' }, start: 0, lasts: 120, message: 'm', swipe: 0 });
-    const late = makeOwner({ id: 'hesk', intent: 'centaur', fields: 'body', layer: { body: 'a centaur barrel' }, start: 0, lasts: 60, message: 'm', swipe: 0 });
+    const early = makeOwner({ id: 'hesk', intent: 'gnoll', fields: 'body', layer: { body: 'a gnoll frame' }, start: 0, lasts: 120, message: 'm', swipe: 0 }); early.v = 2; // as addNpcStamp stores it
+    const late = makeOwner({ id: 'hesk', intent: 'centaur', fields: 'body', layer: { body: 'a centaur barrel' }, start: 0, lasts: 60, message: 'm', swipe: 0 }); late.v = 2; // as addNpcStamp stores it
     for (const o of [early, late]) {
         o.committed = { kind: 'appearance', intent: o.intent, fields: 'body', layer: o.candidate.layer };
         o.contentId = `c_${o.intent}`;
@@ -85,11 +85,11 @@ test('both expiry orders and an earlier lasting removal recompute without that c
 });
 
 test('a lasting baseline replacement is one replay step and a temp does not enter the lasting result', () => {
-    const base = makeOwner({ type: 'npc_baseline', kind: 'baseline', id: 'hesk', field: 'body', text: 'broader shoulders', start: 0, lasts: null, message: 'm', swipe: 0 });
+    const base = makeOwner({ type: 'npc_baseline', v: 2, kind: 'baseline', id: 'hesk', field: 'body', text: 'broader shoulders', start: 0, lasts: null, message: 'm', swipe: 0 }); base.v = 2; // as addNpcStamp stores it
     base.committed = { kind: 'baseline', field: 'body', text: 'broader shoulders' };
     base.contentId = 'c_base';
     base.candidate = null;
-    const temp = makeOwner({ id: 'hesk', intent: 'sweaty', fields: 'body', layer: { body: 'broader shoulders, sweaty' }, start: 0, lasts: 60, message: 'm', swipe: 0 });
+    const temp = makeOwner({ id: 'hesk', intent: 'sweaty', fields: 'body', layer: { body: 'broader shoulders, sweaty' }, start: 0, lasts: 60, message: 'm', swipe: 0 }); temp.v = 2; // as addNpcStamp stores it
     temp.committed = { kind: 'appearance', intent: 'sweaty', fields: 'body', layer: { body: 'broader shoulders, sweaty' } };
     temp.contentId = 'c_sweat';
     temp.candidate = null;
@@ -106,7 +106,7 @@ test('a lasting baseline replacement is one replay step and a temp does not ente
 });
 
 test('discard during fill leaves the committed owner, and an expired candidate cannot be approved', async () => {
-    const owner = makeOwner({ id: 'hesk', intent: 'cut', fields: 'body', layer: { body: 'cropped' }, start: 0, lasts: 30, message: 'm2', swipe: 0 });
+    const owner = makeOwner({ id: 'hesk', intent: 'cut', fields: 'body', layer: { body: 'cropped' }, start: 0, lasts: 30, message: 'm2', swipe: 0 }); owner.v = 2; // as addNpcStamp stores it
     owner.committed = { kind: 'appearance', intent: 'old', fields: 'body', layer: { body: 'original edit' } };
     owner.contentId = 'c_old';
     owner.identity.message = 'm2';
@@ -126,9 +126,9 @@ test('discard during fill leaves the committed owner, and an expired candidate c
 
 test('player undo of the only name stamp drops named; a second memory keeps met; appearance expiry does not', () => {
     const chat = [{ mes: 'b', swipe_id: 0, extra: { worldscrawl_mid: 'x', worldscrawl_npc: [
-        { type: 'npc_name', id: 'hesk', who: 'player', swipe: 0, owner: 'n1', identity: { owner: 'n1', message: 'x', swipe: 0, npc: 'hesk', domain: 'npc_name', chat: 'c' }, decisionRev: 1 },
-        { type: 'npc_memory', id: 'hesk', note: 'she promised a room', swipe: 0, owner: 'mem1', identity: { owner: 'mem1', message: 'x', swipe: 0, npc: 'hesk', domain: 'npc_memory', chat: 'c' }, decisionRev: 1 },
-        { type: 'npc_memory', id: 'hesk', note: 'she laughed', swipe: 0, owner: 'mem2', identity: { owner: 'mem2', message: 'x', swipe: 0, npc: 'hesk', domain: 'npc_memory', chat: 'c' }, decisionRev: 1 },
+        { type: 'npc_name', v: 2, id: 'hesk', who: 'player', swipe: 0, owner: 'n1', identity: { owner: 'n1', message: 'x', swipe: 0, npc: 'hesk', domain: 'npc_name', chat: 'c' }, decisionRev: 1 },
+        { type: 'npc_memory', v: 2, id: 'hesk', note: 'she promised a room', swipe: 0, owner: 'mem1', identity: { owner: 'mem1', message: 'x', swipe: 0, npc: 'hesk', domain: 'npc_memory', chat: 'c' }, decisionRev: 1 },
+        { type: 'npc_memory', v: 2, id: 'hesk', note: 'she laughed', swipe: 0, owner: 'mem2', identity: { owner: 'mem2', message: 'x', swipe: 0, npc: 'hesk', domain: 'npc_memory', chat: 'c' }, decisionRev: 1 },
     ] } }];
     const named = npcAt(chat, 0, cast, 'hesk');
     assert.equal(named.rel.player.state, 'named');
@@ -138,7 +138,7 @@ test('player undo of the only name stamp drops named; a second memory keeps met;
     decideNpc(chat, chat[0].extra.worldscrawl_npc[0].identity, chat[0].extra.worldscrawl_npc[0].decisionRev, 'undo', {});
     const still = npcAt(chat, 0, cast, 'hesk');
     assert.equal(still.rel.player.state, 'met');
-    chat[0].extra.worldscrawl_npc.push({ type: 'npc_appearance', id: 'hesk', owner: 'app', swipe: 0, start: 0, lasts: 60, contentId: 'capp', candidate: null, identity: { owner: 'app', message: 'x', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, decisionRev: 1, committed: { kind: 'appearance', intent: 'taller', fields: 'body', layer: { body: 'a towering woman' } } });
+    chat[0].extra.worldscrawl_npc.push({ type: 'npc_appearance', v: 2, id: 'hesk', owner: 'app', swipe: 0, start: 0, lasts: 60, contentId: 'capp', candidate: null, identity: { owner: 'app', message: 'x', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, decisionRev: 1, committed: { kind: 'appearance', intent: 'taller', fields: 'body', layer: { body: 'a towering woman' } } });
     const during = npcAt(chat, 0, cast, 'hesk', () => ({ elapsed: 0 }));
     assert.equal(during.body, 'a towering woman');
     assert.equal(during.rel.player.state, 'met');
@@ -157,8 +157,8 @@ test('recompose of an unknown pair calls the model once and does not add an owne
         if (String(args.prompt).includes('Looks')) return '{"looks":"tall copper braids"}';
         return '{"body":"a gnoll frame","outfit":"wool"}';
     };
-    const a = makeOwner({ id: 'hesk', intent: 'gnoll', fields: 'body', start: 0, lasts: null, message: 'm', swipe: 0 });
-    const b = makeOwner({ id: 'hesk', intent: 'scarred', fields: 'body', start: 0, lasts: null, message: 'm', swipe: 0 });
+    const a = makeOwner({ id: 'hesk', intent: 'gnoll', fields: 'body', start: 0, lasts: null, message: 'm', swipe: 0 }); a.v = 2; // as addNpcStamp stores it
+    const b = makeOwner({ id: 'hesk', intent: 'scarred', fields: 'body', start: 0, lasts: null, message: 'm', swipe: 0 }); b.v = 2; // as addNpcStamp stores it
     for (const o of [a, b]) {
         o.committed = { kind: 'appearance', intent: o.intent, fields: 'body', layer: {} };
         o.contentId = `c_${o.intent}`;
@@ -175,7 +175,7 @@ test('recompose of an unknown pair calls the model once and does not add an owne
 });
 
 test('framesOf replay is stable when the in-memory person is dropped', () => {
-    const owner = makeOwner({ id: 'hesk', intent: 'taller', fields: 'body', layer: { body: 'a towering woman' }, start: 0, lasts: null, message: 'm', swipe: 0 });
+    const owner = makeOwner({ id: 'hesk', intent: 'taller', fields: 'body', layer: { body: 'a towering woman' }, start: 0, lasts: null, message: 'm', swipe: 0 }); owner.v = 2; // as addNpcStamp stores it
     owner.committed = { kind: 'appearance', intent: 'taller', fields: 'body', layer: { body: 'a towering woman' } };
     owner.contentId = 'c_tall';
     owner.candidate = null;

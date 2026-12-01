@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import { normalizeWsTags, unreadTags, parseWaitTag, NPC_ACTIONS } from '../../extension/words.mjs';
 import { takeNpcTags, takeFoundFlags, takeNameFlags, takeNpcFlags, takeLoreFlags } from '../../extension/npc.mjs';
 import { messageActivity } from '../../extension/activity.mjs';
+import { createStamp } from './fixtures/hesk.v2.mjs';
 
 // ---- from flagreply.test.mjs
 {
@@ -171,8 +172,8 @@ const def = JSON.parse(fs.readFileSync(new URL('../../plugin/prompts/default.jso
 ext.setPrompts(def);
 const src = extSource();
 const hesk = validateRecord({
-    id: 'hesk', name: 'Hesk', personality: { summary: 'The landlady.' },
-    appearance: { summary: 'copper braids', body: 'sturdy', outfit: 'wool dress' },
+    schema: 2, id: 'hesk', name: 'Hesk', identity: { gist: 'The landlady.' },
+    appearance: { gist: 'copper braids', notes: 'sturdy' }, outfit: { note: 'wool dress' },
 }, { file: 'hesk.json' });
 const loc = { address: 'r', name: 'Common Room', description: 'Smoky.', exits: [], views: [] };
 const people = { npcs_present: 'Hesk [hesk]: landlady. Looks: copper braids.', npc_focus: '' };
@@ -403,11 +404,11 @@ test('flag gates block tracker proposals; a pasted ws_flag tag still applies and
         assert.match(pasted.extra.worldscrawl_flag?.note ?? '', /roof fell in/);
         const swipe = {
             mes: 'A different telling.', is_user: false, swipe_id: 1,
-            swipe_info: [{ extra: { worldscrawl_npc: [{ type: 'npc_appearance', id: 'hesk', intent: 'soaked', source: 'tracker', swipe: 0 }] } }, { extra: {} }],
+            swipe_info: [{ extra: { worldscrawl_npc: [{ type: 'npc_appearance', v: 2, id: 'hesk', intent: 'soaked', source: 'tracker', swipe: 0 }] } }, { extra: {} }],
             extra: {
                 worldscrawl_npc: [
-                    { type: 'npc_appearance', id: 'hesk', intent: 'soaked', source: 'tracker', swipe: 0 },
-                    { type: 'npc_fact', id: 'hesk', text: 'pasted fact', source: 'tag', swipe: 1 },
+                    { type: 'npc_appearance', v: 2, id: 'hesk', intent: 'soaked', source: 'tracker', swipe: 0 },
+                    { type: 'npc_fact', v: 2, id: 'hesk', text: 'pasted fact', source: 'tag', swipe: 1 },
                 ],
                 worldscrawl_flag: { source: 'tracker', note: 'roof', swipe: 0 },
                 worldscrawl_waitcard: { source: 'tracker', label: 'waited 45m', swipe: 0, seconds: 2700 },
@@ -437,7 +438,7 @@ test('npcEnv exists means the live map: a leftover relocate does not hide a room
     const YARD = 'riverton:drowned_rat/yard';
     const RAT = 'riverton:drowned_rat';
     const card = validateRecord({
-        id: 'hesk', name: 'Hesk', unknownAs: 'the landlady', line: 'The landlady.',
+        schema: 2, id: 'hesk', name: 'Hesk', unknownAs: 'the landlady', identity: { gist: 'The landlady.' },
         schedule: [
             { place: BAR, activity: 'pouring drinks', from: '16:00', to: '02:00', importance: 'high' },
             { activity: 'asleep', where: 'her own room', near: RAT },
@@ -524,11 +525,11 @@ test('the tracker scrap is one pass over the live place and every field a person
     const { validateRecord } = await import('../../plugin/npc.mjs');
     const BAR = 'riverton:drowned_rat/common_room';
     const card = validateRecord({
-        id: 'hesk', name: 'Hesk', line: 'The landlady.',
-        appearance: { summary: 'copper braids', body: 'Tall.', outfit: 'An apron.' },
+        schema: 2, id: 'hesk', name: 'Hesk', identity: { gist: 'The landlady.' },
+        appearance: { gist: 'copper braids', notes: 'Tall.' }, outfit: { note: 'An apron.' },
         facts: ['one', 'two', 'three', 'four', 'five', 'six', 'seven'],
-        memory: ['Joe lied about the coin.'],
-        disposition: { player: { value: 'friendly', reason: 'they paid' } },
+        historical: ['Joe lied about the coin.'],
+        relations: { player: { attitude: 'friendly', reason: 'they paid' } },
         schedule: [{ place: BAR, activity: 'pouring drinks' }],
     }, { file: 'hesk.json', places: new Set([BAR]) });
     rememberWorlds({ default: 'riverton', worlds: [{ id: 'riverton', name: 'Riverton', cast: [card], places: [BAR], subs: [], regions: ['riverton'], elsewhere: [] }] });
@@ -565,8 +566,8 @@ test('appearance rebuild settles complete, bad, and late answers without a parti
     document.querySelectorAll = () => [];
     const good = '{"looks":"young braids","body":"years younger","outfit":"a bright dress"}';
     const stamp = () => ({ mes: 'The beam hits Hesk.', is_user: false, swipe_id: 0, swipe_info: [{ extra: {} }], extra: { [NPC_KEY]: [
-        { swipe: 0, type: 'npc_create', id: 'hesk', name: 'Hesk', line: 'landlady', looks: 'copper braids', body: 'sturdy', outfit: 'wool' },
-        { swipe: 0, type: 'npc_appearance', id: 'hesk', intent: 'magically young', owner: 'oy', start: 0, lasts: null, contentId: 'cy', candidate: null, identity: { owner: 'oy', message: 'm', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, committed: { kind: 'appearance', intent: 'magically young', fields: 'body,outfit', layer: {} } },
+        createStamp('hesk', { name: 'Hesk', gist: 'landlady', looks: 'copper braids', body: 'sturdy', outfit: 'wool' }, { swipe: 0 }),
+        { swipe: 0, type: 'npc_appearance', v: 2, id: 'hesk', intent: 'magically young', owner: 'oy', start: 0, lasts: null, contentId: 'cy', candidate: null, identity: { owner: 'oy', message: 'm', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, committed: { kind: 'appearance', intent: 'magically young', fields: 'body,outfit', layer: {} } },
     ] } });
     const run = async (reply, { timeout = 200 } = {}) => {
         let calls = 0;
@@ -627,8 +628,8 @@ test('a failed Looks summary keeps the body rewrite, and an expired layer does n
     let n = 0;
     c.generateRaw = async () => { n++; return n === 1 ? '{"body":"a centaur barrel","outfit":"a harness"}' : 'I cannot rewrite that.'; };
     const msg = { mes: 'The spell lands.', is_user: false, swipe_id: 0, swipe_info: [{ extra: {} }], extra: { [NPC_KEY]: [
-        { swipe: 0, type: 'npc_create', id: 'hesk', name: 'Hesk', line: 'landlady', looks: 'copper braids', body: 'sturdy', outfit: 'wool' },
-        { swipe: 0, type: 'npc_appearance', id: 'hesk', intent: 'centaur', owner: 'oc', start: 0, lasts: null, contentId: 'cc', candidate: null, identity: { owner: 'oc', message: 'm', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, committed: { kind: 'appearance', intent: 'centaur', fields: 'body,outfit', layer: {} } },
+        createStamp('hesk', { name: 'Hesk', gist: 'landlady', looks: 'copper braids', body: 'sturdy', outfit: 'wool' }, { swipe: 0 }),
+        { swipe: 0, type: 'npc_appearance', v: 2, id: 'hesk', intent: 'centaur', owner: 'oc', start: 0, lasts: null, contentId: 'cc', candidate: null, identity: { owner: 'oc', message: 'm', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, committed: { kind: 'appearance', intent: 'centaur', fields: 'body,outfit', layer: {} } },
     ] } };
     c.chat = [msg];
     await scene.ensureAppearanceRebuilds(0, { ids: ['hesk'], timeout: 200 });
@@ -664,8 +665,8 @@ test('engine-resolved body text asks only for a Looks summary, and Retry does no
     document.querySelectorAll = () => [];
     const prompts = [];
     const msg = { mes: 'Hesk is taller.', is_user: false, swipe_id: 0, swipe_info: [{ extra: {} }], extra: { [NPC_KEY]: [
-        { swipe: 0, type: 'npc_create', id: 'hesk', name: 'Hesk', line: 'landlady', looks: 'copper braids', body: 'sturdy', outfit: 'wool' },
-        { swipe: 0, type: 'npc_appearance', id: 'hesk', intent: 'taller', owner: 'ot', start: 0, lasts: null, contentId: 'ct', candidate: null, identity: { owner: 'ot', message: 'm', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, committed: { kind: 'appearance', intent: 'taller', fields: 'body', layer: { body: 'a towering woman' } } },
+        createStamp('hesk', { name: 'Hesk', gist: 'landlady', looks: 'copper braids', body: 'sturdy', outfit: 'wool' }, { swipe: 0 }),
+        { swipe: 0, type: 'npc_appearance', v: 2, id: 'hesk', intent: 'taller', owner: 'ot', start: 0, lasts: null, contentId: 'ct', candidate: null, identity: { owner: 'ot', message: 'm', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, committed: { kind: 'appearance', intent: 'taller', fields: 'body', layer: { body: 'a towering woman' } } },
     ] } };
     c.chat = [msg];
     c.generateRaw = async (args) => { prompts.push(args.prompt); return 'I cannot rewrite that.'; };
@@ -702,9 +703,9 @@ test('expiry of one layered body keeps that layer text and asks only for Looks',
     document.querySelectorAll = () => [];
     const chat = [
         { mes: 'Both forms.', is_user: false, swipe_id: 0, swipe_info: [{ extra: {} }], extra: { [NPC_KEY]: [
-            { swipe: 0, type: 'npc_create', id: 'hesk', name: 'Hesk', line: 'x', looks: 'copper braids', body: 'sturdy', outfit: 'wool' },
-            { swipe: 0, type: 'npc_appearance', id: 'hesk', intent: 'gnoll', owner: 'og', start: 0, lasts: 120, contentId: 'cg', candidate: null, identity: { owner: 'og', message: 'm', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, committed: { kind: 'appearance', intent: 'gnoll', fields: 'body', layer: { body: 'a gnoll frame' } } },
-            { swipe: 0, type: 'npc_appearance', id: 'hesk', intent: 'centaur', owner: 'oce', start: 0, lasts: 60, contentId: 'cce', candidate: null, identity: { owner: 'oce', message: 'm', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, committed: { kind: 'appearance', intent: 'centaur', fields: 'body', layer: { body: 'a centaur barrel' } } },
+            createStamp('hesk', { name: 'Hesk', gist: 'x', looks: 'copper braids', body: 'sturdy', outfit: 'wool' }, { swipe: 0 }),
+            { swipe: 0, type: 'npc_appearance', v: 2, id: 'hesk', intent: 'gnoll', owner: 'og', start: 0, lasts: 120, contentId: 'cg', candidate: null, identity: { owner: 'og', message: 'm', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, committed: { kind: 'appearance', intent: 'gnoll', fields: 'body', layer: { body: 'a gnoll frame' } } },
+            { swipe: 0, type: 'npc_appearance', v: 2, id: 'hesk', intent: 'centaur', owner: 'oce', start: 0, lasts: 60, contentId: 'cce', candidate: null, identity: { owner: 'oce', message: 'm', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, committed: { kind: 'appearance', intent: 'centaur', fields: 'body', layer: { body: 'a centaur barrel' } } },
         ] } },
         { mes: 'An hour later.', is_user: false, swipe_id: 0, extra: { worldscrawl_wait: { seconds: 3600 } } },
     ];
@@ -731,8 +732,8 @@ test('a stale Looks answer is dropped, and undo reuses the cached summary', asyn
     c.saveChat = async () => {};
     document.querySelectorAll = () => [];
     const msg = { mes: 'She grows.', is_user: false, swipe_id: 0, swipe_info: [{ extra: {} }], extra: { [NPC_KEY]: [
-        { swipe: 0, type: 'npc_create', id: 'hesk', name: 'Hesk', line: 'x', looks: 'copper braids', body: 'sturdy', outfit: 'wool' },
-        { swipe: 0, type: 'npc_appearance', id: 'hesk', intent: 'taller', owner: 'ot2', start: 0, lasts: null, contentId: 'ct2', candidate: null, identity: { owner: 'ot2', message: 'm', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, committed: { kind: 'appearance', intent: 'taller', fields: 'body', layer: { body: 'a towering woman' } } },
+        createStamp('hesk', { name: 'Hesk', gist: 'x', looks: 'copper braids', body: 'sturdy', outfit: 'wool' }, { swipe: 0 }),
+        { swipe: 0, type: 'npc_appearance', v: 2, id: 'hesk', intent: 'taller', owner: 'ot2', start: 0, lasts: null, contentId: 'ct2', candidate: null, identity: { owner: 'ot2', message: 'm', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, committed: { kind: 'appearance', intent: 'taller', fields: 'body', layer: { body: 'a towering woman' } } },
     ] } };
     c.chat = [msg];
     let release;
@@ -775,12 +776,12 @@ test('a player body edit proposes a baseline replacement and does not rewrite th
     c.saveChat = async () => {};
     document.querySelectorAll = () => [];
     const msg = { mes: 'Edit.', is_user: false, swipe_id: 0, swipe_info: [{ extra: {} }], extra: { [NPC_KEY]: [
-        { swipe: 0, type: 'npc_create', id: 'hesk', name: 'Hesk', line: 'x', looks: 'copper braids', body: 'sturdy', outfit: 'wool' },
+        createStamp('hesk', { name: 'Hesk', gist: 'x', looks: 'copper braids', body: 'sturdy', outfit: 'wool' }, { swipe: 0 }),
     ] } };
     c.chat = [msg];
     const prompts = [];
     c.generateRaw = async (args) => { prompts.push(args.prompt); return '{"looks":"broader, copper braids"}'; };
-    const res = await scene.npcChatEdit({ chatId: 'c1', msg: 0, swipe: 0, id: 'hesk', stamps: [{ type: 'npc_baseline', field: 'body', text: 'broader shoulders' }] });
+    const res = await scene.npcChatEdit({ chatId: 'c1', msg: 0, swipe: 0, id: 'hesk', stamps: [{ type: 'npc_baseline', v: 2, field: 'body', text: 'broader shoulders' }] });
     assert.equal(res.ok, true);
     const proposal = (c.chat[0].extra[NPC_KEY] ?? []).find(s => s.type === 'npc_baseline');
     assert.equal(proposal?.committed, null);

@@ -32,7 +32,7 @@ const env = (here, hour = 8) => ({
 });
 const msg = (text, extra = {}) => ({ mes: text, is_user: true, extra });
 const hesk = (schedule) => validateRecord({
-    id: 'hesk', name: 'Hesk', line: 'The landlady.',
+    schema: 2, id: 'hesk', name: 'Hesk', identity: { gist: 'The landlady.' },
     schedule: schedule ?? [
         { place: BAR, activity: 'pouring drinks', from: '16:00', to: '02:00', importance: 'high' },
         { activity: 'asleep', where: 'her own room', near: RAT },
@@ -61,7 +61,7 @@ test('absent lines name map, stub, and text nears, and do not place the person',
     assert.deepEqual(mapLine, ['Hesk: asleep, elsewhere (her own room, in The Drowned Rat)']);
     assert.equal(absentAt(chat, 0, [n], env(SQUARE, 8)).length, 0, 'outside the near, and not named in lore, she is not mentioned');
     const john = validateRecord({
-        id: 'john', name: 'John', line: 'A farmer.',
+        schema: 2, id: 'john', name: 'John', identity: { gist: 'A farmer.' },
         schedule: [{ activity: 'at home', where: 'at home', near: 'wickerton' }],
     }, { file: 'john.json', places: rooms, nearIndex: index });
     const lore = '{{npc:john}} keeps a farm.';
@@ -69,7 +69,7 @@ test('absent lines name map, stub, and text nears, and do not place the person',
         "John: at home, elsewhere (at home, in Wickerton, a farming town three hours' ride north of Riverton)",
     ]);
     const fisher = validateRecord({
-        id: 'ned', name: 'Ned', line: 'A fisher.',
+        schema: 2, id: 'ned', name: 'Ned', identity: { gist: 'A fisher.' },
         schedule: [{ activity: 'fishing', near: 'a fishing camp up the river' }],
     }, { file: 'ned.json', places: rooms, nearIndex: index });
     assert.equal(fisher.schedule[0].nearNote, 'not in the list');
@@ -79,7 +79,7 @@ test('absent lines name map, stub, and text nears, and do not place the person',
 
 test('a single unknown word is a load warning; multi-word text is only an inspector note', () => {
     const typo = validateRecord({
-        id: 'ann', name: 'Ann', line: 'A clerk.',
+        schema: 2, id: 'ann', name: 'Ann', identity: { gist: 'A clerk.' },
         schedule: [{ activity: 'working', near: 'wickertonx' }],
     }, { file: 'ann.json', places: rooms, nearIndex: index });
     assert.equal(typo.ok, true);
@@ -110,11 +110,11 @@ test('found is accepted only inside a map near, and the where-label stamp covers
     const asleep = judgeFound(n, { minutes: 8 * 60 }, UP, env(UP, 8), story);
     assert.equal(asleep.ok, true, asleep.reason);
     assert.equal(asleep.where, 'her own room');
-    const john = validateRecord({ id: 'john', name: 'John', line: 'A farmer.', schedule: [{ activity: 'at home', where: 'at home', near: 'wickerton' }] }, { file: 'john.json', places: rooms, nearIndex: index });
+    const john = validateRecord({ schema: 2, id: 'john', name: 'John', identity: { gist: 'A farmer.' }, schedule: [{ activity: 'at home', where: 'at home', near: 'wickerton' }] }, { file: 'john.json', places: rooms, nearIndex: index });
     assert.match(judgeFound(john, { minutes: 8 * 60 }, BAR, env(BAR), story).reason, /not on the map/);
-    const ned = validateRecord({ id: 'ned', name: 'Ned', line: 'A fisher.', schedule: [{ activity: 'fishing', where: 'the camp', near: 'a fishing camp up the river' }] }, { file: 'ned.json', places: rooms, nearIndex: index });
+    const ned = validateRecord({ schema: 2, id: 'ned', name: 'Ned', identity: { gist: 'A fisher.' }, schedule: [{ activity: 'fishing', where: 'the camp', near: 'a fishing camp up the river' }] }, { file: 'ned.json', places: rooms, nearIndex: index });
     assert.match(judgeFound(ned, { minutes: 8 * 60 }, BAR, env(BAR), story).reason, /not near a mapped place/);
-    const stamped = [msg('found her', { [NPC_KEY]: [{ type: 'npc_found', id: 'hesk', where: 'her own room', place: UP, source: 'flag', swipe: 0 }], [FOUND_KEY]: [{ swipe: 0, name: 'Hesk', id: 'hesk', ok: true, reason: asleep.reason, where: 'her own room', place: UP, source: 'flag' }] })];
+    const stamped = [msg('found her', { [NPC_KEY]: [{ type: 'npc_found', v: 2, id: 'hesk', where: 'her own room', place: UP, source: 'flag', swipe: 0 }], [FOUND_KEY]: [{ swipe: 0, name: 'Hesk', id: 'hesk', ok: true, reason: asleep.reason, where: 'her own room', place: UP, source: 'flag' }] })];
     const morning = scheduleAt(framesOf(stamped, 0, [n])[0].get('hesk'), { minutes: 8 * 60 }, env(UP, 8));
     const midday = scheduleAt(framesOf(stamped, 0, [n])[0].get('hesk'), { minutes: 12 * 60 }, env(UP, 12));
     assert.equal(morning.how, 'found');
@@ -126,14 +126,14 @@ test('found is accepted only inside a map near, and the where-label stamp covers
     assert.deepEqual(presentAt(stamped, 0, [n], env(BAR, 8)).map(p => p.id), [], 'found in the upstairs room, not the bar');
     const undone = framesOf([msg('undo')], 0, [n])[0].get('hesk');
     assert.equal(scheduleAt(undone, { minutes: 8 * 60 }, env(UP, 8)).offmap, true);
-    const off = [msg('off', { [NPC_KEY]: [{ type: 'npc_found', id: 'hesk', where: 'her own room', place: UP, off: true, swipe: 0 }] })];
+    const off = [msg('off', { [NPC_KEY]: [{ type: 'npc_found', v: 2, id: 'hesk', where: 'her own room', place: UP, off: true, swipe: 0 }] })];
     assert.equal(scheduleAt(framesOf(off, 0, [n])[0].get('hesk'), { minutes: 8 * 60 }, env(UP)).offmap, true);
     assert.equal(foundEditOk(n, 'her own room', SQUARE, env(SQUARE)).ok, false);
     assert.equal(foundEditOk(n, 'her own room', BAR, env(BAR)).place, BAR);
 });
 
 test('make permanent writes the found room into the base schedule as a placed entry', () => {
-    const raw = { id: 'hesk', name: 'Hesk', personality: { summary: 'The landlady.' }, schedule: [
+    const raw = { schema: 2, id: 'hesk', name: 'Hesk', identity: { gist: 'The landlady.' }, schedule: [
         { place: BAR, activity: 'pouring drinks', from: '16:00', to: '02:00' },
         { activity: 'asleep', where: 'her own room', near: RAT },
         { activity: 'reading', where: 'her own room', near: RAT, from: '10:00', to: '16:00' },
@@ -163,7 +163,7 @@ test('a stub id resolves onto a real region with the same id, and nothing in the
     assert.equal(near.scope, 'region');
     assert.equal(withinNear('wickerton:green/inn', near), true);
     assert.equal(withinNear(BAR, near), false);
-    const n = validateRecord({ id: 'john', name: 'John', line: 'A farmer.', schedule: [{ activity: 'at home', where: 'at home', near: 'wickerton' }] }, { file: 'john.json', places: rooms, nearIndex: built });
+    const n = validateRecord({ schema: 2, id: 'john', name: 'John', identity: { gist: 'A farmer.' }, schedule: [{ activity: 'at home', where: 'at home', near: 'wickerton' }] }, { file: 'john.json', places: rooms, nearIndex: built });
     assert.equal(n.schedule[0].near, 'wickerton');
     const live = { ...env('wickerton:green/inn'), index: built, exists: a => rooms.has(a) };
     const j = judgeFound(n, { minutes: 8 * 60 }, 'wickerton:green/inn', live, { player: false });
@@ -193,8 +193,8 @@ test('Riverton ships Hesk asleep off the map, near the Drowned Rat, and lists Wi
 });
 
 test('[name] records a per-actor name stamp, and the activity log shows the bracket', () => {
-    const n = validateRecord({ id: 'hesk', name: 'Hesk', unknownAs: 'the landlady', line: 'The landlady.', schedule: [{ place: BAR, activity: 'pouring drinks' }] }, { file: 'hesk.json', places: rooms });
-    const stamp = { type: 'npc_name', id: 'hesk', who: 'player', source: 'bracket', swipe: 0 };
+    const n = validateRecord({ schema: 2, id: 'hesk', name: 'Hesk', unknownAs: 'the landlady', identity: { gist: 'The landlady.' }, schedule: [{ place: BAR, activity: 'pouring drinks' }] }, { file: 'hesk.json', places: rooms });
+    const stamp = { type: 'npc_name', v: 2, id: 'hesk', who: 'player', source: 'bracket', swipe: 0 };
     const chat = [msg('I [name] Hesk', { worldscrawl_bracket: { verb: 'name', target: 'Hesk', status: 'ok' }, [NPC_KEY]: [stamp] })];
     assert.equal(knows(framesOf(chat, 0, [n])[0].get('hesk')).reason, 'known: name bracket');
     const act = messageActivity(chat[0], 0);
@@ -214,7 +214,7 @@ test('a display-name rewrite does not take her off a stop that is still on the m
     const onMap = a => liveRooms.has(a);
     const nearIndex = { rooms: liveRooms, subs: new Set([RAT]), regions: new Set(['riverton']), stubs, nameOf: a => names[a] ?? a, exists: onMap, relocate: {} };
     const card = validateRecord({
-        id: 'hesk', name: 'Hesk', unknownAs: 'the landlady', line: 'The landlady.',
+        schema: 2, id: 'hesk', name: 'Hesk', unknownAs: 'the landlady', identity: { gist: 'The landlady.' },
         schedule: [
             { place: BAR, activity: 'pouring drinks', from: '16:00', to: '02:00', importance: 'high' },
             { activity: 'asleep', where: 'her own room', near: RAT },
@@ -257,7 +257,7 @@ test('a display-name rewrite does not take her off a stop that is still on the m
     assert.deepEqual(presentAt(chat, 0, cast, envAt(leftover, onMap, BAR, 8)), []);
     assert.equal(whoAt(chat, 0, cast, envAt(leftover, onMap, BAR, 8), BAR).find(x => x.id === 'hesk').here, false);
     // An empty near stays "nowhere named", not a room.
-    const loose = validateRecord({ id: 'ann', name: 'Ann', line: 'A clerk.', schedule: [{ activity: 'wandering', where: 'about' }] }, { file: 'ann.json', places: liveRooms, nearIndex });
+    const loose = validateRecord({ schema: 2, id: 'ann', name: 'Ann', identity: { gist: 'A clerk.' }, schedule: [{ activity: 'wandering', where: 'about' }] }, { file: 'ann.json', places: liveRooms, nearIndex });
     const wander = scheduleAt(loose, { minutes: 12 * 60 }, envAt({}, onMap, BAR, 12));
     assert.equal(wander.offmap, true);
     assert.equal(wander.near.kind, 'none');

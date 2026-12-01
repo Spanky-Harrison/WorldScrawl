@@ -72,15 +72,15 @@ function model(c, answers) {
 function gate() { let release; const p = new Promise(r => { release = r; }); return { p, release: v => release(v) }; }
 const user = (mes, extra = {}) => ({ is_user: true, mes, swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_intent_checked: true, ...extra } });
 const reply = (mes, extra = {}) => ({ is_user: false, mes, swipe_id: 0, swipes: [mes], swipe_info: [{ extra: {} }], extra });
-const own = (owner, intent, lasts, extra = {}) => ({ swipe: 0, type: 'npc_appearance', id: 'hesk', intent, owner, start: 0, lasts, contentId: `c_${owner}`, candidate: null, decisionRev: 1,
+const own = (owner, intent, lasts, extra = {}) => ({ swipe: 0, type: 'npc_appearance', v: 2, id: 'hesk', intent, owner, start: 0, lasts, contentId: `c_${owner}`, candidate: null, decisionRev: 1,
     identity: { owner, message: 'm', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, committed: { kind: 'appearance', intent, fields: 'body', layer: {} }, ...extra });
 /** Hesk with `temps` (temporary for an hour) and a scar for good on top; then the player waits two hours. */
 function heskChat(temps = [['og', 'turned into a gnoll']]) {
     return [
         user('I step into the inn.', { worldscrawl_move: { to: TAVERN } }),
         reply('A flash, and a beam scars her cheek.', { worldscrawl_mid: 'm', [NPC_KEY]: [
-            { swipe: 0, type: 'npc_create', id: 'hesk', name: 'Hesk', line: 'landlady', looks: 'copper braids', body: 'sturdy', outfit: 'wool' },
-            { swipe: 0, type: 'npc_appear', id: 'hesk', at: TAVERN },
+            { swipe: 0, type: 'npc_create', v: 2, id: 'hesk', name: 'Hesk', line: 'landlady', looks: 'copper braids', body: 'sturdy', outfit: 'wool' },
+            { swipe: 0, type: 'npc_appear', v: 2, id: 'hesk', at: TAVERN },
             ...temps.map(([o, i]) => own(o, i, 60)), own('os', 'a scar across her cheek', null),
         ] }),
         user('I [wait] two hours.', { worldscrawl_wait: { seconds: 7200 } }),

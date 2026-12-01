@@ -143,7 +143,7 @@
     const reqsBeforeNpc = (await (await fetch(`${FAKE}/__requests`)).json()).length;
     // The remember call is prefetched as soon as the card shows, so its answer is queued first; the daily-pattern
     // question follows once that answer is in (an off-map job, so it fits wherever the player stands).
-    await queue([{ content: '{"name":"Maren","unknownAs":"the knife-grinder","personality":{"summary":"A traveling knife-grinder with a squeaky cart."},"appearance":{"summary":"wiry woman with a cart","outfit":"a patched smock"},"invented":["grey eyes"]}' },
+    await queue([{ content: '{"name":"Maren","unknownAs":"the knife-grinder","identity":{"gist":"A traveling knife-grinder with a squeaky cart."},"appearance":{"gist":"wiry woman with a cart","notes":"Wiry, with grey eyes."},"outfit":{"note":"a patched smock"},"unconfirmed":["appearance.notes"]}' },
         { content: '{"pattern":"day shift","job":"offmap: the grinding yard by the mill","job_activity":"grinding knives","home":"offmap: a cart by the east road","favorites":[]}' }]);
     await page.evaluate(() => SillyTavern.getContext().executeSlashCommandsWithOptions('/ws-npc Maren'));
     await settle(500);
@@ -156,7 +156,7 @@
             schedule: card?.querySelector('.worldscrawl_schedule')?.textContent ?? '', scheduleCached: m?.extra?.worldscrawl_remember?.schedule?.status ?? '' };
     });
     const reqsPrefetched = (await (await fetch(`${FAKE}/__requests`)).json()).length;
-    check('remember prefetch: the card shows the proposed person (name, unknownAs, summaries, invented marked), cached on the message, one call', /New person: Maren — A traveling knife-grinder with a squeaky cart/.test(prop.head) && /Shown as "the knife-grinder"/.test(prop.head) && /wiry woman with a cart/.test(prop.panel) && /⚠ grey eyes/.test(prop.invented) && prop.cached && reqsPrefetched === reqsBeforeNpc + 2, JSON.stringify({ ...prop, calls: reqsPrefetched - reqsBeforeNpc }));
+    check('remember prefetch: the card shows the proposed person (name, unknownAs, gist and looks, unconfirmed marked), cached on the message, one call', /New person: Maren — A traveling knife-grinder with a squeaky cart/.test(prop.head) && /Shown as "the knife-grinder"/.test(prop.head) && /wiry woman with a cart/.test(prop.panel) && /⚠ appearance\.notes/.test(prop.invented) && prop.cached && reqsPrefetched === reqsBeforeNpc + 2, JSON.stringify({ ...prop, calls: reqsPrefetched - reqsBeforeNpc }));
     check('remember: the daily-pattern question follows the card (one more call) and shows its pick on the card, cached', /^Schedule: Day shift at the grinding yard by the mill .*grinding knives/.test(prop.schedule) && prop.scheduleCached === 'ok', JSON.stringify(prop));
     await page.evaluate(async () => { const m = await import('/scripts/extensions/third-party/WorldScrawl/index.js'); m.renderPatchCards(); m.renderPatchCards(); });
     await settle(500);
@@ -189,10 +189,10 @@
         const ch = SillyTavern.getContext().chat;
         const m = [...ch].reverse().find(x => x.extra?.worldscrawl_remember);
         const res = [...document.querySelectorAll('.worldscrawl_resolved')].map(e => e.textContent);
-        return { creates: ch.flatMap(x => x.extra?.worldscrawl_npc ?? []).filter(s => s.type === 'npc_create' && s.name === 'Maren').length,
+        return { creates: ch.flatMap(x => x.extra?.worldscrawl_npc ?? []).filter(s => s.type === 'npc_create' && s.record?.name === 'Maren').length,
             lines: [...document.querySelectorAll('.worldscrawl_npcchange')].filter(e => /Maren remembered/.test(e.textContent)).length,
             // Remember also writes her daily pattern (the day shift picked above) and a stay where she was met: one note each.
-            sched: [...document.querySelectorAll('.worldscrawl_npcchange')].filter(e => /Maren: schedule — Day shift at the grinding yard by the mill/.test(e.textContent)).length,
+            sched: [...document.querySelectorAll('.worldscrawl_npcchange')].filter(e => /Maren: schedule — works at the grinding yard by the mill/.test(e.textContent)).length,
             stay: [...document.querySelectorAll('.worldscrawl_npcchange')].filter(e => /Maren stays/.test(e.textContent)).length,
             decided: Object.entries(m?.extra?.worldscrawl_decided ?? {}).filter(([k]) => k.startsWith('remember_')).map(([, d]) => d.action), pendingLeft: !!document.querySelector('.worldscrawl_remembercard.worldscrawl_pending'), res };
     });
@@ -209,11 +209,11 @@
         const stamps = ch.flatMap(m => m.extra?.worldscrawl_npc ?? []);
         return stamps.find(s => s.type === 'npc_create');
     });
-    check('Approve saves the prefetched card as an npc_create stamp', created?.id === 'maren' && /knife-grinder/.test(created.line ?? '') && created.unknownAs === 'the knife-grinder' && created.outfit === 'a patched smock', JSON.stringify(created));
+    check('Approve saves the prefetched card as a v2 npc_create stamp', created?.id === 'maren' && created.v === 2 && created.record?.schema === 2 && /knife-grinder/.test(created.record?.identity?.gist ?? '') && created.record.unknownAs === 'the knife-grinder' && created.record.outfit?.note === 'a patched smock', JSON.stringify(created));
     // Approve while the prefetch is still running: Preparing…, then Saving…, then exactly one model call (plus the one
     // pattern question, which Approve waits for).
     const reqsBeforeSlow = (await (await fetch(`${FAKE}/__requests`)).json()).length;
-    await queue([{ content: '{"name":"Corwin","personality":{"summary":"A ferry hand."}}', delay: 3000 }, { content: '{"pattern":"day shift","job":"riverton:drowned_rat","job_activity":"hauling the ferry rope","home":null,"favorites":[]}' }]); // an area job: the building, not a room
+    await queue([{ content: '{"name":"Corwin","identity":{"gist":"A ferry hand."}}', delay: 3000 }, { content: '{"pattern":"day shift","job":"riverton:drowned_rat","job_activity":"hauling the ferry rope","home":null,"favorites":[]}' }]); // an area job: the building, not a room
     await page.evaluate(() => SillyTavern.getContext().executeSlashCommandsWithOptions('/ws-npc Corwin'));
     const lastCardText = () => page.evaluate(() => [...document.querySelectorAll('.worldscrawl_remembercard')].pop()?.textContent ?? '');
     await page.waitForFunction(() => /Remember Corwin\?/.test([...document.querySelectorAll('.worldscrawl_remembercard')].pop()?.textContent ?? '') && /Preparing…/.test([...document.querySelectorAll('.worldscrawl_remembercard')].pop()?.textContent ?? ''), null, { timeout: 5000 }).catch(() => {});
@@ -221,13 +221,13 @@
     await page.locator('.worldscrawl_remembercard .worldscrawl_card_btn', { hasText: /^Approve$/ }).last().click();
     await settle(300);
     const savingSlow = /Saving…/.test(await lastCardText());
-    await page.waitForFunction(() => SillyTavern.getContext().chat.some(m => (m.extra?.worldscrawl_npc ?? []).some(s => s.type === 'npc_create' && s.name === 'Corwin')), null, { timeout: 15000 }).catch(() => {});
+    await page.waitForFunction(() => SillyTavern.getContext().chat.some(m => (m.extra?.worldscrawl_npc ?? []).some(s => s.type === 'npc_create' && s.record?.name === 'Corwin')), null, { timeout: 15000 }).catch(() => {});
     await settle(1000);
-    const slow = await page.evaluate(() => SillyTavern.getContext().chat.flatMap(m => m.extra?.worldscrawl_npc ?? []).filter(s => s.type === 'npc_create' && s.name === 'Corwin').map(s => s.line));
+    const slow = await page.evaluate(() => SillyTavern.getContext().chat.flatMap(m => m.extra?.worldscrawl_npc ?? []).filter(s => s.type === 'npc_create' && s.record?.name === 'Corwin').map(s => s.record.identity?.gist));
     const reqsAfterSlow = (await (await fetch(`${FAKE}/__requests`)).json()).length;
     check('remember prefetch: Approve during the prefetch shows Preparing… then Saving…, waits, and makes exactly one call', preparing && savingSlow && slow.length === 1 && slow[0] === 'A ferry hand.' && reqsAfterSlow === reqsBeforeSlow + 2, JSON.stringify({ preparing, savingSlow, slow, calls: reqsAfterSlow - reqsBeforeSlow }));
     const corwinSched = await page.evaluate(() => SillyTavern.getContext().chat.flatMap(m => m.extra?.worldscrawl_npc ?? []).find(x => x.type === 'npc_schedule' && x.id === 'corwin') ?? null);
-    check('remember: an area job (the building) is kept as an area job: pick.job_area, work blocks are wandering might blocks over the area, high importance', corwinSched?.pick?.job === 'riverton:drowned_rat' && corwinSched.pick.job_area === true && corwinSched.schedule?.filter(e => Array.isArray(e.might) && e.importance === 'high' && e.wandering === true && e.might.join() === 'riverton:drowned_rat(100)').length === 2 && /^Day shift around /.test(corwinSched.about ?? ''), JSON.stringify(corwinSched));
+    check('remember: an area job (the building) is kept as wandering might blocks over the area, high importance; the kept v2 stamp holds the entries only (no pick, no stored about)', corwinSched?.v === 2 && !('pick' in corwinSched) && !('about' in corwinSched) && corwinSched.schedule?.filter(e => Array.isArray(e.might) && e.importance === 'high' && e.wandering === true && e.might.join() === 'riverton:drowned_rat(100)').length === 2, JSON.stringify(corwinSched));
     const actPre = await page.evaluate(async () => { const { callNotes } = await import('/scripts/extensions/third-party/WorldScrawl/calllog.mjs'); return SillyTavern.getContext().chat.flatMap(m => callNotes(m)).map(n => n.kind).filter(k => /prefetch/.test(k)); });
     check('remember prefetch: logged in the model-calls activity log', actPre.length >= 2, JSON.stringify(actPre));
     // Typed mode asks intent first. "look" makes that a look-only question, so the story reply is the second call.

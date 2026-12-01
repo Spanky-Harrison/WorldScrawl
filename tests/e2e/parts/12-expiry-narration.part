@@ -28,7 +28,7 @@
                 c.extensionSettings.worldscrawl.narrateExpiries = narrate; c.extensionSettings.worldscrawl.autoKeepWaits = false;
                 window.__wsSlow = slow;
                 const BOOTH = 'riverton:streets/stall', SQUARE = 'riverton:streets/square', TAVERN = 'riverton:drowned_rat/common_room', now = Date.now();
-                const gnoll = { swipe: 0, type: 'npc_appearance', id: 'hesk', intent: 'turned into a gnoll', owner: 'og', start: 0, lasts: 60, contentId: 'c_og', candidate: null, decisionRev: 1,
+                const gnoll = { swipe: 0, type: 'npc_appearance', v: 2, id: 'hesk', intent: 'turned into a gnoll', owner: 'og', start: 0, lasts: 60, contentId: 'c_og', candidate: null, decisionRev: 1,
                     identity: { owner: 'og', message: 'm', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, committed: { kind: 'appearance', intent: 'turned into a gnoll', fields: 'body', layer: {} } };
                 const FAIR = [{ op: 'create_place', area: 'riverton:streets', id: 'stall', name: 'Pop-up Stall', description: 'Canvas and crates.', lasts: '1h', exits: [{ direction: 'stall', to: SQUARE, return_direction: 'square' }] },
                     { op: 'set_description', loc: TAVERN, text: 'Smoke from the fair drifts through the common room.', lasts: '1h' }];
@@ -36,7 +36,7 @@
                 c.chat.push({ name: c.name1, is_user: true, mes: 'I duck into the pop-up stall.', send_date: now, swipe_id: 0, extra: { worldscrawl_move: { to: BOOTH } } },
                     { name: c.name2, is_user: false, mes: text, send_date: now, swipe_id: 0, swipes: [text], swipe_info: [{ extra: {} }],
                         extra: { worldscrawl_mid: `m${now}`, worldscrawl_location: BOOTH, worldscrawl_patches: [{ type: 'patch', id: `fair${now}`, note: 'the fair comes to town', at: 0, swipe: 0, ops: FAIR, summary: ['Pop-up Stall', 'Common Room: smoke'] }],
-                            worldscrawl_npc: [{ swipe: 0, type: 'npc_create', id: 'hesk', name: 'Hesk', line: 'landlady', looks: 'copper braids', body: 'sturdy', outfit: 'wool' }, gnoll] } });
+                            worldscrawl_npc: [{ swipe: 0, type: 'npc_create', v: 2, id: 'hesk', record: { schema: 2, id: 'hesk', name: 'Hesk', identity: { gist: 'landlady' }, appearance: { gist: 'copper braids', notes: 'sturdy' }, outfit: { note: 'wool' } } }, gnoll] } });
                 await c.saveChat(); await c.reloadCurrentChat();
             }, [narrate, slow]);
             await settle(3000);

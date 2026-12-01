@@ -72,7 +72,8 @@ test('a place answer that also claims a Hesk card update does not write that car
     assert.equal(preview.after[TAVERN].description, 'The common room is ash.');
     assert.equal(JSON.stringify(preview.ops).includes('hesk'), false);
     const hesk = c.get('/cast').json().npcs.find(n => n.id === 'hesk');
-    assert.match(hesk.line, /landlady/);
+    assert.equal(hesk.role, 'landlady of the Drowned Rat');
+    assert.doesNotMatch(hesk.gist, /soot|shaken|broken/);
     assert.doesNotMatch(hesk.looks, /ash in her braids/);
 });
 

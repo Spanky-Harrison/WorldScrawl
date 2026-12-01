@@ -39,6 +39,8 @@ const SAMPLE = {
     intent: 'turned into a gnoll', appearance: ' What they look like now: Looks: copper braids.', looks: 'copper braids', gone: 'Pop-up Stall', late: 'an hour', time: '18:00',
     body: 'sturdy.', outfit: 'a wool apron.', manner: 'brisk.', speech: 'low.', pc: p => p, attitude: 'wary', reason: ' (a broken mug)', memories: 'a broken mug', history: 'She has run the inn for years.',
     facts: 'runs the inn', secrets: 'owes money', relationships: 'Bo: her cousin',
+    // v2 (LD-7 M1): identity pieces.
+    pronouns: 'she', kind: 'half-orc', gist: 'a stern widow who runs the inn alone', features: 'hair: copper braids', says: '"Mind the step."',
 };
 const fillFor = (def, party) => Object.fromEntries((def.placeholders ?? []).map(ph => {
     assert.ok(ph.name in SAMPLE, `${def.id}: add a sample value for {{${ph.name}}} to the R4 grammar table`);
@@ -231,7 +233,7 @@ test('N6 + N2: a door opened or closed is told in the past tense, with no stay s
 // Round 1 (Ast): absentAt through the real handlers, not a regex over the source. Pell fiddles in the Common Room in the
 // evening and works the forge by day, so at the 08:00 start she belongs here but is elsewhere (a placed entry, not off the map).
 const FORGE = 'riverton:smithy/forge';
-const PELL = { id: 'pell', name: 'Pell', personality: { summary: 'The evening fiddler.' }, schedule: [
+const PELL = { schema: 2, id: 'pell', name: 'Pell', identity: { gist: 'The evening fiddler.' }, schedule: [
     { place: FORGE, activity: 'working the bellows', from: '06:00', to: '17:00' },
     { place: TAVERN, activity: 'fiddling', from: '18:00', to: '23:00' },
 ] };

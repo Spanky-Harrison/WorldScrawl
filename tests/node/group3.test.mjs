@@ -442,7 +442,7 @@ test('duplicates: Add place… excludes the listed ids, a stub that returns one 
     await confirmSave(panel);
     assert.deepEqual(p.saved[0].schedule[MIGHT_ROW].might, [LANE, LANE]);
     assert.deepEqual(savedAsNew(dir).schedule[MIGHT_ROW].might, [LANE, LANE]);
-    const v = validateRecord({ id: 'x', name: 'X', line: 'x', schedule: [{ might: [LANE, LANE], activity: 'x', from: '09:00', to: '10:00' }, { might: ['nowhere', 'nowhere(20)'], activity: 'y', from: '10:00', to: '11:00' }, { might: [LANE, SQ], activity: 'z', from: '11:00', to: '12:00' }] }, { file: 'x.json', places: new Set([LANE, SQ]) });
+    const v = validateRecord({ schema: 2, id: 'x', name: 'X', identity: { gist: 'x' }, schedule: [{ might: [LANE, LANE], activity: 'x', from: '09:00', to: '10:00' }, { might: ['nowhere', 'nowhere(20)'], activity: 'y', from: '10:00', to: '11:00' }, { might: [LANE, SQ], activity: 'z', from: '11:00', to: '12:00' }] }, { file: 'x.json', places: new Set([LANE, SQ]) });
     assert.equal(v.ok, true, 'a duplicate never breaks the file');
     assert.deepEqual(v.warnings.filter(w => /listed twice/.test(w)), [`x.json schedule[0]: "${LANE}" is listed twice; their shares add up. Remove one`, 'x.json schedule[1]: "nowhere(20)" is listed twice; their shares add up. Remove one'.replace('nowhere(20)', 'nowhere')]);
 });
@@ -515,6 +515,39 @@ function chatPanel({ c, server, outline, picks = [] }) {
     });
     return { ...p, stamped };
 }
+test('LD-7 M1 grid edit (the only edit route for a kept schedule): the Cast pane grid writes one v2 full-entry npc_schedule through npcChatEdit; the identity work place follows the new high-importance entry; the kept card has no Edit and a computed line', async () => {
+    const { c, server } = boot({ time: '09:00' });
+    const known = n => ({ ...n, known: { known: true } });
+    const before = scene.identityRole({ ...known(folded(c, 'hesk')), role: '' });
+    assert.deepEqual(before, { role: 'the landlady of the Drowned Rat', the: false }, 'unknownAs + workPlaceOf (her authored role set aside)');
+    const p = chatPanel({ c, server, outline: outlineOf(server) });
+    await p.panel.refresh();
+    p.panel.selectId('hesk', 'resolved');
+    click(p.panel.el.querySelectorAll('.cast-edit')[0]);
+    p.picks.push(STORE);
+    click(rowsOf(p.panel)[0].querySelectorAll('.wspick-choose')[0]); await flush(10);
+    click(p.panel.el.querySelectorAll('.cast-save')[0]);
+    click(p.panel.el.querySelectorAll('.cast-confirm')[0]); await flush(80);
+    assert.deepEqual(p.stamped.map(s => s.type), ['npc_schedule']);
+    const kept = c.chat.flatMap(m => stampsOf(m, 'npc_schedule'));
+    assert.equal(kept.length, 1);
+    assert.equal(kept[0].v, 2, 'addNpcStamp writes v: 2');
+    assert.equal('pick' in kept[0] || 'about' in kept[0] || 'job' in kept[0], false, 'entries only: no pick, no stored about, no job');
+    assert.equal(kept[0].schedule[0].place, STORE);
+    assert.equal(kept[0].schedule[0].importance, 'high');
+    for (const e of kept[0].schedule) assert.ok(e.activity && ((e.from && e.to) || e.might), `a full entry: ${JSON.stringify(e)}`);
+    const h = folded(c, 'hesk');
+    assert.equal(h.job, undefined, 'the fold has no job');
+    assert.deepEqual(scene.identityRole({ ...known(h), role: '' }), { role: "the landlady of Marlow's General Store", the: false }, 'the identity work place follows the grid edit');
+    assert.deepEqual(scene.identityRole(known(h)), { role: 'landlady of the Drowned Rat', the: true }, 'an authored role that names its place is used as written');
+    const doc = makeDoc(c.chat.map((_, i) => i));
+    globalThis.document = doc;
+    renderPatchCards();
+    const cards = doc.querySelectorAll('.worldscrawl_card').filter(e => /works at/.test(e.textContent));
+    assert.equal(cards.length, 1, doc.querySelectorAll('.worldscrawl_card').map(e => e.textContent).join(' || '));
+    assert.match(cards[0].textContent, /works at Marlow's General Store 16:00–02:00 \(5 entries\)/);
+    assert.equal(cards[0].querySelectorAll('.worldscrawl_card_btn').map(b => b.textContent).includes('Edit'), false, 'a kept schedule card is not editable');
+});
 test('chat editor: an area chip, a second area and Nowhere in the chat form give one npc_schedule stamp; the sweep over a day picks only inside those areas, in this chat only; an untouched form says Nothing changed', async () => {
     const { c, server } = boot({ time: '09:00' });
     const p = chatPanel({ c, server, outline: outlineOf(server) });
@@ -584,7 +617,7 @@ test('a room made in play: in the chat form it is a plain room chip with no warn
 // ---- 7. the Remember card path (no code change to it)
 const isRemember = p => /Remember this person/.test(p);
 const isPick = p => /^Choose a daily pattern for /.test(p);
-const MAREN = { name: 'Maren', personality: { summary: 'A knife-grinder who works for Hesk.', manner: 'Brisk.', speech: 'Clipped.' }, appearance: { summary: 'wiry woman with a whetstone' }, facts: [], invented: [] };
+const MAREN = { name: 'Maren', pronouns: 'she', identity: { role: 'knife-grinder', gist: 'A knife-grinder who works for Hesk.' }, personality: { manner: 'Brisk.', speech: 'Clipped.' }, appearance: { gist: 'wiry woman with a whetstone' }, facts: [], unconfirmed: [] };
 const SMITH_PICK = { pattern: 'day shift', job: SMITHY, job_activity: 'working the forge', home: null, favorites: [] };
 const reply = (c, text, extra = {}) => { const m = { is_user: false, mes: text, swipe_id: 0, swipes: [text], swipe_info: [{ extra: {} }], extra }; c.chat.push(m); return m; };
 const btn = (root, t) => root.querySelectorAll('.worldscrawl_card_btn').find(b => b.textContent === t);
@@ -606,7 +639,8 @@ test('Remember with an area job -> Approve -> the chat editor shows the work blo
     btn(card(), 'Approve').click(); await flush(80);
     const id = stampsOf(c.chat[1], 'npc_create')[0].id;
     const sch = stampsOf(c.chat[1], 'npc_schedule')[0];
-    assert.equal(sch.pick.job_area, true);
+    assert.equal(sch.pick, undefined, 'the kept stamp carries the expanded entries only (no pick)');
+    assert.ok(sch.schedule.some(e => e.importance === 'high' && e.wandering && (e.might ?? []).includes(`${SMITHY}(100)`)), 'the area job is in the entries');
     const p = chatPanel({ c, server, outline: outlineOf(server) });
     // The panel's chat form for the new person.
     c.chat[1].extra.worldscrawl_location = FORGE;

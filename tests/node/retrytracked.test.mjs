@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { clientDir, RIVERTON, TAVERN, isTrackerCall } from './helpers.mjs';
 import { makeDoc } from './fakedom.mjs';
+import { createStamp } from './fixtures/hesk.v2.mjs';
 
 const ext = await import('../../extension/index.js');
 const scene = await import('../../extension/scene.mjs');
@@ -22,7 +23,7 @@ await loadCalendar();
 
 const PROMPTS = JSON.parse(fs.readFileSync(new URL('../../plugin/prompts/default.json', import.meta.url), 'utf8'));
 const server = clientDir(path.dirname(RIVERTON));
-const HESK = { ok: true, id: 'hesk', name: 'Hesk', line: 'landlady', looks: 'copper braids', body: 'sturdy', outfit: 'wool', file: 'hesk.json' };
+const HESK = { ok: true, id: 'hesk', name: 'Hesk', gist: 'landlady', looks: 'copper braids', body: 'sturdy', outfit: 'wool', file: 'hesk.json' };
 const flush = (ms = 20) => new Promise(r => setTimeout(r, ms));
 
 globalThis.fetch = async (url, opts = {}) => {
@@ -60,13 +61,13 @@ const byText = (root, t) => root.querySelectorAll('.worldscrawl_card_btn').find(
 /** Hesk: a gnoll for an hour, and a scar for good on top; then the player waits two hours (the gnoll runs out, so
  *  the scar has to be written again on her own body: one model call). */
 function heskChat() {
-    const own = (owner, intent, lasts) => ({ swipe: 0, type: 'npc_appearance', id: 'hesk', intent, owner, start: 0, lasts, contentId: `c_${owner}`, candidate: null,
+    const own = (owner, intent, lasts) => ({ swipe: 0, type: 'npc_appearance', v: 2, id: 'hesk', intent, owner, start: 0, lasts, contentId: `c_${owner}`, candidate: null,
         identity: { owner, message: 'm', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, committed: { kind: 'appearance', intent, fields: 'body', layer: {} } });
     return [
         user('I step into the inn.', { worldscrawl_move: { to: TAVERN } }),
         { ...reply('A flash: Hesk turns into a gnoll, and a beam scars her cheek.'), extra: { worldscrawl_mid: 'm', [NPC_KEY]: [
-            { swipe: 0, type: 'npc_create', id: 'hesk', name: 'Hesk', line: 'landlady', looks: 'copper braids', body: 'sturdy', outfit: 'wool' },
-            { swipe: 0, type: 'npc_appear', id: 'hesk', at: TAVERN },
+            { swipe: 0, ...createStamp('hesk', { name: 'Hesk', gist: 'landlady', looks: 'copper braids', body: 'sturdy', outfit: 'wool' }) },
+            { swipe: 0, type: 'npc_appear', v: 2, id: 'hesk', at: TAVERN },
             own('og', 'turned into a gnoll', 60), own('os', 'a scar across her cheek', null),
         ] } },
         user('I [wait] two hours.', { worldscrawl_wait: { seconds: 7200 } }),

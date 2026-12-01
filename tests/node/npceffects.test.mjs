@@ -9,8 +9,9 @@ import {
 } from '../../extension/npc.mjs';
 import { fieldUnchanged } from '../../extension/npceffects.mjs';
 import { validateRecord } from '../../plugin/npc.mjs';
+import { createStamp, person } from './fixtures/hesk.v2.mjs';
 
-const bot = (stamps = []) => ({ mes: 'x', is_user: false, swipe_id: 0, extra: stamps.length ? { [NPC_KEY]: stamps.map(s => ({ swipe: 0, ...s })) } : {} });
+const bot = (stamps = []) => ({ mes: 'x', is_user: false, swipe_id: 0, extra: stamps.length ? { [NPC_KEY]: stamps.map(s => ({ swipe: 0, v: 2, ...s })) } : {} });
 const user = mes => ({ mes, is_user: true, extra: {} });
 const clock = i => ({ elapsed: i * 3600, day: 1, hour: 8 + i, minute: 0, minutes: (8 + i) * 60 });
 const envClock = {
@@ -19,14 +20,14 @@ const envClock = {
     names: new Map(),
     index: new Map(),
 };
-const MAREN = { type: 'npc_create', id: 'maren', name: 'Maren', line: 'a grinder', looks: 'dark braids', body: 'stocky', outfit: 'leather apron' };
+const MAREN = createStamp('maren', { name: 'Maren', gist: 'a grinder', looks: 'dark braids', body: 'stocky', outfit: 'leather apron' });
 const BAR = 'riverton:drowned_rat/common_room';
 const places = new Set([BAR]);
-const heskRec = validateRecord({
-    id: 'hesk', name: 'Hesk', line: 'The landlady.',
+const heskRec = validateRecord(person({
+    id: 'hesk', name: 'Hesk', gist: 'The landlady.',
     looks: 'copper braids', body: 'sturdy', outfit: 'wool dress',
     schedule: [{ place: BAR, activity: 'pouring drinks', from: '00:00', to: '23:59', importance: 'high' }],
-}, { file: 'hesk.json', places });
+}), { file: 'hesk.json', places });
 const at = (h, m = 0) => ({ day: 1, hour: Math.floor(h) % 24, minute: m, minutes: (h * 60 + m) % 1440, elapsed: 86400 + h * 3600 + m * 60 });
 const envOf = (where, clocks) => ({
     exists: a => places.has(a), relocate: {}, names: a => a,
@@ -126,17 +127,17 @@ test('no-op appearance is rejected; a real change still applies; the same intent
     const hesk = { id: 'hesk', name: 'Hesk', looks: 'copper braids', body: 'sturdy', outfit: 'wool dress', effects: [] };
     for (const intent of ['', 'looks', 'Looks.', 'APPEARED', 'she appeared', 'her looks']) {
         assert.equal(junkAppearanceIntent(intent), true, intent);
-        assert.equal(judgeAppearance(hesk, { type: 'npc_appearance', id: 'hesk', intent }), 'reject', intent);
+        assert.equal(judgeAppearance(hesk, { type: 'npc_appearance', v: 2, id: 'hesk', intent }), 'reject', intent);
     }
-    assert.equal(judgeAppearance(hesk, { type: 'npc_appearance', id: 'hesk', intent: 'appeared', fields: 'outfit' }), 'reject');
-    assert.equal(judgeAppearance(hesk, { type: 'npc_appearance', id: 'hesk', intent: 'looks', outfit: 'wool dress' }), 'reject');
-    assert.equal(judgeAppearance(hesk, { type: 'npc_appearance', id: 'hesk', intent: 'looks', outfit: 'a soaked cloak' }), 'apply');
-    assert.equal(judgeAppearance(hesk, { type: 'npc_appearance', id: 'hesk', intent: '', outfit: 'a soaked cloak' }), 'apply');
-    assert.equal(judgeAppearance(hesk, { type: 'npc_appearance', id: 'hesk', intent: 'soaked from the rain', fields: 'outfit' }), 'apply');
-    assert.equal(judgeAppearance(hesk, { type: 'npc_appearance', id: 'hesk', intent: 'walks in soaked', fields: 'outfit' }), 'apply');
+    assert.equal(judgeAppearance(hesk, { type: 'npc_appearance', v: 2, id: 'hesk', intent: 'appeared', fields: 'outfit' }), 'reject');
+    assert.equal(judgeAppearance(hesk, { type: 'npc_appearance', v: 2, id: 'hesk', intent: 'looks', outfit: 'wool dress' }), 'reject');
+    assert.equal(judgeAppearance(hesk, { type: 'npc_appearance', v: 2, id: 'hesk', intent: 'looks', outfit: 'a soaked cloak' }), 'apply');
+    assert.equal(judgeAppearance(hesk, { type: 'npc_appearance', v: 2, id: 'hesk', intent: '', outfit: 'a soaked cloak' }), 'apply');
+    assert.equal(judgeAppearance(hesk, { type: 'npc_appearance', v: 2, id: 'hesk', intent: 'soaked from the rain', fields: 'outfit' }), 'apply');
+    assert.equal(judgeAppearance(hesk, { type: 'npc_appearance', v: 2, id: 'hesk', intent: 'walks in soaked', fields: 'outfit' }), 'apply');
     const active = { ...hesk, effects: [{ intent: 'blonde hair', fields: ['looks'] }] };
-    assert.equal(judgeAppearance(active, { type: 'npc_appearance', id: 'hesk', intent: 'blonde hair', fields: 'looks' }), 'apply', 'the dead alreadyEffect guard is gone');
-    assert.equal(judgeAppearance(active, { type: 'npc_appearance', id: 'hesk', intent: 'soaked from the rain', fields: 'outfit' }), 'apply');
+    assert.equal(judgeAppearance(active, { type: 'npc_appearance', v: 2, id: 'hesk', intent: 'blonde hair', fields: 'looks' }), 'apply', 'the dead alreadyEffect guard is gone');
+    assert.equal(judgeAppearance(active, { type: 'npc_appearance', v: 2, id: 'hesk', intent: 'soaked from the rain', fields: 'outfit' }), 'apply');
 });
 
 test('5A fieldUnchanged: the same text, or no text with a change line that says nothing; anything else is a change', () => {
@@ -165,9 +166,9 @@ test('parseNpcTag / takeNpcTags: appearance with fields and lasts', () => {
 });
 
 test('stampSummary: appearance shows intent and lasts, and a cache is not a row', () => {
-    assert.match(stampSummary({ type: 'npc_appearance', id: 'maren', intent: 'blonde', fields: 'body', lasts: 60 }, 'Maren'), /Maren: appearance — blonde \(for 1h\)/);
-    assert.match(stampSummary({ type: 'npc_appearance', id: 'maren', intent: 'gnoll' }, 'Maren'), /appearance — gnoll/);
-    assert.equal(stampSummary({ type: 'npc_appearance_cache', how: 'engine' }, 'Maren'), '');
+    assert.match(stampSummary({ type: 'npc_appearance', v: 2, id: 'maren', intent: 'blonde', fields: 'body', lasts: 60 }, 'Maren'), /Maren: appearance — blonde \(for 1h\)/);
+    assert.match(stampSummary({ type: 'npc_appearance', v: 2, id: 'maren', intent: 'gnoll' }, 'Maren'), /appearance — gnoll/);
+    assert.equal(stampSummary({ type: 'npc_appearance_cache', v: 2, how: 'engine' }, 'Maren'), '');
 });
 
 function committedAppearance({ id, intent, fields = 'body', layer = {}, lasts = null, start = 0 }) {
@@ -213,7 +214,7 @@ test('framesOf: stacked temps; earlier expiry leaves the later body on the pinne
 });
 
 test('framesOf: a Looks fact does not author the summary', () => {
-    const chat = [bot([MAREN, { type: 'npc_fact', id: 'maren', field: 'appearance.summary', text: 'silver hair' }])];
+    const chat = [bot([MAREN, { type: 'npc_fact', v: 2, id: 'maren', field: 'appearance.summary', text: 'silver hair' }])];
     const n = framesOf(chat, 0, []).at(-1).get('maren');
     assert.equal(n.looks, 'dark braids');
     assert.equal(n.base.looks, 'dark braids');
@@ -236,7 +237,7 @@ test('npcAt / expiryOf: a committed body is live, and stored start expires', () 
     const n = npcAt(chat, 0, [], 'maren', clock);
     assert.equal(n.body, 'taller');
     assert.equal(n.pinned.body, 'stocky');
-    const s = { type: 'npc_appearance', id: 'maren', intent: 'blonde', lasts: 60, start: 0 };
+    const s = { type: 'npc_appearance', v: 2, id: 'maren', intent: 'blonde', lasts: 60, start: 0 };
     assert.equal(expiryOf(s, 0, 0, envClock).over, false);
     assert.equal(expiryOf(s, 0, 1, envClock).over, true);
 });
@@ -271,7 +272,7 @@ test('full path: appearance tag → mocked rewrite → cache + Looks → expiry 
     // Tag (no rewritten body text) → needsModel → accept mocked rewrite → Looks change → +1h restores base.
     const tag = committedAppearance({ id: 'hesk', intent: 'magically young', fields: 'body', layer: {}, lasts: 60 });
     const chat = [
-        bot([{ type: 'npc_create', id: 'hesk', name: 'Hesk', line: 'landlady', looks: 'copper braids', body: 'sturdy', outfit: 'wool' }, tag]),
+        bot([createStamp('hesk', { name: 'Hesk', gist: 'landlady', looks: 'copper braids', body: 'sturdy', outfit: 'wool' }), tag]),
     ];
     const before = framesOf(chat, 0, [], clock).at(-1).get('hesk');
     assert.equal(before.appearanceHow, 'pending');
@@ -299,7 +300,7 @@ test('full path via takeNpcTags: strip tag, stamp, rebuild, Looks change', () =>
     assert.ok(!/ws_npc/.test(text));
 
     const owned = committedAppearance({ id: 'hesk', intent: stamps[0].intent, fields: 'body', layer: { body: 'young Hesk' }, lasts: 60 });
-    const chat = [bot([{ type: 'npc_create', id: 'hesk', name: 'Hesk', line: 'x', looks: 'copper braids', body: 'sturdy', outfit: 'wool' }, owned])];
+    const chat = [bot([createStamp('hesk', { name: 'Hesk', gist: 'x', looks: 'copper braids', body: 'sturdy', outfit: 'wool' }), owned])];
     const got = framesOf(chat, 0, [], clock).at(-1).get('hesk');
     assert.equal(got.body, 'young Hesk');
     assert.equal(got.looks, '');
@@ -311,7 +312,7 @@ test('layered body effects: the combined text is not reused after one layer expi
     const gnoll = committedAppearance({ id: 'hesk', intent: 'gnoll', fields: 'body', layer: {}, lasts: 120 });
     const centaur = committedAppearance({ id: 'hesk', intent: 'centaur', fields: 'body', layer: {}, lasts: 60 });
     const chat = [bot([
-        { type: 'npc_create', id: 'hesk', name: 'Hesk', line: 'x', looks: 'copper braids', body: 'sturdy', outfit: 'wool' },
+        createStamp('hesk', { name: 'Hesk', gist: 'x', looks: 'copper braids', body: 'sturdy', outfit: 'wool' }),
         gnoll, centaur,
     ])];
     const both = framesOf(chat, 0, [], clock).at(-1).get('hesk');

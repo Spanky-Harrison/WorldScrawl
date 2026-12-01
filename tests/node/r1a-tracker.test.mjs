@@ -273,10 +273,10 @@ test('regression: an appearance item with lasts still makes a temporary appearan
 test('npcChatEdit (the Cast editor "In this chat" save) refuses a fact with a duration and stamps nothing; without one it stamps as before', async () => {
     const { c } = boot();
     const at = c.chat.length - 1;
-    const refused = await scene.npcChatEdit({ chatId: c.chatId, msg: at, swipe: 0, id: 'hesk', stamps: [{ type: 'npc_fact', field: 'fact', text: 'drunk', lasts: 180 }, { type: 'npc_memory', note: 'saw the player arrive' }] });
+    const refused = await scene.npcChatEdit({ chatId: c.chatId, msg: at, swipe: 0, id: 'hesk', stamps: [{ type: 'npc_fact', v: 2, field: 'fact', text: 'drunk', lasts: 180 }, { type: 'npc_memory', v: 2, note: 'saw the player arrive' }] });
     assert.deepEqual(refused, { ok: false, error: "Facts are permanent; they can't have a duration." });
     assert.deepEqual(stamps(c.chat[at]), [], 'nothing stamped, not even the other row');
-    const ok = await scene.npcChatEdit({ chatId: c.chatId, msg: at, swipe: 0, id: 'hesk', stamps: [{ type: 'npc_fact', field: 'fact', text: 'keeps the keys' }] });
+    const ok = await scene.npcChatEdit({ chatId: c.chatId, msg: at, swipe: 0, id: 'hesk', stamps: [{ type: 'npc_fact', v: 2, field: 'fact', text: 'keeps the keys' }] });
     assert.equal(ok.ok, true);
     assert.deepEqual(stamps(c.chat[at], 'npc_fact').map(s => [s.text, 'lasts' in s]), [['keeps the keys', false]]);
     assert.ok(facts(c).includes('keeps the keys'));
@@ -297,8 +297,8 @@ test('the Cast editor builds fact rows with no duration: chatStamps never carrie
 test('a fact card typed edit never keeps a duration: Approve edited on a pending one and Save on a kept one both strip lasts', async () => {
     const { c } = boot();
     const at = c.chat.length - 1;
-    scene.addNpcStamp(c.chat[at], { type: 'npc_fact', id: 'hesk', field: 'fact', text: 'owes a favor', pending: true, lasts: 180 });
-    scene.addNpcStamp(c.chat[at], { type: 'npc_fact', id: 'hesk', field: 'fact', text: 'hates rats', lasts: 60 });
+    scene.addNpcStamp(c.chat[at], { type: 'npc_fact', v: 2, id: 'hesk', field: 'fact', text: 'owes a favor', pending: true, lasts: 180 });
+    scene.addNpcStamp(c.chat[at], { type: 'npc_fact', v: 2, id: 'hesk', field: 'fact', text: 'hates rats', lasts: 60 });
     const [pend, kept] = stamps(c.chat[at], 'npc_fact');
     let doc = draw(c);
     byText(noteEl(doc, /owes a favor/), 'Edit').click(); await flush(10);

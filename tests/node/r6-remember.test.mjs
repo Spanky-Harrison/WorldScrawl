@@ -59,7 +59,7 @@ function draw(ids) { const doc = makeDoc(ids); globalThis.document = doc; render
 const remEl = doc => doc.querySelector('.worldscrawl_remembercard');
 const stampsOf = (m, type) => (m.extra?.[NPC_KEY] ?? []).filter(s => s.type === type);
 const isRemember = p => /Remember this person/.test(p);
-const MAREN = { name: 'Maren', personality: { summary: 'A knife-grinder who works for Hesk.', manner: 'Brisk.', speech: 'Clipped.' }, appearance: { summary: 'wiry woman with a whetstone' }, facts: [], invented: [] };
+const MAREN = { name: 'Maren', identity: { gist: 'A knife-grinder who works for Hesk.' }, personality: { manner: 'Brisk.', speech: 'Clipped.' }, appearance: { gist: 'wiry woman with a whetstone' }, facts: [], unconfirmed: [] };
 const FULL = JSON.stringify(MAREN);
 /** The answers that are not a usable person: cut off by the budget, not JSON, empty, and a model error. */
 const BAD = { 'cut off': FULL.slice(0, 70), 'not JSON': 'Maren is a knife-grinder.', empty: '', 'model error': new Error('the server is down') };
@@ -188,7 +188,7 @@ for (const [what, bad] of Object.entries(BAD)) {
 }
 test('R8: a Remember answer that is JSON without a name and a line says so', async () => {
     const { c } = await rememberCard({ remember: () => JSON.stringify({ name: 'Maren', personality: {} }) });
-    assert.deepEqual(failedReasons(c), ['no usable person: no name or no one-line summary in the JSON']);
+    assert.deepEqual(failedReasons(c), ['no usable person: no name or no identity.gist in the JSON']);
 });
 test('R8: a Remember call that times out says so (the side-call timer, shortened)', async () => {
     const real = globalThis.setTimeout;

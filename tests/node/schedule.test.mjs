@@ -31,10 +31,10 @@ const H = (h, m = 0) => h * 60 + m;
 
 // Tam: a wandering block 09:00-12:00 that, on the Riverton start date, goes square 09:00, away 09:30, the common room
 // 10:00-10:30 (a short segment), then the square 10:30-11:30 (fixed by the seed: the person, the entry, the segment start).
-const TAM = { id: 'tam', name: 'Tam', personality: { summary: 'An old net-mender with tar on his hands.' }, disposition: { player: { value: 'indifferent' } },
+const TAM = { schema: 2, id: 'tam', name: 'Tam', identity: { gist: 'An old net-mender with tar on his hands.' }, relations: { player: { attitude: 'indifferent' } },
     schedule: [{ might: [`${BAR}(30)`, `${SQ}(30)`, 'nowhere'], activity: 'mending nets', from: '09:00', to: '12:00', wandering: true }] };
 // Bryn: a normal block 09:00-12:00, always the common room; the rest of the day nowhere.
-const BRYN = { id: 'bryn', name: 'Bryn', personality: { summary: 'A ferryman waiting for the tide.' }, disposition: { player: { value: 'indifferent' } },
+const BRYN = { schema: 2, id: 'bryn', name: 'Bryn', identity: { gist: 'A ferryman waiting for the tide.' }, relations: { player: { attitude: 'indifferent' } },
     schedule: [{ might: [BAR], activity: 'waiting for the tide', from: '09:00', to: '12:00' }] };
 
 const servers = new Map();
@@ -107,7 +107,7 @@ test('percent parsing: numbered, unnumbered shares, the rest as nowhere, over 10
     assert.equal(parseMightOption('the tannery (30%)').pct, 30);
     assert.equal(parseMightOption('x(101)'), null);
     const places = new Set([BAR, SQ]);
-    const rec = sched => validateRecord({ id: 'x', name: 'X', line: 'Someone.', schedule: [sched] }, { file: 'x.json', places });
+    const rec = sched => validateRecord({ schema: 2, id: 'x', name: 'X', identity: { gist: 'Someone.' }, schedule: [sched] }, { file: 'x.json', places });
     assert.equal(rec({ might: [BAR], activity: 'drinking', from: '10:00' }).schedule[0].broken, true, 'missing to');
     assert.match(rec({ might: [BAR], activity: 'drinking', to: '10:00' }).problems.join(), /from is required/);
     assert.equal(rec({ might: [`${BAR}(60)`, `${SQ}(50)`], activity: 'drinking', from: '10:00', to: '11:00' }).schedule[0].broken, true);
@@ -122,7 +122,7 @@ test('block start: the most recent pass of from; a 22:00-02:00 block at 01:00 us
     assert.equal(blockStartOf(H(10), 5 * D + H(12, 30)), 5 * D + H(10));
     assert.equal(blockStartOf(H(10), 5 * D + H(10)), 5 * D + H(10));
     assert.equal(blockStartOf(H(22), 5 * D + H(1)), 4 * D + H(22));
-    const late = validateRecord({ id: 'nell', name: 'Nell', line: 'A night owl.', schedule: [{ might: [BAR], activity: 'drinking late', from: '22:00', to: '02:00' }] }, { file: 'nell.json', places: new Set([BAR]) });
+    const late = validateRecord({ schema: 2, id: 'nell', name: 'Nell', identity: { gist: 'A night owl.' }, schedule: [{ might: [BAR], activity: 'drinking late', from: '22:00', to: '02:00' }] }, { file: 'nell.json', places: new Set([BAR]) });
     const env = { exists: a => a === BAR, relocate: {} };
     const s = scheduleAt(late, { day: 5, minutes: H(1) }, env);
     assert.equal(s.kind, 'might');
@@ -136,7 +136,7 @@ test('block start: the most recent pass of from; a 22:00-02:00 block at 01:00 us
 test('normal block: one pick for the whole block, stable, a later or next-day block rolls fresh, bands in order, and the odds hold', () => {
     const places = new Set([BAR, SQ]);
     const env = { exists: a => places.has(a), relocate: {} };
-    const n = validateRecord({ id: 'osk', name: 'Osk', line: 'A carter.', schedule: [{ might: [`${BAR}(20)`, `${SQ}(30)`], activity: 'resting', from: '10:00', to: '13:00' }] }, { file: 'osk.json', places });
+    const n = validateRecord({ schema: 2, id: 'osk', name: 'Osk', identity: { gist: 'A carter.' }, schedule: [{ might: [`${BAR}(20)`, `${SQ}(30)`], activity: 'resting', from: '10:00', to: '13:00' }] }, { file: 'osk.json', places });
     const key = mightKey(n.schedule[0]);
     const picks = new Set();
     for (let m = H(10); m < H(13); m += 7) { const s = scheduleAt(n, { day: 3, minutes: m }, env); picks.add(`${s.roll}|${s.pick}`); assert.equal(s.blockStart, 3 * 1440 + H(10)); }
@@ -212,7 +212,7 @@ test('area pick: the highest score wins; a lower new room leaves it, a higher on
     let live = new Set(places);
     const index = { rooms: places, subs: new Set([RAT]), regions: new Set(['riverton']), stubs: new Map(), nameOf: a => a, exists: a => live.has(a), relocate: {} };
     const env = { exists: a => live.has(a), relocate: {}, index, names: a => a, playerAt: () => BAR, clock: () => ({ day: 2, minutes: H(14), elapsed: 2 * 86400 + H(14) * 60 }) };
-    const n = validateRecord({ id: 'hesk', name: 'Hesk', line: 'The landlady.', schedule: [{ might: [RAT], activity: 'seeing to the inn', from: '13:00', to: '15:00' }] }, { file: 'hesk.json', places, nearIndex: index });
+    const n = validateRecord({ schema: 2, id: 'hesk', name: 'Hesk', identity: { gist: 'The landlady.' }, schedule: [{ might: [RAT], activity: 'seeing to the inn', from: '13:00', to: '15:00' }] }, { file: 'hesk.json', places, nearIndex: index });
     const sch = scheduleAt(n, { day: 2, minutes: H(14) }, env);
     assert.equal(sch.how, 'area');
     assert.equal(sch.area.of, 3);
@@ -360,7 +360,7 @@ test('[find]: right here is a notice with no stamp; from a listed room on the sq
 // ---- 8. Overlaps and fallback.
 test('overlap: a hand-written overlap gets a load note and the might block wins; never a fallback outside its window', () => {
     const places = new Set([BAR, SQ, UP]);
-    const n = validateRecord({ id: 'x', name: 'X', line: 'Someone.', schedule: [
+    const n = validateRecord({ schema: 2, id: 'x', name: 'X', identity: { gist: 'Someone.' }, schedule: [
         { place: UP, activity: 'sleeping', from: '00:00', to: '12:00' },
         { might: [SQ], activity: 'selling eggs', from: '10:00', to: '11:00' },
     ] }, { file: 'x.json', places });
@@ -368,7 +368,7 @@ test('overlap: a hand-written overlap gets a load note and the might block wins;
     const env = { exists: a => places.has(a), relocate: {} };
     assert.equal(scheduleAt(n, { day: 1, minutes: H(10, 30) }, env).kind, 'might', 'the might block wins');
     assert.equal(scheduleAt(n, { day: 1, minutes: H(9) }, env).address, UP);
-    const only = validateRecord({ id: 'y', name: 'Y', line: 'Someone.', schedule: [{ place: BAR, activity: 'drinking', from: '18:00', to: '20:00' }, { might: [SQ], activity: 'selling eggs', from: '10:00', to: '11:00' }] }, { file: 'y.json', places });
+    const only = validateRecord({ schema: 2, id: 'y', name: 'Y', identity: { gist: 'Someone.' }, schedule: [{ place: BAR, activity: 'drinking', from: '18:00', to: '20:00' }, { might: [SQ], activity: 'selling eggs', from: '10:00', to: '11:00' }] }, { file: 'y.json', places });
     assert.deepEqual(only.problems, []);
     const off = scheduleAt(only, { day: 1, minutes: H(14) }, env);
     assert.equal(off.kind, 'schedule', 'outside both windows the is-at entry is the fallback, never the might block');
@@ -449,7 +449,7 @@ test('who\'s here, why and cast panel lines for both block kinds; export writes 
     assert.deepEqual(filterRows(cr, { place: SQ }).map(r => r.id).sort(), ['hesk', 'tam']);
     assert.deepEqual(exportRecord(rec).schedule, TAM.schedule, 'export writes the entry as authored');
     assert.deepEqual(tidyRecord(TAM).schedule, TAM.schedule);
-    write(path.join(dir, 'cast', 'old.json'), JSON.stringify({ id: 'old', name: 'Old Sal', line: 'A gossip.', seen_at: { place: SQ, hour: 16, chance: 0.5 } }));
+    write(path.join(dir, 'cast', 'old.json'), JSON.stringify({ schema: 2, id: 'old', name: 'Old Sal', identity: { gist: 'A gossip.' }, seen_at: { place: SQ, hour: 16, chance: 0.5 } }));
     const old = loadCast(dir, null).npcs.find(n => n.id === 'old');
     assert.equal(old.ok, true);
     assert.ok(old.problems.some(p => /unknown field "seen_at" \(ignored; use a "might" schedule entry instead\)/.test(p)), old.problems.join('; '));
@@ -503,9 +503,9 @@ test('editor: might rows are editable Might be at rows and a save through the fo
 
 // ---- Options that are not on the map yet (a room made in play later): kept, away until the live map has them.
 const NOOK = 'riverton:drowned_rat/storage_nook';
-const WREN = { id: 'wren', name: 'Wren', personality: { summary: 'A potboy who hides from work.' }, disposition: { player: { value: 'indifferent' } },
+const WREN = { schema: 2, id: 'wren', name: 'Wren', identity: { gist: 'A potboy who hides from work.' }, relations: { player: { attitude: 'indifferent' } },
     schedule: [{ might: [NOOK], activity: 'hiding from work', from: '09:00', to: '12:00' }] };
-const MIXED = { id: 'pell', name: 'Pell', personality: { summary: 'A cooper.' }, schedule: [{ might: [`${NOOK}(50)`, BAR], activity: 'fixing casks', from: '09:00', to: '12:00' }] };
+const MIXED = { schema: 2, id: 'pell', name: 'Pell', identity: { gist: 'A cooper.' }, schedule: [{ might: [`${NOOK}(50)`, BAR], activity: 'fixing casks', from: '09:00', to: '12:00' }] };
 const NOOK_PATCH = { type: 'patch', id: 'p_nook', swipe: 0, relocate: {}, summary: ['A storage nook off the common room'],
     ops: [{ op: 'create_place', area: RAT, id: 'storage_nook', name: 'Storage Nook', description: 'Shelves of jars and a broom.', exits: [{ direction: 'north', to: BAR, return_direction: 'south' }] }] };
 

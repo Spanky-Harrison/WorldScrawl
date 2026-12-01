@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { RIVERTON, TAVERN, copytree, tmpPath, write, clientDir, isTrackerCall } from './helpers.mjs';
+import { person } from './fixtures/hesk.v2.mjs';
 
 const ext = await import('../../extension/index.js');
 const N = await import('../../extension/names.mjs');
@@ -21,22 +22,24 @@ const PROMPTS = JSON.parse(fs.readFileSync(new URL('../../plugin/prompts/default
 
 // ---- The canary: Hesk's card with a name that cannot occur by chance, in the common room all day.
 export const CANARY = 'Zqxhesk', CANARY_ALIAS = 'Zqxie';
-const CANARY_CARD = {
-    id: 'hesk', name: CANARY, aliases: [CANARY_ALIAS], unknownAs: 'the landlady',
-    personality: { summary: `${CANARY}'s inn: stern, watchful, sharp-tongued.`, manner: 'Watches the room.', speech: 'Low and quick.' },
-    appearance: { summary: 'a big woman with copper braids', body: 'Tall and raw-boned.', outfit: 'Widow\'s black and an apron.' },
-    history: `${CANARY} came to Riverton as a bargeman's daughter; ${CANARY_ALIAS} to her friends.`,
-    memory: [`${CANARY} threw a drunk out last week.`],
+const CANARY_CARD = person({
+    id: 'hesk', name: CANARY, aliases: [CANARY_ALIAS], unknownAs: 'the landlady', pronouns: 'she',
+    gist: `${CANARY}'s inn: stern, watchful, sharp-tongued.`, manner: 'Watches the room.', speech: 'Low and quick.',
+    looks: 'a big woman with copper braids', notes: 'Tall and raw-boned.', outfit: 'Widow\'s black and an apron.',
+    // The old history is a non-core fact now: fed when a lore request names her (D6).
+    facts: [`${CANARY} came to Riverton as a bargeman's daughter; ${CANARY_ALIAS} to her friends.`],
+    historical: [`${CANARY} threw a drunk out last week.`],
     schedule: [{ place: TAVERN, activity: 'pouring drinks', from: '00:00', to: '23:59', importance: 'high' }],
-};
+});
 // The same card asleep off the map near the Drowned Rat all day: the "Hesk remains asleep" leak path (absentAt).
 const ASLEEP_CARD = { ...CANARY_CARD, schedule: [{ activity: 'asleep', where: 'her own room', near: 'riverton:drowned_rat' }] };
 const servers = new Map();
-function serverFor(card) {
+function serverFor(card, more = []) {
     if (servers.has(card)) return servers.get(card);
     const d = tmpPath();
     copytree(path.dirname(RIVERTON), d);
     write(path.join(d, 'riverton', 'cast', 'hesk.json'), JSON.stringify(card));
+    for (const m of more) write(path.join(d, 'riverton', 'cast', `${m.id}.json`), JSON.stringify(m));
     // The tavern lore names her by token and in plain text (with the alias).
     const rf = path.join(d, 'riverton', 'regions', 'riverton.json');
     write(rf, fs.readFileSync(rf, 'utf8').replace('{{npc:hesk}}.', `{{npc:hesk}}. ${CANARY} keeps a cudgel under the bar; regulars call her ${CANARY_ALIAS}.`));
@@ -46,9 +49,9 @@ function serverFor(card) {
 }
 
 /** A fresh chat in the common room with the canary cast; every model call and every injected block is recorded. */
-function boot({ tracker = () => '{"place": null, "people": [], "wait": null}', card = CANARY_CARD } = {}) {
+function boot({ tracker = () => '{"place": null, "people": [], "wait": null}', card = CANARY_CARD, more = [] } = {}) {
     exitsCache.clear();
-    const server = serverFor(card);
+    const server = serverFor(card, more);
     globalThis.BroadcastChannel = undefined; // no map window
     globalThis.document = { querySelector: () => null, querySelectorAll: () => [], getElementById: () => null, createElement: () => ({ style: {}, append() {}, appendChild() {} }), body: {}, documentElement: {} };
     globalThis.fetch = async (url, opts = {}) => {
@@ -621,4 +624,68 @@ test('Reveal map by scope: the subregion you stand in only', async () => {
     assert.ok(n > 1 && n < 20, t);
     assert.deepEqual(c.chatMetadata.worldscrawl_reveal_map, { what: 'subregion', here: TAVERN });
     await ext.revealPlaces('off');
+});
+
+// ---- LD-7 M1 feeds: [lore] <person> pulls their non-core facts (D6); says is fed at T2 only; the tracker line carries pronouns.
+// A second person at the bar, so nobody is in focus until the player looks at someone (one person alone is the focus).
+const TAM = person({ id: 'tam', name: 'Old Tam', gist: 'a red-nosed drunk', schedule: [{ place: TAVERN, activity: 'drinking', from: '00:00', to: '23:59', importance: 'high' }] });
+const PAIR_CARD = { ...CANARY_CARD };
+// D6 through a pasted [ws_flag: lore | the landlady] tag (the bracket form [lore] <person> is refused by the bracket handler
+// as on master: it only accepts place lore names; reported, not changed in M1).
+test('D6: a lore request naming her feeds her non-core facts (masked); no lore request, or place lore, does not', async () => {
+    const boot2 = () => boot({ card: PAIR_CARD, more: [TAM] });
+    {
+        const { c, blocks } = boot2();
+        say(c, 'I look around.');
+        assert.doesNotMatch(await facts(blocks), /bargeman/, 'no request: no topical facts');
+    }
+    {
+        const { c, blocks } = boot2();
+        say(c, 'I ask about the landlady.');
+        const id = reply(c, 'The drunk shrugs. [ws_flag: lore | the landlady]');
+        await onReplyForFlags(id);
+        assert.ok((c.chat[id].extra.worldscrawl_lore ?? []).some(r => r.place === 'the landlady' && !r.level), JSON.stringify(c.chat[id].extra));
+        say(c, 'I look around.');
+        const f = await facts(blocks);
+        assert.match(f, /Also true: The landlady came to Riverton as a bargeman's daughter/);
+        assert.equal(f.match(new RegExp(CANARY, 'g')).length, 1, 'only the gated line names her');
+        assert.deepEqual(leaks(f.replace(`If the landlady is introduced or called by name in spoken dialogue, their name is ${CANARY}.`, '')), [], 'her name and alias are masked in the fed fact');
+    }
+    {
+        const { c, blocks } = boot2();
+        const m = say(c, '[lore] The Drowned Rat');
+        await bracketIntent(m, parseBracket(m.mes));
+        assert.doesNotMatch(await facts(blocks), /bargeman/, 'place lore is unchanged: it does not pull a person\'s facts');
+    }
+});
+
+const SAYS_CARD = { ...CANARY_CARD, personality: { ...CANARY_CARD.personality, says: '"Coin on the bar first."' } };
+const bootSays = () => boot({ card: SAYS_CARD, more: [TAM] });
+test('says is fed at T2 (engaged) only, never in the background line', async () => {
+    {
+        const { c, blocks } = bootSays();
+        await scene.prepareNpcs(say(c, 'I look around.'));
+        assert.doesNotMatch(await facts(blocks), /Coin on the bar first/);
+    }
+    {
+        const { c, blocks } = bootSays();
+        // Two people and no name said: the who call picks her (her handle), as the turn's own pass does.
+        const asked = c.generateRaw;
+        c.generateRaw = async args => (!isTrackerCall(args) && String(args?.prompt ?? '').includes(handle()) ? handle() : asked(args));
+        const m = say(c, 'I look at the landlady.');
+        await scene.prepareNpcs(m);
+        assert.equal(Object.values(m.extra).find(v => v?.depth)?.id, 'hesk', 'in focus');
+        const f = await facts(blocks);
+        assert.match(f, /Coin on the bar first/);
+        assert.match(f, /Speech: Low and quick\./, 'fed with the other T2 bits');
+    }
+});
+
+test('the tracker line lists her pronouns after her handle', async () => {
+    const { c, calls } = boot();
+    say(c, 'I nod to the woman at the bar.');
+    const id = reply(c, 'The landlady wipes a mug and says nothing.');
+    await onReplyForFlags(id);
+    const t = calls.find(x => isTrackerCall(x));
+    assert.match(t.prompt, new RegExp(`the landlady \\[${handle()}\\][^\\n]*\\(she\\)\\. Looks:`));
 });
