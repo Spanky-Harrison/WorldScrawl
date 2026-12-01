@@ -1161,10 +1161,6 @@ async function editKeptAppearance(chat, identity, rev, { intent = '', typed = nu
     return res ?? { ok: false, error: 'not saved' };
 }
 
-function looksSummaryPrompt(name, body, outfit) {
-    return P('npc.looks_summary', { name: name || 'them', body: body || '(empty)', outfit: outfit || '(empty)', reply: baseReply('json') });
-}
-
 /** Jobs list on the message for the current swipe (working / failed rebuilds). */
 function appearJobs(msg) {
     const block = msg?.extra?.[APPEAR_KEY];
