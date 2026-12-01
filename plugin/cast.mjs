@@ -177,6 +177,17 @@ const SCHEDULE_ORDER = ['place', 'might', 'activity', 'where', 'near', 'from', '
  * one). `schema` is kept as given (a v1 save is rejected by the validator, never upgraded), and keys the file may not hold
  * (a pattern key, a v1 key) are kept too, so the validator names them instead of a save dropping them silently.
  */
+/** A might-be-at entry as written (its key order), with blank options dropped and only boolean flags kept. */
+function tidyMight(e) {
+    const x = {};
+    for (const k of Object.keys(e)) {
+        if (k === 'might') x.might = e.might.filter(o => typeof o === 'string').map(o => o.trim()).filter(Boolean);
+        else if (['activity', 'from', 'to', 'importance'].includes(k)) { if (typeof e[k] === 'string' && e[k].trim()) x[k] = e[k].trim(); }
+        else if (k === 'wandering' || k === 'anywhere') { if (typeof e[k] === 'boolean') x[k] = e[k]; }
+        else x[k] = e[k];
+    }
+    return x;
+}
 export function tidyRecord(raw) {
     const out = {};
     const ordered = [...FILE_ORDER, ...Object.keys(raw ?? {}).filter(k => !FILE_ORDER.includes(k))];
@@ -187,13 +198,12 @@ export function tidyRecord(raw) {
         if (v === undefined) continue;
         if (SUB_ORDER[k] && isObj(v)) v = Object.fromEntries([...SUB_ORDER[k], ...Object.keys(v).filter(x => !SUB_ORDER[k].includes(x))].filter(x => x in v).map(x => [x, v[x]]));
         if (k === 'schedule' && Array.isArray(v)) {
-            v = v.filter(isObj).map(e => (Array.isArray(e.might) ? e // a might-be-at entry is kept as written
+            v = v.filter(isObj).map(e => (Array.isArray(e.might) ? tidyMight(e) // a might-be-at entry is kept as written
                 : Object.fromEntries([...SCHEDULE_ORDER, ...Object.keys(e).filter(x => !SCHEDULE_ORDER.includes(x))].filter(x => x in e).map(x => [x, e[x]]))));
             if (!v.length) continue;
         }
         out[k] = v;
     }
-    // The might entries' booleans: tidyValue keeps them; empty option strings went with it.
     return out;
 }
 
