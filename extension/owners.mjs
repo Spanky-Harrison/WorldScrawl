@@ -9,7 +9,7 @@ import { withWork } from './work.mjs';
 async function model() {
     return import('./dig.mjs');
 }
-import { COMPOSE_KEY, appearanceBaseOf, composeRecords, contentIdOf, explicitResult, fieldKeyOf, findCompose, isOwnerStamp, liveOps, messageKey, ownerToOp, previewOps, readBaselineMap } from './replay.mjs';
+import { COMPOSE_KEY, appearanceBaseOf, composeRecords, contentIdOf, explicitResult, fieldKeyOf, findCompose, isOwnerStamp, liveOps, messageKey, ownerToOp, pinBaseline, previewOps, readBaselineMap } from './replay.mjs';
 
 const APPEARANCE_TRIES = 2;
 const FILL_TIMEOUT_MS = 45000;
@@ -211,6 +211,9 @@ export async function fillCandidate(chat, identity, { baseline, name, elapsed = 
     const mine = ordered.filter(s => s.committed && s.owner !== stamp.owner);
     const { lastingWith, liveWith } = previewOps(ordered, stamp.candidate, stamp.owner, start, elapsed);
     const base = baseline ?? readBaselineMap(chat)[identity.npc] ?? { body: '', outfit: '' };
+    // Pin the baseline this fill keyed against, so a later first view (framesOf) cannot write a
+    // differently shaped pin and make Approve look stale.
+    if (!readBaselineMap(chat)[identity.npc]) pinBaseline(chat, identity.npc, appearanceBaseOf(base));
     const records = composeRecords(chat);
     const lasting = textOf(base, lastingWith, records, elapsed);
     const live = textOf(base, liveWith, records, elapsed);
@@ -294,7 +297,9 @@ function personOps(chat, npc) {
 function replayKeys(chat, stamp, candidate, elapsed) {
     const ordered = personOps(chat, stamp.id);
     const { lastingWith, liveWith } = previewOps(ordered, candidate, stamp.owner, stamp.start, elapsed);
-    const pin = readBaselineMap(chat)[stamp.id] ?? candidate?.baseline ?? { body: '', outfit: '' };
+    // The review was keyed against the baseline fill stored; a pin written later (first Cast view)
+    // must not make Approve stale.
+    const pin = candidate?.baseline ?? readBaselineMap(chat)[stamp.id] ?? { body: '', outfit: '' };
     const records = composeRecords(chat);
     return { lasting: textOf(pin, lastingWith, records, elapsed).key, live: textOf(pin, liveWith, records, elapsed).key };
 }

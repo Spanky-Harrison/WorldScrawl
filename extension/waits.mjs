@@ -333,14 +333,15 @@ function rememberEl(msg, id, remember) {
 function personKeptEl(msg, id, s, who) {
     const key = `${s.identity.owner}|npcedit`, editing = !!editLib()?.editorOpen(key);
     const base = s.type === 'npc_baseline' || s.committed?.kind === 'baseline';
-    const label = f => (f === 'outfit' ? 'Outfit' : 'Body');
+    const label = f => (f === 'outfit' ? 'Outfit' : 'Notes');
     let fields = [];
     if (editing && base) { const f = s.committed?.field || 'body'; fields = [{ key: f, label: label(f), value: s.committed?.text ?? '', cls: 'worldscrawl_npc_text', data: { part: 'lasting', field: f } }]; }
     else if (editing) {
         const chat = ctx().chat ?? [];
         const at = npcAt(chat, id, castPack()?.npcs ?? [], s.id, i => npcClock(chat, i));
-        fields = String(s.committed?.fields || 'body,outfit').split(',').map(f => f.trim()).filter(f => f === 'body' || f === 'outfit')
-            .map(f => ({ key: f, label: label(f), value: at?.[f] ?? '', cls: 'worldscrawl_npc_text', data: { part: s.lasts > 0 ? 'live' : 'lasting', field: f } }));
+        const tag = C.personField(s.committed?.fields, s.committed?.target || s.target);
+        const keys = tag === 'outfit' ? ['outfit'] : tag === 'looks' ? ['looks'] : (tag === 'notes' || tag === 'body') ? ['body'] : ['body', 'outfit'];
+        fields = keys.map(f => ({ key: f, label: label(f), value: at?.[f] ?? '', cls: 'worldscrawl_npc_text', data: { part: s.lasts > 0 ? 'live' : 'lasting', field: f } }));
     }
     const text = s.off ? `Character change turned off: ${stampSummary(s, who, { nameOf: placeName })}` : `Character changed here: ${stampSummary(s, who, { nameOf: placeName })}`;
     return drawCard(C.personKept({ key, state: s.off ? 'off' : 'kept', text, editing, field: C.personField(base ? [s.committed?.field] : s.committed?.fields, s.committed?.target || s.target), intent: s.committed?.intent ?? '', hasIntent: !base, fields }), 'person', ticketFor('person', { msg, s, who }));
