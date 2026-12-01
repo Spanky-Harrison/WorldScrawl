@@ -49,24 +49,24 @@ export function castRows(cast = [], play = []) {
     for (const rec of cast ?? []) {
         const broken = !rec.ok || (rec.schedule ?? []).some(e => e.broken);
         const p = rec.ok ? byId.get(rec.id) ?? null : null;
-        rows.push({ key: `file:${rec.file ?? rec.id}`, id: rec.id ?? '', name: rec.name || rec.id || rec.file || '(unnamed)', gist: rec.gist ?? '', status: broken ? 'broken' : 'cast',
+        rows.push({ key: `file:${rec.file ?? rec.id}`, id: rec.id ?? '', name: rec.name || rec.id || rec.file || '(unnamed)', gist: rec.gist ?? '', role: rec.role ?? '', unknownAs: rec.unknownAs ?? '', status: broken ? 'broken' : 'cast',
             rec, play: p, places: npcPlaces(rec), disposition: (p?.disposition?.player?.value ?? rec.disposition?.player?.value) || 'unknown', problems: rec.problems ?? [] });
     }
     const castIds = new Set((cast ?? []).filter(r => r.ok).map(r => r.id));
-    for (const p of play ?? []) if (!castIds.has(p.id)) rows.push({ key: `play:${p.id}`, id: p.id, name: p.name, gist: p.gist ?? '', status: 'play', rec: null, play: p,
+    for (const p of play ?? []) if (!castIds.has(p.id)) rows.push({ key: `play:${p.id}`, id: p.id, name: p.name, gist: p.gist ?? '', role: p.role ?? '', unknownAs: p.unknownAs ?? '', status: 'play', rec: null, play: p,
         places: p.position?.place ? [p.position.place] : [], disposition: p.disposition?.player?.value || 'unknown', problems: [] });
     rows.sort((a, b) => a.name.localeCompare(b.name));
     return rows;
 }
 
-/** Search (name, id, identity gist) and filters: place (a place, subregion or region; schedule, sighting, or where they are now), status, disposition. */
+/** Search (name, id, unknownAs, identity role and gist) and filters: place (a place, subregion or region; schedule, sighting, or where they are now), status, disposition. */
 export function filterRows(rows, { q = '', place = '', status = '', disposition = '' } = {}) {
     const words = String(q).toLowerCase().split(/\s+/).filter(Boolean);
     return rows.filter(r => {
         if (status && r.status !== status) return false;
         if (disposition && r.disposition !== disposition) return false;
         if (place && !r.places.some(a => within(a, place)) && !within(r.play?.position?.place, place)) return false;
-        const hay = `${r.name} ${r.id} ${r.gist}`.toLowerCase();
+        const hay = `${r.name} ${r.id} ${r.unknownAs ?? ''} ${r.role ?? ''} ${r.gist}`.toLowerCase();
         return words.every(w => hay.includes(w));
     });
 }
