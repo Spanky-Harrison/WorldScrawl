@@ -313,20 +313,35 @@ export async function fillCandidate(chat, identity, { baseline, name, elapsed = 
     let lastingBody = lasting, liveBody = live;
     // The proposal card that asked shows the call working (job.owner), never a second card.
     const working = key => ({ id: identity.npc, npc: identity.npc, key, part: 'fields', name: name || '', owner: stamp.owner });
+    const isFull = ops => (ops ?? []).some(o => (ownerToOp(o) || o)?.op === 'full');
+    const packAsked = (asked, key) => asked.appearance
+        ? { body: asked.appearance.notes ?? '', outfit: asked.outfit?.note ?? asked.outfit ?? '', looks: asked.appearance.gist ?? '', appearance: asked.appearance, worn: asked.outfit?.worn, carried: asked.outfit?.carried, unresolved: false, key }
+        : { body: asked.body, outfit: asked.outfit, unresolved: false, key };
     const ask = ops => { const [b, o, other] = ownFieldAsk(stamp, base, ops, records); return askFields(name, b, o, timeout, other); };
+    const askOps = async (ops, key) => {
+        if (isFull(ops)) {
+            const asked = await askFull(name, appearanceBaseOf(base), timeout);
+            if (asked.ok && asked.appearance) {
+                const cacheKey = fullSetKey((ops ?? []).map(o => ownerToOp(o) || o).filter(Boolean)) || key;
+                writeCompose(found.msg, found.stamp.swipe ?? 0, { npc: identity.npc, kind: 'full', key: cacheKey, inputsKey: cacheKey, appearance: asked.appearance, result: asked.appearance, outfit: asked.outfit });
+            }
+            return asked;
+        }
+        return ask(ops);
+    };
     if (lasting.unresolved) {
-        const asked = await withWork(found.msg, working(lasting.key), () => ask(lastingWith));
+        const asked = await withWork(found.msg, working(lasting.key), () => askOps(lastingWith, lasting.key));
         if (!still(found, token, epoch, rev)) return { ok: false, stale: true };
         if (!asked.ok) return failCandidate(found, 'fields', lasting.key, asked, name);
-        lastingBody = { body: asked.body, outfit: asked.outfit, unresolved: false, key: lasting.key };
+        lastingBody = packAsked(asked, lasting.key);
     }
     // Identical inputs (no lasts, nothing expiring): one call, the same text for both.
     if (live.unresolved && live.key === lasting.key) liveBody = { ...lastingBody, key: live.key };
     else if (live.unresolved) {
-        const asked = await withWork(found.msg, working(live.key), () => ask(liveWith));
+        const asked = await withWork(found.msg, working(live.key), () => askOps(liveWith, live.key));
         if (!still(found, token, epoch, rev)) return { ok: false, stale: true };
         if (!asked.ok) return failCandidate(found, 'fields', live.key, asked, name);
-        liveBody = { body: asked.body, outfit: asked.outfit, unresolved: false, key: live.key };
+        liveBody = packAsked(asked, live.key);
     }
     if (!still(found, token, epoch, rev)) return { ok: false, stale: true };
     const committedOnly = liveOps(mine, elapsed);

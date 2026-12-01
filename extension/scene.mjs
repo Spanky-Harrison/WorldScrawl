@@ -1,4 +1,4 @@
-import { appearanceScope } from './npceffects.mjs';
+import { appearanceScope, normalizeAppearanceItem } from './npceffects.mjs';
 // Moved out of index.js unchanged (see docs/CODEMAP.md).
 import { messageActivity } from './activity.mjs';
 import { noticeIdOf, newNoticeId, decisionOf, markDecided, unmarkDecided, once } from './notices.mjs';
@@ -968,10 +968,9 @@ function toolNpcStamp(args = {}) {
     if (action === 'came_along') return { type: 'npc_along', id };
     if (action === 'appearance' || action === 'outfit') {
         // Keep an empty intent: the reply handler rejects it when nothing changed, instead of dropping it.
-        const intent = String(args.intent ?? '').trim();
-        const lasts = lastsMinutes(args.lasts);
-        const op = String(args.op ?? '').trim().toLowerCase() || (action === 'outfit' && args.item ? 'add' : 'set');
-        const stamp = { type: 'npc_appearance', id, op, target: String(args.target ?? args.item ?? '').trim(), text: String(args.text ?? '').trim(), intent: intent || String(args.text ?? '').trim(), ...(args.where ? { where: String(args.where).trim() } : {}), ...(lasts ? { lasts } : {}) };
+        const n = normalizeAppearanceItem({ ...args, action });
+        const lasts = lastsMinutes(n.lasts);
+        const stamp = { type: 'npc_appearance', id, op: n.op, target: n.target, text: n.text, intent: n.intent, ...(n.where ? { where: String(n.where).trim() } : {}), ...(lasts ? { lasts } : {}) };
         return stamp;
     }
     return null;

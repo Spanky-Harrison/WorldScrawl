@@ -131,6 +131,13 @@ export function junkAppearanceIntent(intent) {
     return !t || JUNK_APPEARANCE.test(t);
 }
 
+/** A passing moment (holding, glancing, a blush) is not an appearance change. The narrator already has it. */
+const PASSING_MOMENT = /\b(holding|held|glancing|gesturing|gesture|posture|blush(?:ing|ed)?|frown(?:ing|ed)?|mood)\b/;
+export function passingMomentIntent(intent) {
+    return PASSING_MOMENT.test(String(intent ?? '').toLowerCase());
+}
+
+
 const fieldText = (stamp, f) => {
     const direct = stamp?.[f];
     if (typeof direct === 'string' && direct.trim()) return direct.trim();
@@ -379,6 +386,35 @@ export function resolveTarget(raw, person) {
 }
 
 /** True while a lasting op, or a temporary one whose window still includes `elapsed` (exact on the end second). */
+/**
+ * A tracker (or tool) appearance item as {op, target, text, intent}.
+ * Accepts the M2 shape and leftover fields/scope answers (body → notes, outfit → outfit.note, scope full → full).
+ * When text is missing, a real change intent is used as the phrase so a lasts window still lands.
+ */
+export function normalizeAppearanceItem(args = {}) {
+    const intent = String(args.intent ?? '').trim();
+    const scope = String(args.scope ?? '').trim().toLowerCase();
+    let op = String(args.op ?? '').trim().toLowerCase();
+    if (!op) {
+        if (scope === 'full' || scope === 'heavy') op = 'full';
+        else if (String(args.action ?? '').toLowerCase() === 'outfit' && args.item) op = 'add';
+        else op = 'set';
+    }
+    let target = String(args.target ?? args.item ?? '').trim();
+    if (!target && args.fields) {
+        const f = String(args.fields).split(/[,|]/)[0].trim().toLowerCase();
+        if (f === 'outfit' || f === 'wearing') target = 'outfit.note';
+        else if (f === 'looks' || f === 'gist' || f === 'summary') target = 'appearance.gist';
+        else if (f === 'body' || f === 'notes' || f === 'appearance' || f === 'all') target = op === 'full' ? 'appearance' : 'appearance.notes';
+        else if (f) target = f;
+    }
+    if (!target && op === 'full') target = 'appearance';
+    let text = String(args.text ?? '').trim();
+    if (!text && op !== 'full' && op !== 'remove' && intent && !junkAppearanceIntent(intent) && !passingMomentIntent(intent)) text = intent;
+    return { ...args, op, target, text, intent: intent || text };
+}
+
+
 export function opActive(op, elapsed = null) {
     if (!op || op.off === true) return false;
     const lasts = Number(op.lasts);

@@ -44,7 +44,7 @@ const FACT_RULES = entry('npc.fact_rules').text;
 const FACTS_PARA = `facts: ${FACT_RULES} Their role and who they are in one line go in identity, not in facts. Clothes and scent go in appearance`;
 const TRACKER_FACT = `Fact: {"id": "their-id", "action": "fact", "text": "..."}. ${FACT_RULES} Report a fact only when this exchange shows it for the first time.`;
 const TRACKER_LOOKS = 'Appearance is something a newcomer would still see if they walked in an hour from now';
-const MOMENT_GUARD = 'If an active change describes only a passing moment (holding, glancing, gesturing, posture, mood) and not a lasting change to how they look, leave that field exactly as the base.';
+const MOMENT_GUARD = 'If an active change describes only a passing moment (holding, glancing, gesturing, posture, mood) and not a lasting change to how they look, leave the notes exactly as the base.';
 const HESK = HESK_DRESSED;
 // Hesk with Body and Outfit texts: these cases rewrite them (interim D2 light edit, until M2).
 const server = clientDir(worldsWith({ 'hesk.json': HESK_DRESSED }));
@@ -168,7 +168,7 @@ test('a moment intent whose rewrite leaves the fields as they are: no card, a sk
     await flushT(50);
     assert.equal((c.chat[at].extra[NPC_KEY] ?? []).some(s => s.type === 'npc_appearance'), false, 'no card left waiting');
     const skipped = notes(c.chat[at]).filter(x => x.kind === 'npc_appearance' && x.status === 'skipped');
-    assert.ok(skipped.some(x => /no change: the result matches/.test(x.reason)), JSON.stringify(notes(c.chat[at])));
+    assert.ok(skipped.some(x => /no change|did not change/.test(x.reason)), JSON.stringify(notes(c.chat[at])));
 });
 
 // ---------------------------------------------------------------- 1b: the memory list

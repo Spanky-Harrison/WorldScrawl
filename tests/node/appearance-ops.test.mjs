@@ -171,3 +171,21 @@ test('modifierRows: a winning set and each add carry identity for Cast-pane Undo
     assert.ok(rows.some(m => m.op === 'add' && m.text === 'soaked' && m.owner === 'o2'));
     assert.ok(r.modifiers.some(m => m.text === 'soaked' && m.owner === 'o2'), 'Looks phrases stay adds-only, with identity');
 });
+
+test('normalizeAppearanceItem: fields/scope leftovers, intent as text, passing moments stay empty', async () => {
+    const { normalizeAppearanceItem, passingMomentIntent } = await import('../../extension/npceffects.mjs');
+    const body = normalizeAppearanceItem({ action: 'appearance', intent: 'braids tied back', fields: 'body', lasts: '2h' });
+    assert.equal(body.op, 'set');
+    assert.equal(body.target, 'appearance.notes');
+    assert.equal(body.text, 'braids tied back');
+    const full = normalizeAppearanceItem({ action: 'appearance', intent: 'turned into a gnoll', fields: 'body', scope: 'full' });
+    assert.equal(full.op, 'full');
+    assert.equal(full.target, 'appearance');
+    const outfit = normalizeAppearanceItem({ action: 'appearance', intent: 'hem soaked', fields: 'outfit', text: 'hem soaked from the river' });
+    assert.equal(outfit.target, 'outfit.note');
+    assert.equal(outfit.text, 'hem soaked from the river');
+    assert.equal(passingMomentIntent('holding a list'), true);
+    const moment = normalizeAppearanceItem({ action: 'appearance', intent: 'holding a list', fields: 'body,outfit', scope: 'light' });
+    assert.equal(moment.text, '');
+    assert.equal(moment.target, 'appearance.notes');
+});

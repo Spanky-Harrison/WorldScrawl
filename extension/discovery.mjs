@@ -17,7 +17,7 @@ import { matchKey, optionLines, stamp } from './movement.mjs';
 import { FLAG_TAG, mapCtx, openEditor, openForms, previewOps, swipeOf } from './patches.mjs';
 import { APPEAR_KEY, REMEMBER_KEY, alongScopeOf, resolveAt, addNpcStamp, applyFacts, applyFound, castPack, ensureAppearanceRebuilds, freshPersonExpiries, personExpiryTurn, invalidateAppearance, learnName, learnSaidNames, leftBehind, listedPeople, maybeSuggest, npcClock, npcEnv, refreshLivePlaces, requestLore, toolNpcStamp } from './scene.mjs';
 import { decideNpc, epochOf, fillCandidate, findStamp, makeOwner } from './owners.mjs';
-import { appearanceScope, fieldUnchanged, junkAppearanceIntent, resolveTarget } from './npceffects.mjs';
+import { appearanceScope, fieldUnchanged, junkAppearanceIntent, normalizeAppearanceItem, resolveTarget } from './npceffects.mjs';
 import { messageKey, pinBaseline, readBaselineMap, reviewFields } from './replay.mjs';
 import { trackerExpiryLines } from './npcexpiry.mjs';
 import { findPerson, handleOf, maskForModel, shownName } from './names.mjs';
@@ -307,7 +307,8 @@ async function applyPersonStamps(id, stamped) {
     let along = null;
     const warn = (text, source = '') => noteNpcWarning(id, text, source);
     const fieldItems = new Map(); // 4-G: "person|field" -> the merged tracker appearance item for that field
-    const appearanceOwner = (s, cur) => {
+    const appearanceOwner = (s0, cur) => {
+        const s = normalizeAppearanceItem(s0);
         const pin = readBaselineMap(c.chat)[s.id] || pinBaseline(c.chat, s.id, { appearance: cur?.appearance, worn: cur?.worn, carried: cur?.carried, outfitNote: cur?.outfit, body: cur?.body, looks: cur?.looks });
         const resolved = resolveTarget(s.target, cur);
         if (resolved.warning) warn(`Warning: ${cur?.name || s.id}: ${resolved.warning}`, s.source === TRACKER_SOURCE ? TRACKER_SOURCE : '');
@@ -316,6 +317,7 @@ async function applyPersonStamps(id, stamped) {
             intent: s.intent || s.text || '',
             lasts: lastsMinutes(s.lasts), start: Number.isFinite(clock.elapsed) ? clock.elapsed : 0,
             chatId: c.chatId ?? c.getCurrentChatId?.() ?? '', message: messageKey(msg), swipe: swipeOf(msg), source: s.source || '',
+            scope: s.op === 'full' ? 'full' : (s.scope || 'light'),
         });
         owner.candidate.epoch = epochOf(msg);
         addNpcStamp(msg, owner);
@@ -339,6 +341,7 @@ async function applyPersonStamps(id, stamped) {
             if (s.source === 'tracker') {
                 // One card per person per target. Items for the same person and target on this message merge.
                 const who = cur?.name || t;
+                s = normalizeAppearanceItem(s);
                 const resolved = resolveTarget(s.target, cur);
                 if (resolved.warning) warn(`Warning: ${who}: ${resolved.warning}`, warnFrom);
                 const op = s.op || 'set';
