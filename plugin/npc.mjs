@@ -1,6 +1,6 @@
 // NPC record checks and the near-index: server only (cast files). The rest of the NPC code is in shared/npc.mjs
 // (both sides) and extension/npc.mjs (play).
-import { APPEARANCE_MAX, DISPOSITIONS, HISTORY_MAX, MEMORY_CAP, NPC_ID, isMight, isNowhere, isObj, matchEnum, normName, parseHm, readMightEntry, resolveNear, str, windowsOverlap } from './shared/npc.mjs';
+import { DISPOSITIONS, NPC_ID, PATTERN_KEYS, PATTERN_RULE, SCHEMA, isMight, isNowhere, isObj, matchEnum, normName, parseHm, readMightEntry, readRecordFields, resolveNear, str, windowsOverlap } from './shared/npc.mjs';
 
 export { parseHm };
 const NOWHERE_KEY = '\u0000nowhere';
@@ -9,10 +9,17 @@ export const DISPOSITION_ALL = ['unknown', ...DISPOSITIONS];
 
 export const IMPORTANCE = ['low', 'normal', 'high'];
 
+/** The fix a v1 (or unversioned) file's error names. */
+export const V1_FIX = 're-create it in the editor, or hand-edit it to v2 ("schema": 2; see worlds/riverton/cast/hesk.json)';
+
 /**
- * One cast record. Never throws. `places` (a Set of addresses), when given, marks a schedule
- * place that is not in the world as broken. A place that exists here can still expire later;
- * that is decided when the schedule is resolved, not here.
+ * One cast record (a v2 file: docs/npc-design.md). Never throws. A file without `"schema": 2` is rejected with one error
+ * naming the file and the fix (no converter). `places` (a Set of addresses), when given, marks a schedule place that is not
+ * in the world as broken. A place that exists here can still expire later; that is decided when the schedule is resolved.
+ * The result is the folded record the play side reads (one field-name set): role, gist, looks (appearance.gist), body
+ * (appearance.notes), outfit (outfit.note), appearance {age, size, …}, worn, carried, manner, speech, says, wants,
+ * relations, disposition (the starting attitudes, until M4), secrets, facts + core, historical + memory (until M5),
+ * schedule, unconfirmed, stats and image (both loaded and ignored).
  */
 export function validateRecord(raw, { file = 'npc', places = null, nearIndex = null } = {}) {
     const problems = [];
@@ -23,67 +30,38 @@ export function validateRecord(raw, { file = 'npc', places = null, nearIndex = n
     // is ignored); every other problem blocks a save from the editor.
     const warnings = [];
     const warn = m => { problems.push(m); warnings.push(m); };
-    if (!isObj(raw)) return { ok: false, id: '', name: '', line: '', problems: [`${file}: not an object`], schedule: [], from: 'cast' };
+    const empty = (extra = {}) => ({ ok: false, id: '', name: '', gist: '', role: '', problems, warnings, schedule: [], from: 'cast', ...extra });
+    if (!isObj(raw)) { fail(`${file}: not an object`); return empty(); }
     const id = typeof raw.id === 'string' ? raw.id.trim() : '';
+    if (raw.schema !== SCHEMA) {
+        fail(`${file}: not a v2 cast file (${raw.schema == null ? 'no "schema"' : `"schema": ${JSON.stringify(raw.schema)}`}); ${V1_FIX}`);
+        return empty({ id: NPC_ID.test(id) ? id : '', name: str(raw.name, 80) ?? '', v1: true });
+    }
     if (!NPC_ID.test(id)) fail(`${file}: "id" must be a lowercase slug (letters, digits, dashes or underscores)`);
     const stem = String(file).replace(/\.json$/i, '');
     if (id && stem && stem !== id && stem !== 'npc') warn(`${file}: file name should match "id" (${id})`);
     const name = str(raw.name, 80);
     if (!name) fail(`${file}: "name" is required`);
-    const sub = (obj, key, max, label) => {
-        const v = obj?.[key];
-        if (v == null || v === '') return '';
-        const s = str(v, max);
-        if (!s) fail(`${file}: "${label}" must be a short string`);
-        return s ?? '';
-    };
-    if (raw.personality != null && !isObj(raw.personality)) fail(`${file}: "personality" must be {summary, manner, speech}`);
-    const pers = isObj(raw.personality) ? raw.personality : {};
-    // personality.summary is the card's one-line identity (kept as `line` inside; an old top-level "line" still loads).
-    const line = sub(pers, 'summary', 400, 'personality.summary') || str(raw.line, 400);
-    if (!line) fail(`${file}: "personality.summary" is required (a few words: stern, watchful, sharp-tongued)`);
-    // Legacy top-level manner / voice load into personality.manner / personality.speech.
-    const manner = sub(pers, 'manner', 400, 'personality.manner') || sub(raw, 'manner', 400, 'manner');
-    const voice = sub(pers, 'speech', 400, 'personality.speech') || sub(raw, 'voice', 400, 'voice');
-    let looks = '', body = '', outfit = '';
-    if (typeof raw.appearance === 'string') body = sub(raw, 'appearance', APPEARANCE_MAX, 'appearance'); // the phase-1 string loads as the body
-    else if (isObj(raw.appearance)) {
-        looks = sub(raw.appearance, 'summary', 240, 'appearance.summary');
-        body = sub(raw.appearance, 'body', APPEARANCE_MAX, 'appearance.body');
-        outfit = sub(raw.appearance, 'outfit', APPEARANCE_MAX, 'appearance.outfit');
-    } else if (raw.appearance != null) fail(`${file}: "appearance" must be {summary, body, outfit}`);
-    const history = sub(raw, 'history', HISTORY_MAX, 'history');
-    const unknownAs = sub(raw, 'unknownAs', 80, 'unknownAs');
-    // Other names for the same person (nicknames, a short form). Masked like the name until it is learned.
-    let aliases = [];
-    if (raw.aliases != null) {
-        if (!Array.isArray(raw.aliases)) fail(`${file}: "aliases" must be a list of names`);
-        else aliases = raw.aliases.map(a => str(a, 80)).filter(Boolean).slice(0, 12);
-    }
-    const disposition = {};
-    if (raw.disposition != null) {
-        if (!isObj(raw.disposition)) fail(`${file}: "disposition" must be an object keyed by person`);
-        else for (const [who, row] of Object.entries(raw.disposition)) {
-            if (!isObj(row)) { fail(`${file}: disposition.${who} must be {value, reason}`); continue; }
-            const value = matchEnum(row.value, DISPOSITION_ALL);
-            if (!value || value === 'unknown') { note(`${file}: disposition.${who} value must be one of ${DISPOSITIONS.join(', ')}`); continue; }
-            disposition[who] = { value, reason: str(row.reason, 240) ?? '' };
-        }
-    }
+    const f = readRecordFields(raw, { file, fail, warn });
     const schedule = [];
     if (raw.schedule != null) {
-        if (!Array.isArray(raw.schedule)) fail(`${file}: "schedule" must be a list`);
-        else raw.schedule.forEach((e, i) => schedule.push(isObj(e) && Array.isArray(e.might) ? validateMight(e, `${file} schedule[${i}]`, places, note, nearIndex, warn) : validateEntry(e, `${file} schedule[${i}]`, places, note, nearIndex, warn)));
-        overlapNotes(schedule, `${file} schedule`, warn);
+        if (!Array.isArray(raw.schedule)) {
+            if (isObj(raw.schedule) && PATTERN_KEYS.some(k => raw.schedule[k] !== undefined)) fail(`${file}: "schedule" holds a pattern (${PATTERN_RULE})`);
+            else fail(`${file}: "schedule" must be a list`);
+        } else {
+            raw.schedule.forEach((e, i) => {
+                const bad = isObj(e) ? PATTERN_KEYS.filter(k => e[k] !== undefined) : [];
+                if (bad.length) fail(`${file} schedule[${i}]: "${bad.join('", "')}" is not an entry key (${PATTERN_RULE})`);
+                schedule.push(isObj(e) && Array.isArray(e.might) ? validateMight(e, `${file} schedule[${i}]`, places, note, nearIndex, warn) : validateEntry(e, `${file} schedule[${i}]`, places, note, nearIndex, warn));
+            });
+            overlapNotes(schedule, `${file} schedule`, warn);
+        }
     }
-    // The old one-off sighting is gone; might-be-at entries replace it.
-    if (raw.seen_at !== undefined) warn(`${file}: unknown field "seen_at" (ignored; use a "might" schedule entry instead)`);
-    const deep = cleanDeep(raw.deep, file, fail);
-    if (history) deep.history = history;
-    const facts = Array.isArray(raw.facts) ? raw.facts.map(f => (typeof f === 'string' ? f.trim() : '')).filter(Boolean).slice(0, 24) : [];
-    const memory = Array.isArray(raw.memory) ? raw.memory.map(f => (typeof f === 'string' ? f.trim() : isObj(f) ? str(f.note, 240) : '')).filter(Boolean).slice(-MEMORY_CAP) : [];
-    const ok = errors.length === 0 && !!id && !!name && !!line;
-    return { ok, id, name: name ?? '', line: line ?? '', manner, voice, looks, body, outfit, unknownAs, aliases, disposition, schedule, deep, facts, memory, problems, warnings, from: 'cast' };
+    const ok = errors.length === 0 && !!id && !!name && !!f.gist;
+    return {
+        ok, id, name: name ?? '', ...f, schedule,
+        problems, warnings, from: 'cast',
+    };
 }
 
 function validateEntry(e, where, places, fail, nearIndex = null, warn = fail) {
@@ -181,33 +159,6 @@ function overlapNotes(schedule, where, note) {
         if (b.i <= a.i || !(isMight(a.e) || isMight(b.e))) continue;
         if (windowsOverlap(a.e.fromMin, a.e.toMin, b.e.fromMin, b.e.toMin)) note(`${where}[${a.i}] and [${b.i}] overlap (${a.e.from}–${a.e.to}, ${b.e.from}–${b.e.to}); the might block is used there`);
     }
-}
-
-function cleanDeep(raw, file, fail) {
-    if (raw == null) return {};
-    if (!isObj(raw)) { fail(`${file}: "deep" must be an object`); return {}; }
-    const out = {};
-    if (raw.history != null) {
-        const h = str(raw.history, HISTORY_MAX);
-        if (!h) fail(`${file}: deep.history must be a string`);
-        else out.history = h;
-    }
-    if (raw.secrets != null) {
-        if (!Array.isArray(raw.secrets)) fail(`${file}: deep.secrets must be a list of strings`);
-        else out.secrets = raw.secrets.map(s => (typeof s === 'string' ? s.trim() : '')).filter(Boolean).slice(0, 12);
-    }
-    if (raw.relationships != null) {
-        if (!isObj(raw.relationships)) fail(`${file}: deep.relationships must be an object`);
-        else {
-            out.relationships = {};
-            for (const [k, v] of Object.entries(raw.relationships)) {
-                const t = str(v, 240);
-                if (t) out.relationships[k] = t;
-                else fail(`${file}: deep.relationships.${k} must be a short string`);
-            }
-        }
-    }
-    return out;
 }
 
 /** Index for resolveNear from a loaded world (rooms, subregions, regions, stub regions). */

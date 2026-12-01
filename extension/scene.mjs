@@ -5,7 +5,7 @@ import { noticeIdOf, newNoticeId, decisionOf, markDecided, unmarkDecided, once }
 import { render as P, cards as C, npc as Npc } from './shared.mjs';
 import { PLAYER, positionOf } from './actors.mjs';
 import { authorRecord, freeId, nameIn, normName, resolveSchedulePlace } from './shared.mjs';
-import { NPC_KEY, FOUND_KEY, SUGGEST_AFTER, personPlaces, declinesInScene, focusRules, framesOf, absentAt, npcAt, npcPlayState, npcSlices, npcWhy, narratorView, unsavedPeople, whoAt, presentAt, readBack, readRememberAnswer, fileDiff, npcTiers, askedLoreNames,  judgeFound, appearanceFor, stampsOn, offMapReport, scheduleAt, flaggedPeople, sceneStartOf, loreFor, addLoreRequest, activeLore, loreRequests, lastsMinutes, FACT_NO_END, factHasEnd, comingsAndGoings, parseRelArg, alreadyShown, effectFields, effectSetKey, resolveAppearance, rebuildInputs, planAppearanceRebuild, acceptAppearanceRebuild, classifyAppearanceReply, planLooksSummary, acceptLooksSummary } from './npc.mjs';
+import { NPC_KEY, NPC_STAMP_V, FOUND_KEY, SUGGEST_AFTER, personPlaces, declinesInScene, focusRules, framesOf, absentAt, npcAt, npcPlayState, npcSlices, npcWhy, narratorView, unsavedPeople, whoAt, presentAt, readBack, readRememberAnswer, rememberRecord, fileDiff, npcTiers, askedLoreNames,  judgeFound, appearanceFor, stampsOn, offMapReport, scheduleAt, flaggedPeople, sceneStartOf, loreFor, addLoreRequest, activeLore, loreRequests, lastsMinutes, FACT_NO_END, factHasEnd, comingsAndGoings, parseRelArg, alreadyShown, effectFields, effectSetKey, resolveAppearance, rebuildInputs, planAppearanceRebuild, acceptAppearanceRebuild, classifyAppearanceReply, planLooksSummary, acceptLooksSummary } from './npc.mjs';
 import { bumpEpoch, decideNpc, epochOf as ownerEpoch, fillCandidate, makeOwner, recompose, refreshSiblings, reviewTyped } from './owners.mjs';
 import { NPC_EXPIRED_KIND, describeExpiries, expiryKey, expiryNarratorNote, expiryNoticeText, expiryWindow, noticedExpiries, personExpiriesBetween } from './npcexpiry.mjs';
 import { isOwnerStamp, messageKey } from './replay.mjs';
@@ -67,7 +67,7 @@ export function listedPeople(chat, id, loc) {
         return presentAt(chat, id, pack.npcs, env).map(p => {
             const dispo = p.disposition?.[PLAYER];
             return {
-                id: handleOf(p.id), name: shownName(p), looks: p.looks || '', body: p.body || '', outfit: p.outfit || '',
+                id: handleOf(p.id), name: shownName(p), pronouns: p.pronouns || '', looks: p.looks || '', body: p.body || '', outfit: p.outfit || '',
                 unknownAs: p.unknownAs || '', nameKnown: p.known?.known !== false,
                 facts: [...(p.facts ?? [])], memory: [...(p.memory ?? [])],
                 disposition: dispo?.value || '', dispositionReason: dispo?.reason || '',
@@ -275,7 +275,7 @@ function matchStubLore(place) {
 function addNpcStamp(msg, stamp) {
     msg.extra = msg.extra ?? {};
     const swipe = swipeOf(msg);
-    const row = { ...stamp, swipe };
+    const row = { ...stamp, v: NPC_STAMP_V, swipe }; // D3: the only writer, so every v2 stamp carries the marker
     if (!row.identity) {
         const owner = row.owner || `o_${Math.random().toString(36).slice(2, 10)}`;
         row.owner = owner;
@@ -466,41 +466,39 @@ function notFoundNow(chat, cast, present) {
     const last = framesOf(chat, ui, cast ?? []).at(-1);
     return ids.filter(id => !here.has(id) && last?.get(id)).map(id => last.get(id));
 }
-const IMPORTANCE_RANK = { high: 3, normal: 2, low: 1 };
 /** "The Drowned Rat" for a room of it (its building's label), a building's own label, or '' (castPack labels). */
 function buildingLabel(address) {
     const labels = castPack()?.labels ?? {}, a = String(address ?? '');
     if (!a) return '';
     return labels[a.split('/')[0]] || labels[a] || '';
 }
+/** A role with its own article or determiner ("a smith", "her brother's keeper"): the identity line says it as written. */
+const HAS_ARTICLE = /^(?:the|a|an|his|her|their|its|one|some)\s/i;
 /**
- * Who a saved person is, for the line after the not-found line: their unknownAs and a place. The place is their saved job
- * spot (a remembered person's daily pattern), else the building of their most important "Is at" entry, else none. No " of X"
- * when the unknownAs already names that place. '' when there is no unknownAs or the player does not know the name yet
- * (the not-found line already calls them by the unknownAs).
+ * Who a saved person is, for the line after the not-found line: {role, the} or null. The role is their identity.role (v2),
+ * else their unknownAs, then their work place (workPlaceOf: read from the schedule entries, highest importance then entry
+ * order; a room or area by its building's label, off-map text as written). No " of X" when it already names that place.
+ * `the`: a bare identity.role ("landlady of the Drowned Rat"), drawn with narration.npc_identity_the ("Hesk is the …").
+ * null when there is neither or the player does not know the name yet (the not-found line already calls them by the unknownAs).
  */
-function identityRole(p) {
-    const as = String(p?.unknownAs ?? '').trim();
-    if (!as || normName(shownName(p)) !== normName(p.name ?? '')) return ''; // name-ok: only compares, the name is not sent
-    let place = '';
-    const job = String(p.job ?? '').trim();
-    if (job) place = /^offmap:/i.test(job) ? job.replace(/^offmap:\s*/i, '').trim() : buildingLabel(job);
-    if (!place) {
-        const at = (p.schedule ?? []).filter(e => e?.place).map((e, i) => ({ e, i, r: IMPORTANCE_RANK[e.importance] ?? IMPORTANCE_RANK.normal }));
-        const best = at.sort((a, b) => b.r - a.r || a.i - b.i)[0];
-        if (best) place = buildingLabel(best.e.place);
-    }
+export function identityRole(p) {
+    const role = String(p?.role ?? '').trim();
+    const as = role || String(p?.unknownAs ?? '').trim();
+    const the = !!role && !HAS_ARTICLE.test(role);
+    if (!as || normName(shownName(p)) !== normName(p.name ?? '')) return null; // name-ok: only compares, the name is not sent
+    const work = Npc.workPlaceOf(p.schedule ?? []);
+    const place = !work ? '' : work.kind === 'offmap' ? work.value : buildingLabel(work.value);
     const lc = t => t.toLowerCase();
-    if (!place || lc(as).includes(lc(place).replace(/^the\s+/, '')) || lc(place).includes(lc(as).replace(/^the\s+/, ''))) return as;
-    return `${as} of ${place.replace(/^The\s/, 'the ')}`;
+    if (!place || lc(as).includes(lc(place).replace(/^the\s+/, '')) || lc(place).includes(lc(as).replace(/^the\s+/, ''))) return { role: as, the };
+    return { role: `${as} of ${place.replace(/^The\s/, 'the ')}`, the };
 }
 /** The not-found line and, when the player knows who they are, one identity line, for each person a [find] turned down. */
 function notFoundLines(chat, cast, present) {
     const out = [];
     for (const p of notFoundNow(chat, cast, present)) {
         out.push(P('narration.npc_not_found', { party: partyText(), not_found: capFirst(shownName(p)) }));
-        const role = identityRole(p);
-        if (role) out.push(P('narration.npc_identity', { shown: capFirst(shownName(p)), role }));
+        const who = identityRole(p);
+        if (who) out.push(P(who.the ? 'narration.npc_identity_the' : 'narration.npc_identity', { shown: capFirst(shownName(p)), role: who.role }));
     }
     return out;
 }
@@ -550,7 +548,7 @@ const dispoOpts = () => DISPO_KEYS.map(key => ({ key, label: P(`npc.disposition_
 async function askDisposition(person, said) {
     await ensurePrompts();
     const opts = dispoOpts();
-    const prompt = P('npc.disposition', { name: shownName(person), line: maskForModel(person.line), party: partyText(), said: String(said ?? '').slice(0, 800), options: optionLines(opts) });
+    const prompt = P('npc.disposition', { name: shownName(person), line: maskForModel(person.gist), party: partyText(), said: String(said ?? '').slice(0, 800), options: optionLines(opts) });
     const hit = await askValid('disposition', prompt, pickKey(opts));
     return hit?.key ?? 'indifferent';
 }
@@ -657,12 +655,18 @@ function rememberWith(got, values = {}, changed = []) {
         if (v.starts.trim() && !value) return { error: `Starts: one of ${Npc.DISPOSITIONS.join(', ')}, then an optional reason.` };
         disposition = value ? { value, reason: String(m[2] ?? '').trim() } : null;
     }
-    const out = readRememberAnswer({ name: v.name, unknownAs: got.unknownAs ?? '', personality: { summary: v.line, manner: v.manner, speech: v.voice }, appearance: { summary: v.looks, body: v.body, outfit: v.outfit },
-        history: v.history, facts: v.facts.split('\n').map(x => x.trim()).filter(Boolean), memory: String(v.memory ?? '').split('\n').map(x => x.trim()).filter(Boolean), invented: C.inventedAfter(got, keys), disposition });
-    if (!out) return { error: 'A remembered person needs a name and a line.' };
+    const lines = t => String(t ?? '').split('\n').map(x => x.trim()).filter(Boolean);
+    const features = Object.fromEntries(lines(v.features).map(l => { const m = /^([^:]{1,40}):\s*(.+)$/.exec(l); return m ? [m[1].trim(), m[2].trim()] : null; }).filter(Boolean));
+    const out = readRememberAnswer({ name: v.name, unknownAs: got.unknownAs ?? '', pronouns: v.pronouns, kind: got.kind ?? '', identity: { role: v.role, gist: v.gist },
+        appearance: { gist: v.looks, features, notes: v.body }, outfit: { note: v.outfit }, personality: { manner: v.manner, speech: v.speech, says: v.says, wants: v.wants },
+        facts: lines(v.facts), memory: lines(v.memory), unconfirmed: C.inventedAfter(got, keys), attitude: disposition });
+    if (!out) return { error: 'A remembered person needs a name and a gist (Who).' };
     if (!disposition) delete out.disposition;
     return { got: out };
 }
+/** Each Remember card box as the v2 path the model's JSON answer uses (Rewrite with this names what the player typed). */
+const REMEMBER_PATHS = { name: 'name', pronouns: 'pronouns', role: 'identity.role', gist: 'identity.gist', looks: 'appearance.gist', features: 'appearance.features', body: 'appearance.notes',
+    outfit: 'outfit.note', manner: 'personality.manner', speech: 'personality.speech', says: 'personality.says', wants: 'personality.wants', starts: 'attitude', facts: 'facts', memory: 'memory' };
 // R6 F3: a full card, up to 8 memories and the made-up list fit; a cut-off answer is not JSON and counts as a failed try.
 const REMEMBER_LENGTH = 1200;
 /** The remember model call for `name` at message `id`: a parsed card, or null after two unusable answers. */
@@ -687,13 +691,13 @@ export function rememberFailure(raw, err = null) {
         for (const ch of t.slice(start)) { if (inStr) { if (esc) esc = false; else if (ch === '\\') esc = true; else if (ch === '"') inStr = false; continue; } if (ch === '"') inStr = true; else if (ch === '{') depth++; else if (ch === '}') depth--; }
         return depth > 0 ? 'cut off (the reply stopped before its JSON closed)' : 'unreadable JSON';
     }
-    return 'no name or no one-line summary in the JSON';
+    return 'no name or no identity.gist in the JSON';
 }
 async function askRemember(id, name, { prefetch = false, hint = '', keep = null } = {}) {
     const chat = ctx().chat ?? [];
     const [, loc] = await Promise.all([ensurePrompts(), currentLocation().catch(() => null)]);
     const story = rememberStory(chat, id, name);
-    const kept = Object.entries(keep ?? {}).filter(([, v]) => String(v ?? '').trim()).map(([k, v]) => `- ${k === 'outfit' ? 'Outfit' : C.REMEMBER_FIELDS.find(([f]) => f === k)?.[1] ?? k}: ${String(v).trim()}`); // R3 A4: side calls say Outfit (the card label Wearing is for the player)
+    const kept = Object.entries(keep ?? {}).filter(([, v]) => String(v ?? '').trim()).map(([k, v]) => `- ${REMEMBER_PATHS[k] ?? k}: ${String(v).trim()}`); // the model reads the v2 paths of its own JSON answer (the card labels are for the player)
     const again = hint || kept.length ? `\n\n${P('npc.remember_again', { hint: hint || '(none)', kept: kept.join('\n') || '(none)' })}` : '';
     const prompt = P('npc.remember', { name, place: loc ? displayName(loc) : 'here', story: story || '(nothing was said yet)' }) + again;
     const kind = prefetch ? 'remember (prefetch)' : 'remember';
@@ -780,8 +784,7 @@ async function keepRememberNow(c, msg, card, id, edited) {
     }
     const taken = new Set(knownNpcNames(chat));
     const newId = freeId(got.name, taken);
-    addNpcStamp(msg, { type: 'npc_create', id: newId, name: got.name, line: got.line, manner: got.manner, voice: got.voice,
-        ...Object.fromEntries(['looks', 'body', 'outfit', 'history', 'unknownAs'].filter(k => got[k]).map(k => [k, got[k]])), facts: got.facts, ...(got.invented?.length ? { invented: got.invented } : {}) });
+    addNpcStamp(msg, { type: 'npc_create', id: newId, record: rememberRecord(got) });
     if (got.disposition) addNpcStamp(msg, { type: 'npc_disposition', id: newId, who: PLAYER, value: got.disposition.value, reason: got.disposition.reason ?? '', dramatic: true });
     // No attitude in the answer: the first-meeting rule (unknown becomes indifferent, "just met"), so the next reply does
     // not ask a first-attitude question for someone the player has already met.
@@ -789,8 +792,8 @@ async function keepRememberNow(c, msg, card, id, edited) {
     // What they already remember from the story: the same npc_memory note the tracker writes (editable and deletable as one).
     for (const note of (got.memory ?? []).slice(0, Npc.MEMORY_CAP)) addNpcStamp(msg, { type: 'npc_memory', id: newId, note });
     if (pick) {
-        const about = Npc.pickSummary(pick, { nameOf: a => castPack()?.labels?.[a] || a, room, minutes });
-        addNpcStamp(msg, { type: 'npc_schedule', id: newId, schedule: Npc.expandPattern(pick, { room, minutes }), pick, met: { room, minutes }, about });
+        // The pick is a generation input only (t508u): the kept stamp holds the full entries and `met`, never the pick.
+        addNpcStamp(msg, { type: 'npc_schedule', id: newId, schedule: Npc.expandPattern(pick, { room, minutes }), met: { room, minutes } });
         addNpcStamp(msg, { type: 'npc_stay', id: newId, place: room });
     } else noteCall(at, { kind: 'schedule', status: 'skipped', reason: `no room for ${got.name}, so no schedule or stay was written` });
     card.status = 'kept'; card.name = got.name;
@@ -831,14 +834,15 @@ function maybeSuggest(id) {
     msg.extra = msg.extra ?? {};
     msg.extra[REMEMBER_KEY] = { swipe: swipeOf(msg), name: hit.name, status: 'review', suggested: true, nid: newNoticeId('remember') };
 }
-async function exportNpc(id, { update = false } = {}) {
+async function exportNpc(id, { update = false, includePlay = false } = {}) {
     const chat = ctx().chat ?? [];
     const pack = castPack();
     const npc = npcAt(chat, chat.length - 1, pack?.npcs ?? [], id, i => npcClock(chat, i));
     if (npc?.lasting?.unresolved) { const error = 'Lasting appearance is unresolved. Export waits until that rewrite succeeds.'; toastr.warning(`WorldScrawl: ${error}`); return { ok: false, error }; }
     const lasting = npc?.lasting;
     const looks = npc?.looksHow === 'pending' || npc?.looksHow === 'failed' ? '' : (npc?.looks ?? '');
-    const record = npc ? authorRecord({ ...npc, body: lasting?.body ?? npc.body, outfit: lasting?.outfit ?? npc.outfit, looks, base: { body: lasting?.body ?? npc.body ?? '', outfit: lasting?.outfit ?? npc.outfit ?? '', looks } }) : null;
+    // The chat's memories and attitudes are the playthrough: written only with "Include this playthrough" (off by default).
+    const record = npc ? authorRecord({ ...npc, body: lasting?.body ?? npc.body, outfit: lasting?.outfit ?? npc.outfit, looks, base: { body: lasting?.body ?? npc.body ?? '', outfit: lasting?.outfit ?? npc.outfit ?? '', looks } }, { includePlay }) : null;
     if (!record) { toastr.warning('WorldScrawl: that person is not in this chat.'); return; }
     const r = await api('/cast/export', { method: 'POST', body: JSON.stringify({ npc: record, ...(update ? { update: true } : {}) }) });
     if (!r.ok) { const msg = typeof r.body?.detail === 'string' ? r.body.detail : 'Could not export.'; toastr.warning(msg); return { ok: false, error: msg }; }
@@ -915,7 +919,8 @@ async function npcChatEdit(d) {
     if ((d.swipe ?? null) !== (swipeOf(msg) ?? null)) return { ok: false, error: 'That message is on a different swipe now.', stale: true };
     const id = String(d.id ?? '');
     if (!npcAt(chat, i, castPack()?.npcs ?? [], id)) return { ok: false, error: 'That person is not in this chat.' };
-    const stamps = (Array.isArray(d.stamps) ? d.stamps : []).filter(s => s && CHAT_EDIT_TYPES.has(s.type)).map(s => ({ ...s, id, by: 'map' }));
+    // A schedule edit (the Cast pane's grid) is full entries only: never a pick or stored summary text.
+    const stamps = (Array.isArray(d.stamps) ? d.stamps : []).filter(s => s && CHAT_EDIT_TYPES.has(s.type)).map(s => { const { pick, about, ...rest } = s; return { ...(s.type === 'npc_schedule' ? rest : s), id, by: 'map' }; });
     if (!stamps.length) return { ok: false, error: 'Nothing changed.' };
     if (stamps.some(s => s.type === 'npc_fact' && s.lasts != null && s.lasts !== '')) return { ok: false, error: FACT_LASTS_REFUSED };
     const person = npcAt(chat, i, castPack()?.npcs ?? [], id);

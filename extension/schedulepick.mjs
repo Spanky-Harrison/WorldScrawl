@@ -86,7 +86,8 @@ export async function askSchedule(id, { name = '', got = null } = {}) {
     await ensurePrompts();
     const places = await pickPlaces(room);
     // The name portal masks the engine-built parts (the card's line and looks, the name); the story goes as it was written.
-    const about = got?.line ? `${got.line}${got.looks ? ` Looks: ${got.looks}` : ''}` : '(Their card is not written yet.)';
+    // v2 (§5.3): the role, identity gist and appearance gist; the pick itself is a generation input only, never kept.
+    const about = got?.gist ? [got.role ? `Role: ${got.role}.` : '', `Who: ${got.gist}`, got.looks ? `Looks: ${got.looks}` : ''].filter(Boolean).join(' ') : '(Their card is not written yet.)';
     const prompt = P('npc.schedule_pick', { name: maskForModel(got?.name || name), place: placeName(room), time: hhmm(minutes), about: maskForModel(about), story: rememberStory(chat, id, got?.name || name) || '(nothing was said yet)', place_list: placeList(places) });
     const systemPrompt = P('npc.schedule_pick_system', { reply: baseReply('json') });
     let error = 'no answer';

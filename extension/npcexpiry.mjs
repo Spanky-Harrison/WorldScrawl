@@ -2,17 +2,14 @@
 // people keep theirs as stamps on messages (appearance owners with start/lasts; facts have no end).
 // The engine drops an elapsed one from the replay by itself; this module names it, so the narrator,
 // the tracker, the chat notice and a wait's summary all hear about it once.
-import { NPC_KEY } from './npc.mjs';
+import { liveNpcStamps } from './npc.mjs';
 import { render as P } from './shared.mjs';
 import { capFirst, handleOf, knows, shownName } from './names.mjs';
 import { isOwnerStamp } from './replay.mjs';
 
 export const NPC_EXPIRED_KIND = 'npc_expired';
 const isStory = m => !!m && !m.is_user && !m.is_system;
-const stampsOf = m => {
-    const active = m?.swipe_id ?? 0;
-    return (Array.isArray(m?.extra?.[NPC_KEY]) ? m.extra[NPC_KEY] : []).filter(s => s && typeof s === 'object' && s.off !== true && (s.swipe == null || s.swipe === active));
-};
+const stampsOf = m => liveNpcStamps(m, m?.swipe_id ?? 0); // D3: a v1 stamp never expires into a wore-off notice
 const clip = (t, n) => { t = String(t ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
 
 /**

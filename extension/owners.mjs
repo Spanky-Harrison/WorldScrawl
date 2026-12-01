@@ -1,6 +1,6 @@
 // One dispatcher for NPC decisions. Appearance uses committed + candidate.
 // Other types keep their own stamp fields. Composition jobs are not owners.
-import { FOUND_KEY } from './npc.mjs';
+import { FOUND_KEY, liveNpcStamps } from './npc.mjs';
 import { appearanceScope, classifyAppearanceReply, effectFields, looksInputKey } from './npceffects.mjs';
 import { render as P, text as textLib } from './shared.mjs';
 import { maskForModel } from './names.mjs';
@@ -346,8 +346,8 @@ function personOps(chat, npc) {
     const out = [];
     for (const m of chat ?? []) {
         const active = m?.swipe_id ?? 0;
-        for (const s of m?.extra?.worldscrawl_npc ?? []) {
-            if (s && s.id === npc && isOwnerStamp(s) && (s.swipe ?? 0) === active) out.push(s);
+        for (const s of liveNpcStamps(m, active, { off: true })) { // D3: a v1 owner is never replayed into a preview
+            if (s.id === npc && isOwnerStamp(s) && (s.swipe ?? 0) === active) out.push(s);
         }
     }
     return out;
@@ -376,7 +376,7 @@ export function refreshSiblings(chat, identity, elapsedAt) {
     if (!identity?.npc || typeof elapsedAt !== 'function') return { refill, touched };
     for (const [index, m] of (chat ?? []).entries()) {
         const active = m?.swipe_id ?? 0;
-        for (const s of m?.extra?.worldscrawl_npc ?? []) {
+        for (const s of liveNpcStamps(m, active, { off: true })) {
             if (!s || s.id !== identity.npc || !isOwnerStamp(s) || s.off === true || (s.owner || s.identity?.owner) === identity.owner) continue;
             if ((s.swipe ?? 0) !== active) continue;
             const c = s.candidate;
@@ -516,16 +516,8 @@ export function decideNpc(chat, identity, decisionRev, action, payload = {}) {
         if (stamp.type === 'npc_memory' && payload.note) stamp.note = payload.note;
         else if (stamp.type === 'npc_disposition' && payload.reason != null) stamp.reason = payload.reason;
         else if (stamp.type === 'npc_fact' && payload.text) stamp.text = payload.text;
-        else if (stamp.type === 'npc_create' && payload.card) {
-            for (const k of ['name', 'line', 'looks', 'manner', 'voice', 'body', 'outfit', 'history', 'unknownAs', 'facts']) if (payload.card[k] !== undefined) stamp[k] = payload.card[k];
-            if (payload.card.invented?.length) stamp.invented = payload.card.invented; else delete stamp.invented;
-        } else if (stamp.type === 'npc_create' && payload.line) stamp.line = payload.line;
+        else if (stamp.type === 'npc_create' && payload.record) stamp.record = payload.record; // the remembered person's v2 record, edited on its card
         else if (stamp.type === 'npc_found' && payload.place) stamp.place = payload.place;
-        else if (stamp.type === 'npc_schedule' && Array.isArray(payload.schedule)) { // a remembered person's daily pattern, typed again (no model call)
-            stamp.schedule = payload.schedule;
-            if (payload.pick) stamp.pick = payload.pick;
-            if (payload.about) stamp.about = payload.about;
-        }
         return { ok: true, rev: stamp.decisionRev };
     }
     return { ok: false, error: 'unsupported' };

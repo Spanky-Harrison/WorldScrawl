@@ -10,10 +10,25 @@ export const DISPOSITIONS = ['hostile', 'unfriendly', 'indifferent', 'friendly',
 
 export const NPC_ID = /^[a-z0-9]+(?:[-_][a-z0-9]+)*$/;
 
-/** Appearance (docs/npc-design.md): 2-4 sentences, physical only. A phase-1 bridge; phase 2 is a structured body and wardrobe. */
-export const APPEARANCE_MAX = 800;
-
-export const HISTORY_MAX = 1200;
+/** The cast file version. A file without `"schema": 2` is rejected (no converter, no backward compatibility). */
+export const SCHEMA = 2;
+/** The field caps of the v2 record (docs/npc-design.md, "Field caps"). Text caps are characters; list caps are entries. */
+export const CAPS = {
+    pronouns: 20, kind: 40, role: 80, gist: 160, looks: 160, age: 160, build_detail: 160, gait: 120, height: 1200, notes: 800,
+    features: 12, feature: 200, marks: 12, mark: 200, gistFrom: 6, worn: 16, carried: 12, item: 200, outfitNote: 400,
+    manner: 400, speech: 400, says: 200, wants: 200, coreFacts: 240, facts: 24, fact: 240, relations: 24, relText: 240, secrets: 12, secret: 240,
+    unconfirmed: 24, aliases: 12,
+};
+/** appearance.notes: the free prose an author writes for anything that fits no key (and, until M2, where story appearance changes land). */
+export const APPEARANCE_MAX = CAPS.notes;
+/** D&D 3.x size categories (appearance.size). */
+export const SIZES = ['fine', 'diminutive', 'tiny', 'small', 'medium', 'large', 'huge', 'gargantuan', 'colossal'];
+/** appearance.build, relative to size. */
+export const BUILDS = ['slight', 'average', 'heavy'];
+/** Keys a cast file may never hold: a schedule is its full timed entries; patterns and picks are engine-only generation inputs. */
+export const PATTERN_KEYS = ['job', 'pattern', 'job_activity', 'home', 'favorites'];
+/** The rule a pattern key in a cast file breaks (the validator's error names it). */
+export const PATTERN_RULE = 'schedules are full timed entries; patterns are engine-only';
 
 export const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 
@@ -454,6 +469,9 @@ export function readSchedulePick(raw, places = {}, { strict = false } = {}) {
         pattern = 'passing through';
     }
     const act = str(raw.job_activity, OFFMAP_MAX);
+    // Passing through writes no job entry, so the pick keeps no job either: the pick is only a generation input, and its
+    // input and its entries agree (the identity line reads the work place from the entries).
+    if (pattern === 'passing through') return { pick: { pattern, job: null, job_activity: null, home: home.value, favorites }, warnings };
     return { pick: { pattern, job: job.value, job_activity: act && !/^null$/i.test(act) ? act : null, home: home.value, favorites, ...(job.area && job.value ? { job_area: true } : {}) }, warnings };
 }
 
@@ -501,37 +519,161 @@ export function pickFromValues(pick, values = {}, changed = []) {
     };
 }
 
-/** A clean cast file from a played NPC (base fields plus facts, memory and disposition). Following stays in the chat. */
-export function exportRecord(npc) {
-    if (!npc?.id) return null;
-    // A file-shaped record (nested personality / appearance, top-level history) reads as its folded form.
-    if (isObj(npc.personality)) {
-        const p = npc.personality, a = isObj(npc.appearance) ? npc.appearance : {};
-        npc = { ...npc, line: p.summary, manner: p.manner, voice: p.speech, looks: a.summary, body: a.body, outfit: a.outfit,
-            deep: { ...(npc.deep ?? {}), ...(npc.history ? { history: npc.history } : {}) } };
-    }
-    const out = { id: npc.id, name: npc.name }; // name-ok: a cast file export
-    if (npc.unknownAs) out.unknownAs = npc.unknownAs;
-    if (Array.isArray(npc.aliases) && npc.aliases.length) out.aliases = [...npc.aliases];
-    out.personality = { summary: npc.line };
-    if (npc.manner) out.personality.manner = npc.manner;
-    if (npc.voice) out.personality.speech = npc.voice;
+/** v1 keys: their v2 home, for the error that names them. */
+const V1_KEYS = { line: 'identity.gist', manner: 'personality.manner', voice: 'personality.speech', history: 'facts', disposition: 'relations.<who>.attitude', memory: 'historical', deep: 'secrets / relations.<who>.bond / facts' };
+/** The top-level keys of a v2 cast file. */
+export const FILE_KEYS = ['schema', 'id', 'name', 'aliases', 'unknownAs', 'pronouns', 'kind', 'identity', 'appearance', 'outfit', 'personality', 'relations', 'secrets', 'facts', 'historical', 'schedule', 'unconfirmed', 'stats', 'image'];
+/**
+ * Every v2 field but id, name and schedule, read and checked against the caps (both sides: the server's validateRecord
+ * and a remembered person's npc_create stamp). `fail` gets an error, `warn` a load note. The folded field names (one set):
+ * role, gist, looks (appearance.gist), body (appearance.notes), outfit (outfit.note), appearance {age, size, …}, worn,
+ * carried, manner, speech, says, wants, relations, disposition (starting attitudes, until M4), secrets, facts + core,
+ * historical + memory (until M5), unconfirmed, stats and image (both kept and ignored).
+ */
+export function readRecordFields(raw, { file = 'npc', fail = () => {}, warn = () => {} } = {}) {
+    const failed = [];
+    const fail0 = fail;
+    fail = m => { failed.push(m); fail0(m); };
+    // A string field: '' when absent; an error when it is not a string or is over its cap.
+    const text = (obj, key, max, label) => {
+        const v = obj?.[key];
+        if (v == null || v === '') return '';
+        if (typeof v !== 'string') { fail(`${file}: "${label}" must be a string`); return ''; }
+        const t = v.trim();
+        if (max && t.length > max) { fail(`${file}: "${label}" is at most ${max} characters`); return ''; }
+        return t;
+    };
+    const obj = (key, label = key) => {
+        const v = raw[key];
+        if (v == null) return {};
+        if (!isObj(v)) { fail(`${file}: "${label}" must be an object`); return {}; }
+        return v;
+    };
+    const list = (v, label, cap) => {
+        if (v == null) return [];
+        if (!Array.isArray(v)) { fail(`${file}: "${label}" must be a list`); return []; }
+        if (cap && v.length > cap) fail(`${file}: "${label}" has at most ${cap} entries`);
+        return v;
+    };
+    // Patterns are engine-only (t508u): a pattern key anywhere in the file, or in a schedule entry, is an error naming the rule.
+    for (const k of PATTERN_KEYS) if (raw[k] !== undefined) fail(`${file}: "${k}" is not a cast file key (${PATTERN_RULE})`);
+    for (const [k, home] of Object.entries(V1_KEYS)) if (raw[k] !== undefined) fail(`${file}: "${k}" is a v1 key; v2 writes ${home}`);
+    for (const k of Object.keys(raw)) if (!FILE_KEYS.includes(k) && !PATTERN_KEYS.includes(k) && !V1_KEYS[k]) warn(`${file}: unknown field "${k}" (ignored)`);
+    const unknownAs = text(raw, 'unknownAs', 80, 'unknownAs');
+    const pronouns = text(raw, 'pronouns', CAPS.pronouns, 'pronouns');
+    const kind = text(raw, 'kind', CAPS.kind, 'kind');
+    // Other names for the same person (nicknames, a short form). Masked like the name until it is learned.
+    const aliases = list(raw.aliases, 'aliases', CAPS.aliases).map(a => str(a, 80)).filter(Boolean);
+    const identity = obj('identity');
+    const role = text(identity, 'role', CAPS.role, 'identity.role');
+    const gist = text(identity, 'gist', CAPS.gist, 'identity.gist');
+    if (!gist && !failed.some(e => e.includes('"identity.gist"'))) fail(`${file}: "identity.gist" is required (a few words: stern, watchful, sharp-tongued)`);
+    const app = obj('appearance');
+    for (const k of ['summary', 'body', 'outfit']) if (app[k] !== undefined) fail(`${file}: "appearance.${k}" is a v1 key; v2 writes ${k === 'summary' ? 'appearance.gist' : k === 'body' ? 'appearance.features / marks / notes' : 'outfit'}`);
+    const looks = text(app, 'gist', CAPS.looks, 'appearance.gist');
+    const body = text(app, 'notes', CAPS.notes, 'appearance.notes');
     const appearance = {};
-    if (npc.looks) appearance.summary = npc.looks;
-    if (npc.body) appearance.body = npc.body;
-    if (npc.outfit) appearance.outfit = npc.outfit;
-    if (Object.keys(appearance).length) out.appearance = appearance;
-    if (npc.deep?.history) out.history = npc.deep.history;
-    const disposition = {};
-    for (const [who, row] of Object.entries(npc.disposition ?? {})) if (row?.value && row.value !== 'unknown') disposition[who] = { value: row.value, ...(row.reason ? { reason: row.reason } : {}) };
-    if (Object.keys(disposition).length) out.disposition = disposition;
-    if (npc.facts?.length) out.facts = npc.facts.slice();
-    if (npc.memory?.length) out.memory = npc.memory.slice();
-    const deep = {};
-    if (npc.deep?.secrets?.length) deep.secrets = npc.deep.secrets.slice();
-    if (npc.deep?.relationships && Object.keys(npc.deep.relationships).length) deep.relationships = { ...npc.deep.relationships };
-    if (Object.keys(deep).length) out.deep = deep;
-    const schedule = (npc.schedule ?? []).filter(e => e && !e.broken).map(e => {
+    for (const k of ['age', 'build_detail', 'gait']) { const t = text(app, k, CAPS[k], `appearance.${k}`); if (t) appearance[k] = t; }
+    if (app.size != null && app.size !== '') { const v = matchEnum(app.size, SIZES); if (v && normName(v) === normName(app.size)) appearance.size = v; else fail(`${file}: "appearance.size" must be one of ${SIZES.join(', ')}`); }
+    if (app.build != null && app.build !== '') { const v = matchEnum(app.build, BUILDS); if (v && normName(v) === normName(app.build)) appearance.build = v; else fail(`${file}: "appearance.build" must be one of ${BUILDS.join(', ')}`); }
+    if (app.height != null && app.height !== '') { if (Number.isInteger(app.height) && app.height >= 0 && app.height <= CAPS.height) appearance.height = app.height; else fail(`${file}: "appearance.height" must be whole inches, 0 to ${CAPS.height}`); }
+    if (app.features != null) {
+        if (!isObj(app.features)) fail(`${file}: "appearance.features" must be an object keyed by feature (hair, eyes, …)`);
+        else {
+            const keys = Object.keys(app.features);
+            if (keys.length > CAPS.features) fail(`${file}: "appearance.features" has at most ${CAPS.features} keys`);
+            const out = {};
+            for (const k of keys) {
+                const v = app.features[k];
+                const t = typeof v === 'string' ? v.trim() : isObj(v) && typeof v.text === 'string' ? v.text.trim() : null;
+                if (!t) { fail(`${file}: appearance.features.${k} must be text (or {text, at})`); continue; }
+                if (t.length > CAPS.feature) { fail(`${file}: appearance.features.${k} is at most ${CAPS.feature} characters`); continue; }
+                out[k] = isObj(v) ? { text: t, ...(typeof v.at === 'string' && v.at.trim() ? { at: v.at.trim() } : {}) } : t;
+            }
+            if (Object.keys(out).length) appearance.features = out;
+        }
+    }
+    const marks = list(app.marks, 'appearance.marks', CAPS.marks).map((m, i) => {
+        if (!isObj(m) || typeof m.text !== 'string' || !m.text.trim()) { fail(`${file}: appearance.marks[${i}] must be {id, at, text}`); return null; }
+        if (m.text.trim().length > CAPS.mark) { fail(`${file}: appearance.marks[${i}].text is at most ${CAPS.mark} characters`); return null; }
+        return { ...(typeof m.id === 'string' && m.id.trim() ? { id: m.id.trim() } : {}), ...(typeof m.at === 'string' && m.at.trim() ? { at: m.at.trim() } : {}), text: m.text.trim(), ...(typeof m.hint === 'string' && m.hint.trim() ? { hint: m.hint.trim() } : {}) };
+    }).filter(Boolean);
+    if (marks.length) appearance.marks = marks;
+    const gistFrom = list(app.gistFrom, 'appearance.gistFrom', CAPS.gistFrom).map(k => str(k, 40)).filter(Boolean);
+    if (gistFrom.length) appearance.gistFrom = gistFrom;
+    const outfitRaw = obj('outfit');
+    const items = (v, label, cap) => list(v, label, cap).map((x, i) => {
+        // Shape only until M3a: an item is {id, garment, …} (a catalog garment, resolved from M3a) or inline {id, text, …}.
+        if (!isObj(x) || (typeof x.garment !== 'string' && typeof x.text !== 'string')) { fail(`${file}: ${label}[${i}] must be an object with "garment" or "text"`); return null; }
+        if (typeof x.text === 'string' && x.text.trim().length > CAPS.item) { fail(`${file}: ${label}[${i}].text is at most ${CAPS.item} characters`); return null; }
+        return JSON.parse(JSON.stringify(x));
+    }).filter(Boolean);
+    const worn = items(outfitRaw.worn, 'outfit.worn', CAPS.worn);
+    const carried = items(outfitRaw.carried, 'outfit.carried', CAPS.carried);
+    const outfit = text(outfitRaw, 'note', CAPS.outfitNote, 'outfit.note');
+    const pers = obj('personality');
+    if (pers.summary !== undefined) fail(`${file}: "personality.summary" is a v1 key; v2 writes identity.gist`);
+    const manner = text(pers, 'manner', CAPS.manner, 'personality.manner');
+    const speech = text(pers, 'speech', CAPS.speech, 'personality.speech');
+    const says = text(pers, 'says', CAPS.says, 'personality.says');
+    const wants = text(pers, 'wants', CAPS.wants, 'personality.wants');
+    const relations = {}, disposition = {};
+    const relRaw = obj('relations');
+    if (Object.keys(relRaw).length > CAPS.relations) fail(`${file}: "relations" has at most ${CAPS.relations} people`);
+    for (const [who, row] of Object.entries(relRaw)) {
+        if (!isObj(row)) { fail(`${file}: relations.${who} must be {attitude, reason, bond}`); continue; }
+        const r = {};
+        if (row.attitude != null && row.attitude !== '') {
+            const value = matchEnum(row.attitude, DISPOSITIONS);
+            if (!value) { fail(`${file}: relations.${who}.attitude must be one of ${DISPOSITIONS.join(', ')}`); continue; }
+            r.attitude = value;
+        }
+        const reason = text(row, 'reason', CAPS.relText, `relations.${who}.reason`), bond = text(row, 'bond', CAPS.relText, `relations.${who}.bond`);
+        if (reason) r.reason = reason;
+        if (bond) r.bond = bond;
+        if (!Object.keys(r).length) continue;
+        relations[who] = r;
+        // Interim (until M4): a starting attitude is today's disposition fold.
+        if (r.attitude) disposition[who] = { value: r.attitude, reason: r.reason ?? '' };
+    }
+    const secrets = list(raw.secrets, 'secrets', CAPS.secrets).map((x, i) => {
+        if (!isObj(x) || typeof x.text !== 'string' || !x.text.trim()) { fail(`${file}: secrets[${i}] must be {id, text, cover}`); return null; }
+        const t = x.text.trim(), cover = typeof x.cover === 'string' ? x.cover.trim() : '';
+        if (t.length > CAPS.secret || cover.length > CAPS.secret) { fail(`${file}: secrets[${i}] text and cover are at most ${CAPS.secret} characters`); return null; }
+        return { ...(typeof x.id === 'string' && x.id.trim() ? { id: x.id.trim() } : {}), text: t, ...(cover ? { cover } : {}) };
+    }).filter(Boolean);
+    const facts = [], core = [];
+    list(raw.facts, 'facts', null).forEach((f, i) => {
+        const x = readFact(f);
+        if (!x) { fail(`${file}: facts[${i}] must be text or {text, core}`); return; }
+        if (x.text.length > CAPS.fact) { fail(`${file}: facts[${i}] is at most ${CAPS.fact} characters`); return; }
+        if (facts.includes(x.text)) return;
+        facts.push(x.text);
+        if (x.core) core.push(x.text);
+    });
+    if (core.join(' ').length > CAPS.coreFacts) fail(`${file}: core facts are at most ${CAPS.coreFacts} characters in all`);
+    if (facts.length - core.length > CAPS.facts) fail(`${file}: "facts" has at most ${CAPS.facts} entries besides the core ones`);
+    const historical = list(raw.historical, 'historical', MEMORY_CAP).map((m, i) => {
+        const t = typeof m === 'string' ? m.trim() : '';
+        if (!t || t.length > 240) { fail(`${file}: historical[${i}] must be one short line (at most 240 characters)`); return null; }
+        return t;
+    }).filter(Boolean);
+    const unconfirmed = list(raw.unconfirmed, 'unconfirmed', CAPS.unconfirmed).map(x => str(x, 80)).filter(Boolean);
+    return {
+        // The folded record calls `kind` npcKind: a presence row's `kind` is how they are here (schedule, stay, follow).
+        aliases, unknownAs, pronouns, npcKind: kind, role, gist,
+        looks, body, appearance, worn, carried, outfit,
+        manner, speech, says, wants,
+        relations, disposition, secrets, facts, core, historical, memory: historical.slice(-MEMORY_CAP), unconfirmed,
+        // Reserved and ignored: a stats block (no mechanic reads it) and a portrait path (editor only, never fed). Kept for the round trip, silently.
+        ...(raw.stats !== undefined ? { stats: JSON.parse(JSON.stringify(raw.stats)) } : {}),
+        ...(raw.image !== undefined ? { image: raw.image } : {}),
+    };
+}
+
+/** The schedule as a file writes it: full timed entries only (never a pattern or a pick), a might block as authored. */
+export function scheduleRows(schedule) {
+    return (schedule ?? []).filter(e => e && !e.broken).map(e => {
         if (isMight(e)) return JSON.parse(JSON.stringify(e.authored ?? { might: e.might, activity: e.activity, from: e.from, to: e.to, ...(e.wandering ? { wandering: true } : {}), ...(e.anywhere ? { anywhere: true } : {}) })); // as authored
         const row = { activity: e.activity };
         if (e.place) row.place = e.place;
@@ -546,22 +688,120 @@ export function exportRecord(npc) {
         if (row.place) { const { place, activity, ...rest } = row; return { place, activity, ...rest }; }
         return row;
     });
+}
+
+const IMPORTANCE_RANK = { high: 3, normal: 2, low: 1 };
+/**
+ * Where someone works, read from their full schedule entries (there is no `job` key and no stored pick): the highest-importance
+ * entry, then entry order. Is-at entries with a place count at any importance (today's identity fallback); a high-importance
+ * might block (an engine-made area job) counts as its top-share option, and a high-importance off-map entry as its `near`
+ * text. {kind: 'place' (a room, area or stub key in `value`) | 'offmap' (plain text), value, entry, index} or null.
+ */
+export function workPlaceOf(schedule) {
+    const rows = [];
+    (schedule ?? []).forEach((e, i) => {
+        if (!e || e.broken) return;
+        const r = IMPORTANCE_RANK[e.importance] ?? IMPORTANCE_RANK.normal;
+        if (isMight(e)) {
+            if (e.importance !== 'high') return;
+            const top = (e.options ?? []).filter(o => o && !isNowhere(o.text)).reduce((a, o) => (!a || (o.share ?? 0) > (a.share ?? 0) ? o : a), null);
+            if (top) rows.push({ kind: 'place', value: top.text, entry: e, index: i, r });
+            return;
+        }
+        if (e.place) { rows.push({ kind: 'place', value: e.place, entry: e, index: i, r }); return; }
+        if (e.importance === 'high' && e.near) rows.push({ kind: offmapText(e.near) != null || !String(e.near).includes(':') ? 'offmap' : 'place', value: offmapText(e.near) ?? e.near, entry: e, index: i, r });
+    });
+    rows.sort((a, b) => b.r - a.r || a.index - b.index);
+    const best = rows[0];
+    return best ? { kind: best.kind, value: best.value, entry: best.entry, index: best.index } : null;
+}
+/**
+ * A kept schedule in one short line, computed from its entries (never stored text, so a grid edit cannot leave it stale):
+ * "works at the Forge 08:00–17:00 (6 entries)". The hours run from the first to the last entry at that work place with its
+ * importance. `nameOf` labels a place key.
+ */
+export function scheduleLine(schedule, { nameOf = a => a } = {}) {
+    const list = (schedule ?? []).filter(e => e && typeof e === 'object');
+    const n = list.length;
+    const count = `${n} ${n === 1 ? 'entry' : 'entries'}`;
+    const work = workPlaceOf(list);
+    if (!work) return `(${count})`;
+    const same = list.filter(e => !e.broken && (e.importance ?? 'normal') === (work.entry.importance ?? 'normal')
+        && (isMight(e) ? e === work.entry || (e.options ?? []).some(o => o.text === work.value) : (e.place ?? (offmapText(e.near ?? '') ?? e.near)) === work.value));
+    const first = same[0] ?? work.entry, last = same.at(-1) ?? work.entry;
+    const hours = first.from && last.to ? ` ${first.from}–${last.to}` : '';
+    const where = work.kind === 'offmap' ? work.value : (nameOf(work.value) || work.value);
+    return `works at ${where}${hours} (${count})`;
+}
+
+/** One `facts` entry of a file: {text, core}; null when it is not a fact. */
+export function readFact(f) {
+    if (typeof f === 'string') { const t = f.trim(); return t ? { text: t, core: false } : null; }
+    if (isObj(f) && typeof f.text === 'string' && f.text.trim()) return { text: f.text.trim(), core: f.core === true };
+    return null;
+}
+
+const KEEP = v => v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && !v.length) && !(isObj(v) && !Object.keys(v).length);
+const pickKeys = (obj, keys) => { const out = {}; for (const k of keys) if (KEEP(obj?.[k])) out[k] = JSON.parse(JSON.stringify(obj[k])); return out; };
+/** The v2 file's appearance keys, in file (tier) order, besides gist and notes. */
+export const APPEARANCE_KEYS = ['age', 'size', 'height', 'build', 'build_detail', 'gait', 'features', 'marks', 'gistFrom'];
+
+/**
+ * A v2 cast file from a folded or validated NPC, keys in tier order (docs/npc-design.md). The schedule is its full entries
+ * only (no `job`, no pick). The chat's memories and its attitudes are the playthrough, not the template: they are written
+ * only with `includePlay` ("Include this playthrough" on Update); otherwise the file keeps its own `historical` and
+ * starting relations. Remember's made-up paths are written as `unconfirmed`. Following and holds stay in the chat.
+ */
+export function exportRecord(npc, { includePlay = false } = {}) {
+    if (!npc?.id) return null;
+    const out = { schema: SCHEMA, id: npc.id, name: npc.name }; // name-ok: a cast file export
+    if (Array.isArray(npc.aliases) && npc.aliases.length) out.aliases = [...npc.aliases];
+    for (const k of ['unknownAs', 'pronouns']) if (npc[k]) out[k] = npc[k];
+    if (npc.npcKind) out.kind = npc.npcKind;
+    out.identity = { ...(npc.role ? { role: npc.role } : {}), gist: npc.gist ?? '' };
+    const appearance = { ...(npc.looks ? { gist: npc.looks } : {}), ...pickKeys(npc.appearance, APPEARANCE_KEYS), ...(npc.body ? { notes: npc.body } : {}) };
+    if (Object.keys(appearance).length) out.appearance = appearance;
+    const outfit = { ...pickKeys({ worn: npc.worn, carried: npc.carried }, ['worn', 'carried']), ...(npc.outfit ? { note: npc.outfit } : {}) };
+    if (Object.keys(outfit).length) out.outfit = outfit;
+    const personality = pickKeys(npc, ['manner', 'speech', 'says', 'wants']);
+    if (Object.keys(personality).length) out.personality = personality;
+    const relations = {};
+    for (const [who, row] of Object.entries(npc.relations ?? {})) { const r = pickKeys(row, ['attitude', 'reason', 'bond']); if (Object.keys(r).length) relations[who] = r; }
+    if (includePlay) for (const [who, row] of Object.entries(npc.disposition ?? {})) {
+        if (!row?.value || row.value === 'unknown') continue;
+        relations[who] = { ...(relations[who] ?? {}), attitude: row.value, ...(row.reason ? { reason: row.reason } : {}) };
+        if (!row.reason) delete relations[who].reason;
+    }
+    if (Object.keys(relations).length) out.relations = relations;
+    const secrets = (npc.secrets ?? []).filter(x => x?.text).map(x => pickKeys(x, ['id', 'text', 'cover']));
+    if (secrets.length) out.secrets = secrets;
+    const core = new Set(npc.core ?? []);
+    const facts = (npc.facts ?? []).map(f => (core.has(f) ? { text: f, core: true } : f));
+    if (facts.length) out.facts = facts;
+    const historical = includePlay ? (npc.memory ?? []).slice() : (npc.historical ?? []).slice();
+    if (historical.length) out.historical = historical;
+    const schedule = scheduleRows(npc.schedule);
     if (schedule.length) out.schedule = schedule;
+    const unconfirmed = [...new Set([...(npc.unconfirmed ?? [])])].filter(Boolean).slice(0, CAPS.unconfirmed);
+    if (unconfirmed.length) out.unconfirmed = unconfirmed;
+    if (npc.stats !== undefined) out.stats = JSON.parse(JSON.stringify(npc.stats));
+    if (npc.image !== undefined) out.image = npc.image;
     return out;
 }
 
 /**
  * What may be written to a cast file: the base appearance (file plus lasting effects) and the facts (facts have
- * no end, so every one is lasting). Temporary appearance and runtime (following, holds, rolls) stay out.
+ * no end, so every one is lasting). Temporary appearance and runtime (following, holds, rolls) stay out; memories and
+ * attitudes only with `includePlay`.
  */
-export function authorRecord(npc) {
+export function authorRecord(npc, { includePlay = false } = {}) {
     if (!npc?.id) return null;
     const base = isObj(npc.base) ? npc.base : null;
     const facts = Array.isArray(npc.facts) ? npc.facts.slice() : npc.facts;
     const looks = base ? (base.looks ?? '') : (npc.looks ?? '');
     const body = base ? (base.body ?? '') : (npc.body ?? '');
     const outfit = base ? (base.outfit ?? '') : (npc.outfit ?? '');
-    return exportRecord({ ...npc, looks, body, outfit, facts });
+    return exportRecord({ ...npc, looks, body, outfit, facts }, { includePlay });
 }
 
 // ---- Place lore (docs/lore.md). A place has a sensory description (fed on moves and looks) and lore: background

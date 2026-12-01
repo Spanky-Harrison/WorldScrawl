@@ -6,7 +6,7 @@ import { DECIDED_KEY, noticeIdOf, newNoticeId, isDecided, markDecided, once } fr
 import { render as P, cards as C } from './shared.mjs';
 import { cardLib, editLib } from './cardlib.mjs';
 import { runCardAction, ticketFor } from './cardacts.mjs';
-import { NPC_KEY, NPC_WARN_KEY, FOUND_KEY, effectFields, npcAt, fileDiff, reviewSummary, stampSummary } from './npc.mjs';
+import { NPC_KEY, NPC_WARN_KEY, FOUND_KEY, effectFields, gotFromRecord, liveNpcStamps, npcAt, fileDiff, reviewSummary, stampSummary } from './npc.mjs';
 import { analyzeFlag, clip, flagStatusText, isCarrier, loadPatchLib, parseJsonAnswer, rewritingOf, suggestStart } from './carriers.mjs';
 import { targetLabel, textTargets } from './arearewrite.mjs';
 import { calendarLib, chatChanges, chatElapsed, defaultWorldId, loadCalendar, narratorWeather, placeWeatherNow, weatherLib, worldTimes } from './clock.mjs';
@@ -294,16 +294,18 @@ function personNoteEl(msg, id, s, who) {
     const pending = s.pending === true && !s.off;
     let fields = [], rows = [], invented = '';
     if (s.type === 'npc_create') {
+        const got = gotFromRecord(s.record);
         // Memory is not edited here: Approve wrote it as separate npc_memory notes, edited as such.
-        if (editing) { const v = C.rememberValues(s); fields = C.REMEMBER_FIELDS.filter(([k]) => k !== 'starts' && k !== 'memory').map(([k, label, kind]) => ({ key: k, label, value: v[k] ?? '', kind, cls: `worldscrawl_remember_${k}` })); }
+        if (editing) { const v = C.rememberValues(got); fields = C.REMEMBER_FIELDS.filter(([k]) => k !== 'starts' && k !== 'memory').map(([k, label, kind]) => ({ key: k, label, value: v[k] ?? '', kind, cls: `worldscrawl_remember_${k}` })); }
         // Kept: title and buttons only, like the other kept cards; the rows and the made-up note show while Edit is open.
-        if (!s.off && editing) rows = [['looks', 'Looks'], ['body', 'Body'], ['outfit', 'Wearing'], ['history', 'History']].filter(([k]) => s[k]).map(([k, label]) => ({ field: k, label, before: '', after: s[k] }));
-        if (!s.off && editing && s.invented?.length) invented = `Made up to fill gaps (not in the story): ${s.invented.join('; ')}. Change any of it here (Edit) before you export.`;
-    } else if (s.type === 'npc_schedule' && s.pick && editing) fields = scheduleFields(s.pick); // a remembered person's daily pattern: Pattern / Job / Home / Favorites
+        if (!s.off && editing) rows = [['looks', 'Looks'], ['body', 'Notes'], ['outfit', 'Wearing']].filter(([k]) => got[k]).map(([k, label]) => ({ field: k, label, before: '', after: got[k] }));
+        if (!s.off && editing && got.unconfirmed?.length) invented = `Made up to fill gaps (not in the story): ${got.unconfirmed.join('; ')}. Change any of it here (Edit) before you export.`;
+    }
+    // A kept schedule is entries only (no pick): it is edited in the Cast pane's schedule grid, never on this card.
     else if (NOTE_FIELD[s.type] && editing) { const [k, label] = NOTE_FIELD[s.type]; fields = [{ key: k, label, value: s[k] ?? '', kind: 'text', cls: 'worldscrawl_note_text' }]; }
     if (pending) rows = [{ field: 'text', label: 'Fact', before: '', after: s.text ?? '' }];
     const title = pending ? `Lasting change for ${who}: ${s.text}` : s.off ? `Character change turned off: ${stampSummary(s, who)}` : `Character changed here: ${stampSummary(s, who)}`;
-    const desc = C.personNote({ key, state: pending ? 'review' : s.off ? 'off' : 'kept', title, who, editing, editable: !s.off && (pending || s.type === 'npc_create' || !!NOTE_FIELD[s.type] || (s.type === 'npc_schedule' && !!s.pick)), fields: s.off ? [] : fields, rows, tag: s.type === 'npc_create' ? 'new person' : 'person', invented });
+    const desc = C.personNote({ key, state: pending ? 'review' : s.off ? 'off' : 'kept', title, who, editing, editable: !s.off && (pending || s.type === 'npc_create' || !!NOTE_FIELD[s.type]), fields: s.off ? [] : fields, rows, tag: s.type === 'npc_create' ? 'new person' : 'person', invented });
     return drawCard(desc, 'personNote', ticketFor('personNote', { id, msg, s, key }));
 }
 /** A person found at a place: the shared card; Edit opens the room box. */
@@ -365,7 +367,7 @@ function jobName(job, npcNames) {
 /** Display names of people (cast and Remember stamps), as the cards show them. */
 function personNames(ch) {
     const names = new Map((castPack()?.npcs ?? []).map(n => [n.id, n.name]));
-    for (const m of ch) for (const s of m?.extra?.[NPC_KEY] ?? []) if (s?.id && s.name) names.set(s.id, s.name);
+    for (const m of ch) for (const s of liveNpcStamps(m, null, { off: true })) if (s.id && s.record?.name) names.set(s.id, s.record.name); // D3: a v1 npc_create never names a card
     return names;
 }
 /** A proposal's own call (job.owner): its card shows it, while that proposal is still up. */
@@ -567,7 +569,7 @@ export function renderPatchCards() {
         const kept = patchesOn(msg);
         const wc = msg.extra?.[WAITCARD_KEY], waitCard = wc && (wc.swipe ?? 0) === swipeOf(msg);
         const remember = msg.extra?.[REMEMBER_KEY], rememberCard = remember && remember.status === 'review' && (remember.swipe ?? 0) === swipeOf(msg);
-        const npcStamps = (msg.extra?.[NPC_KEY] ?? []).filter(s => s && (s.swipe ?? 0) === swipeOf(msg) && !['npc_appear', 'npc_decline'].includes(s.type));
+        const npcStamps = liveNpcStamps(msg, swipeOf(msg), { off: true }).filter(s => !['npc_appear', 'npc_decline'].includes(s.type)); // D3: v1 stamps draw no card
         const foundNotes = (msg.extra?.[FOUND_KEY] ?? []).filter(x => x && (x.swipe ?? 0) === swipeOf(msg));
         const npcWarns = (msg.extra?.[NPC_WARN_KEY] ?? []).filter(w => w && (w.swipe ?? 0) === swipeOf(msg));
         const placeWarn = f && (f.swipe ?? 0) === swipeOf(msg) && f.personWarning ? f.personWarning : '';
