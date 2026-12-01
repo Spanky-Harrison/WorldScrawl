@@ -170,7 +170,10 @@ export function appearanceBaseOf(person = {}, body, outfit) {
             outfit: person.outfitNote ?? person.outfit?.note ?? (typeof person.outfit === 'string' ? person.outfit : '') ?? outfit ?? '',
         };
     }
-    return { appearance: { notes: body ?? person ?? '' }, worn: [], carried: [], outfitNote: outfit ?? '', body: body ?? person ?? '', outfit: outfit ?? '' };
+    const notes = body ?? (typeof person === 'string' ? person : (person.body ?? ''));
+    const outf = outfit ?? (typeof person === 'object' && person && typeof person.outfit === 'string' ? person.outfit : '') ?? '';
+    const gist = typeof person === 'object' && person ? (person.looks ?? person.gist ?? '') : '';
+    return { appearance: { notes, ...(gist ? { gist } : {}) }, worn: [], carried: [], outfitNote: outf, body: notes, outfit: outf };
 }
 
 export function pinBaseline(chat, id, body, outfit) {

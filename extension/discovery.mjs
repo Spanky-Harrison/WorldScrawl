@@ -314,7 +314,7 @@ async function applyPersonStamps(id, stamped) {
         if (resolved.warning) warn(`Warning: ${cur?.name || s.id}: ${resolved.warning}`, s.source === TRACKER_SOURCE ? TRACKER_SOURCE : '');
         const owner = makeOwner({
             id: s.id, op: s.op || 'set', target: resolved.target, text: s.text || '', where: s.where || '',
-            intent: s.intent || s.text || '',
+            intent: s.intent || s.text || '', why: s.why || '',
             lasts: lastsMinutes(s.lasts), start: Number.isFinite(clock.elapsed) ? clock.elapsed : 0,
             chatId: c.chatId ?? c.getCurrentChatId?.() ?? '', message: messageKey(msg), swipe: swipeOf(msg), source: s.source || '',
             scope: s.op === 'full' ? 'full' : (s.scope || 'light'),

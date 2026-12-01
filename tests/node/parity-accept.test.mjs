@@ -642,8 +642,8 @@ test('off then on reuses the stored combination, and a failed lasting export sta
 
 test('a later message on its own swipe keeps an earlier message\'s owners and result', async () => {
     const { c, prompts } = boot();
-    const a = commit(appearance({ intent: 'gnoll', fields: 'body', layer: {}, owner: 'sw0' }));
-    const b = commit(appearance({ intent: 'scarred', fields: 'body', layer: {}, owner: 'sw1' }));
+    const a = commit(appearance({ intent: 'gnoll', op: 'full', target: 'appearance', text: '', owner: 'sw0' }));
+    const b = commit(appearance({ intent: 'scarred', op: 'full', target: 'appearance', text: '', owner: 'sw1' }));
     const early = msg([a, b]);
     early.swipe_id = 0;
     early.swipe_info = [{ extra: {} }, { extra: {} }];
@@ -729,9 +729,10 @@ test('kept change Edit: the review card\'s Body editor; Approve edited saves typ
     assert.deepEqual(buttons(open), ['Close editor', 'Approve edited', 'Turn off', 'Undo']);
     assert.equal(open.querySelectorAll('input').some(b => /Layer/.test(b.placeholder ?? '')), false, 'no layer boxes');
     const boxes = open.querySelectorAll('.worldscrawl_npc_text');
-    assert.deepEqual(boxes.map(b => [b.dataset.field, b.value]), [['body', 'original edit']]);
-    boxes[0].value = 'a cropped frame';
-    boxes[0].dispatchEvent({ type: 'input' });
+    assert.equal(boxes.find(b => b.dataset.field === 'body')?.value, 'original edit');
+    const bodyBox = boxes.find(b => b.dataset.field === 'body');
+    bodyBox.value = 'a cropped frame';
+    bodyBox.dispatchEvent({ type: 'input' });
     byText(open, '.worldscrawl_card_btn', 'Approve edited').click();
     await flush();
     assert.equal(o.candidate, null);
