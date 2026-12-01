@@ -487,7 +487,9 @@ export function composeAppearance(base, ops, { elapsed = null, caches = {}, pers
         const payload = hit || (fromOp && (isObj(fromOp.result) ? fromOp.result : isObj(fromOp.text) ? fromOp.text : null));
         if (hit) how = 'reuse';
         if (payload) {
-            if (payload.appearance && isObj(payload.appearance)) Object.assign(appearance, cloneOf(payload.appearance));
+            const app = (payload.appearance && isObj(payload.appearance)) ? payload.appearance
+                : (payload.gist || payload.notes || payload.features || payload.marks) ? payload : null;
+            if (app) Object.assign(appearance, cloneOf(app));
             if (payload.outfit && isObj(payload.outfit)) {
                 if (payload.outfit.note != null) outfit.note = payload.outfit.note;
                 if (payload.outfit.worn) outfit.worn = listOf(payload.outfit.worn);
@@ -496,7 +498,6 @@ export function composeAppearance(base, ops, { elapsed = null, caches = {}, pers
             if (payload.worn) outfit.worn = listOf(payload.worn);
             if (payload.carried) outfit.carried = listOf(payload.carried);
             if (payload.outfitNote != null) outfit.note = payload.outfitNote;
-            if (payload.gist && !payload.appearance) appearance.gist = payload.gist;
         } else {
             needsModel = true;
             how = 'pending';
@@ -590,4 +591,28 @@ function hashStr(s) {
     const t = String(s);
     for (let i = 0; i < t.length; i++) h = Math.imul(h, 33) ^ t.charCodeAt(i);
     return h >>> 0;
+}
+
+
+/** A full-scope rewrite answer: `{appearance: {...}}` or a bare appearance object (gist / features / notes). */
+export function readFullAppearanceAnswer(ans) {
+    if (!ans || typeof ans !== 'object' || Array.isArray(ans)) return null;
+    if (ans.appearance && typeof ans.appearance === 'object' && !Array.isArray(ans.appearance)) return ans.appearance;
+    if (ans.gist || ans.features || ans.notes || ans.marks) return ans;
+    return null;
+}
+
+/** What a full-scope rewrite reply is, before any cache is written. */
+export function classifyFullReply(raw) {
+    const text = String(raw ?? '').trim();
+    if (!text) return { kind: 'empty', answer: null, reason: 'empty answer' };
+    const obj = readFirstJsonObject(text);
+    if (obj.truncated) return { kind: 'truncated', answer: null, reason: 'the answer was cut off before the JSON closed' };
+    if (!obj.value || typeof obj.value !== 'object' || Array.isArray(obj.value)) {
+        if (REFUSAL_RE.test(text)) return { kind: 'refusal', answer: null, reason: 'the model refused' };
+        return { kind: 'malformed', answer: null, reason: 'the answer was not JSON' };
+    }
+    const got = readFullAppearanceAnswer(obj.value);
+    if (!got) return { kind: 'malformed', answer: null, reason: 'the JSON had no appearance object' };
+    return { kind: 'ok', answer: got, outfit: obj.value.outfit, reason: '' };
 }

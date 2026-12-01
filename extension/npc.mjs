@@ -605,23 +605,27 @@ export function framesOf(chat, index, cast = [], clock = null) {
             return out;
         };
         for (const n of state.values()) {
-            if (!readBaselineMap(chat)[n.id]) pinBaseline(chat, n.id, n.body ?? '', n.outfit ?? '');
+            if (!readBaselineMap(chat)[n.id]) pinBaseline(chat, n.id, { appearance: n.appearance, worn: n.worn, carried: n.carried, outfitNote: n.outfit, body: n.body, looks: n.castLooks ?? n.looks });
             const pinned = readBaselineMap(chat)[n.id] ?? { body: n.body ?? '', outfit: n.outfit ?? '' };
             const owners = ownersOf(n.id);
-            const view = projectAppearance({ pinned, castLooks: n.castLooks ?? '', body: n.body, looks: n.looks }, owners, records, Number.isFinite(el) ? el : null);
+            const view = projectAppearance({ pinned, appearance: pinned.appearance ?? n.appearance, worn: pinned.worn ?? n.worn, carried: pinned.carried ?? n.carried, outfitNote: pinned.outfitNote ?? n.outfit, body: n.body, looks: n.castLooks ?? n.looks }, owners, records, Number.isFinite(el) ? el : null);
             n.pinned = view.pinned;
             n.lasting = view.lasting;
             const alive = s => s.committed && s.off !== true && !(s.lasts > 0 && Number.isFinite(el) && Number.isFinite(s.start) && el >= s.start + s.lasts * 60);
             n.lastingOps = owners.filter(s => alive(s) && !(s.lasts > 0));
             n.liveOps = owners.filter(alive);
-            n.base = { looks: n.castLooks ?? '', body: view.pinned.body, outfit: view.pinned.outfit };
-            n.body = view.live.unresolved ? '' : view.live.body;
-            n.outfit = view.live.unresolved ? '' : view.live.outfit;
-            n.looks = view.live.looks;
+            n.base = { looks: n.castLooks ?? '', body: view.pinned.body, outfit: view.pinned.outfit, appearance: view.pinned.appearance };
+            n.body = view.live.unresolved ? '' : (view.live.body ?? '');
+            n.outfit = view.live.unresolved ? '' : (view.live.outfit ?? '');
+            n.looks = view.live.unresolved ? (view.live.looks || '') : (view.live.looks ?? n.looks);
+            if (view.live.appearance) n.appearance = view.live.appearance;
+            if (view.live.worn) n.worn = view.live.worn;
+            if (view.live.carried) n.carried = view.live.carried;
+            n.staleGist = !!view.live.staleGist;
             n.appearanceHow = view.live.unresolved ? 'pending' : (view.live.how || 'base');
             n.appearanceKey = view.live.key;
             n.looksHow = view.live.looksHow;
-            n.looksKey = view.live.looksKey;
+            n.looksKey = view.live.key;
             n.caches = n.caches ?? {};
             n.effects = n.effects ?? [];
         }
