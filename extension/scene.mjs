@@ -1347,7 +1347,7 @@ async function rewriteStaleGist(chat, { id, name, elapsed, timeout } = {}) {
     const live = npcAt(ch, end, castPack()?.npcs ?? [], id, i => npcClock(ch, i));
     if (!live) return { ok: false, error: 'That person is not in this chat.' };
     if (!live.staleGist) return { ok: false, error: 'The gist is not stale.' };
-    const asked = await askRewriteGist(name || live.name, { gist: live.appearance?.gist ?? live.looks ?? '', features: live.appearance?.features ?? {}, notes: live.appearance?.notes ?? live.body ?? '' }, timeout);
+    const asked = await askRewriteGist(name || live.name, { gist: live.appearance?.gist ?? live.looks ?? '', features: live.appearance?.features ?? {}, notes: live.appearance?.notes ?? live.body ?? '' }, timeout); // name-ok: masked in the owners prompt builder
     if (!asked.ok) return { ok: false, error: asked.reason || 'The model did not return a gist.' };
     const msg = ch[end];
     const owner = makeOwner({
@@ -1356,7 +1356,7 @@ async function rewriteStaleGist(chat, { id, name, elapsed, timeout } = {}) {
     });
     owner.candidate.epoch = ownerEpoch(msg);
     addNpcStamp(msg, owner);
-    const filled = await fillCandidate(ch, owner.identity, { baseline: live.pinned, name: name || live.name, elapsed: at, timeout });
+    const filled = await fillCandidate(ch, owner.identity, { baseline: live.pinned, name: name || live.name, elapsed: at, timeout }); // name-ok: masked in the owners prompt builder
     if (!filled?.ok) {
         msg.extra[NPC_KEY] = (msg.extra[NPC_KEY] ?? []).filter(s => s?.owner !== owner.owner);
         if (!msg.extra[NPC_KEY]?.length) delete msg.extra[NPC_KEY];

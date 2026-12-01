@@ -265,7 +265,9 @@ export function opActive(op, elapsed = null) {
 
 /** Stable cache key for the active full-scope set only (npc_appearance_cache). */
 export function fullSetKey(ops) {
-    return (ops ?? []).filter(o => o && o.op === 'full').map(o => String(o.intent ?? o.text ?? '').trim().toLowerCase()).filter(Boolean).join('||');
+    const fulls = (ops ?? []).filter(o => o && o.op === 'full').map(o => String(o.intent ?? o.text ?? '').trim().toLowerCase()).filter(Boolean);
+    const rest = (ops ?? []).filter(o => o && o.op && o.op !== 'full').map(o => `${o.op}|${o.target}|${String(o.intent ?? o.text ?? '').trim().toLowerCase()}`);
+    return [...fulls, ...rest].join('||');
 }
 
 /** Looks: the gist (or fallback) plus up to 3 modifier phrases. No model call. */
@@ -367,7 +369,7 @@ export function composeAppearance(base, ops, { elapsed = null, caches = {}, pers
     }
 
     const fulls = active.filter(o => o.op === 'full');
-    const key = fullSetKey(fulls);
+    const key = fullSetKey(active);
     let how = 'engine';
     let needsModel = false;
     if (fulls.length) {
