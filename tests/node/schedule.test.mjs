@@ -449,7 +449,7 @@ test('who\'s here, why and cast panel lines for both block kinds; export writes 
     assert.deepEqual(filterRows(cr, { place: SQ }).map(r => r.id).sort(), ['hesk', 'tam']);
     assert.deepEqual(exportRecord(rec).schedule, TAM.schedule, 'export writes the entry as authored');
     assert.deepEqual(tidyRecord(TAM).schedule, TAM.schedule);
-    write(path.join(dir, 'cast', 'old.json'), JSON.stringify({ id: 'old', name: 'Old Sal', line: 'A gossip.', seen_at: { place: SQ, hour: 16, chance: 0.5 } }));
+    write(path.join(dir, 'cast', 'old.json'), JSON.stringify({ schema: 2, id: 'old', name: 'Old Sal', identity: { gist: 'A gossip.' }, seen_at: { place: SQ, hour: 16, chance: 0.5 } }));
     const old = loadCast(dir, null).npcs.find(n => n.id === 'old');
     assert.equal(old.ok, true);
     assert.ok(old.problems.some(p => /unknown field "seen_at" \(ignored; use a "might" schedule entry instead\)/.test(p)), old.problems.join('; '));

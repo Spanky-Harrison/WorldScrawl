@@ -437,7 +437,7 @@ test('npcEnv exists means the live map: a leftover relocate does not hide a room
     const YARD = 'riverton:drowned_rat/yard';
     const RAT = 'riverton:drowned_rat';
     const card = validateRecord({
-        id: 'hesk', name: 'Hesk', unknownAs: 'the landlady', line: 'The landlady.',
+        schema: 2, id: 'hesk', name: 'Hesk', unknownAs: 'the landlady', identity: { gist: 'The landlady.' },
         schedule: [
             { place: BAR, activity: 'pouring drinks', from: '16:00', to: '02:00', importance: 'high' },
             { activity: 'asleep', where: 'her own room', near: RAT },
@@ -524,7 +524,7 @@ test('the tracker scrap is one pass over the live place and every field a person
     const { validateRecord } = await import('../../plugin/npc.mjs');
     const BAR = 'riverton:drowned_rat/common_room';
     const card = validateRecord({
-        id: 'hesk', name: 'Hesk', line: 'The landlady.',
+        schema: 2, id: 'hesk', name: 'Hesk', identity: { gist: 'The landlady.' },
         appearance: { gist: 'copper braids', notes: 'Tall.' }, outfit: { note: 'An apron.' },
         facts: ['one', 'two', 'three', 'four', 'five', 'six', 'seven'],
         memory: ['Joe lied about the coin.'],

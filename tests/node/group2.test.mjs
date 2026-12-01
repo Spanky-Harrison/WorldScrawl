@@ -592,9 +592,9 @@ test('schema: anywhere is a boolean on a might entry (true/false read, "yes" bre
     // exportRecord: a played person's export keeps it (authored), and the fallback row writes it too.
     const play = scene.mapNpcs(c.chat, { address: BAR }).find(n => n.id === 'wren');
     assert.equal(play.record.schedule[0].anywhere, true);
-    const fallback = exportRecord({ id: 'z', name: 'Z', line: 'x', schedule: [{ might: [RAT], options: [], activity: 'x', from: '09:00', to: '10:00', wandering: true, anywhere: true }] });
+    const fallback = exportRecord({ id: 'z', name: 'Z', gist: 'x', schedule: [{ might: [RAT], options: [], activity: 'x', from: '09:00', to: '10:00', wandering: true, anywhere: true }] });
     assert.equal(fallback.schedule[0].anywhere, true);
-    assert.ok(!('anywhere' in exportRecord({ id: 'z', name: 'Z', line: 'x', schedule: [{ might: [RAT], options: [], activity: 'x', from: '09:00', to: '10:00' }] }).schedule[0]));
+    assert.ok(!('anywhere' in exportRecord({ id: 'z', name: 'Z', gist: 'x', schedule: [{ might: [RAT], options: [], activity: 'x', from: '09:00', to: '10:00' }] }).schedule[0]));
     // A flagged entry with no area option loads with a warning (not broken, saves still allowed).
     const noArea = validateRecord({ schema: 2, id: 'x', name: 'X', identity: { gist: 'x' }, schedule: [{ might: [SQ, `${BAR}(10)`], activity: 'x', from: '09:00', to: '10:00', anywhere: true }] }, { file: 'x.json', places: NEAR.rooms, nearIndex: NEAR });
     assert.ok(noArea.warnings.includes('x.json schedule[0]: "anywhere" has no effect: no option is an area'), noArea.warnings.join('|'));

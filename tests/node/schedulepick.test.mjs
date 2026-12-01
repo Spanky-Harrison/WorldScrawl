@@ -86,7 +86,7 @@ const scheduleNotes = m => callNotes(m).filter(n => n.kind === 'schedule');
 
 const isRemember = p => /Remember this person/.test(p);
 const isPick = p => /^Choose a daily pattern for /.test(p);
-const MAREN = { name: 'Maren', identity: { gist: 'A knife-grinder who works for Hesk.' }, personality: { manner: 'Brisk.', speech: 'Clipped.' }, appearance: { gist: 'wiry woman with a whetstone' }, facts: [], unconfirmed: [] };
+const MAREN = { name: 'Maren', pronouns: 'she', identity: { role: 'knife-grinder', gist: 'A knife-grinder who works for Hesk.' }, personality: { manner: 'Brisk.', speech: 'Clipped.' }, appearance: { gist: 'wiry woman with a whetstone' }, facts: [], unconfirmed: [] };
 const PICK = { pattern: 'day shift', job: BAR, job_activity: 'grinding knives', home: 'offmap: a lodging-house by the river', favorites: [SQ, LANE] };
 /**
  * The fake model: the Remember answer, the pattern answers (`pick(n, prompt)`: the nth pattern call; a string is sent as
@@ -319,20 +319,20 @@ test('Remember asks the pattern once the card is ready: shown on the card while 
     const [sch] = stampsOf(m, 'npc_schedule');
     assert.deepEqual(sch.schedule, expandPattern(PICK, { room: BAR, minutes: H(10) }));
     assert.deepEqual(sch.schedule.find(e => e.from === '18:30').might, [`${SQ}(20)`, `${LANE}(20)`], 'met at work (10:00): the met room is not added');
-    assert.deepEqual([sch.pick, sch.met], [PICK, { room: BAR, minutes: H(10) }]);
-    assert.match(sch.about, /^Day shift at Common Room/);
+    assert.deepEqual([sch.pick, sch.about, sch.met], [undefined, undefined, { room: BAR, minutes: H(10) }], 'kept: the entries and the met room and time only (no pick, no stored summary)');
+    assert.equal(sch.v, 2);
     assert.deepEqual(stampsOf(m, 'npc_stay').map(s => s.place), [BAR], 'the stay still holds them where they were met');
     const doc2 = draw([0, 1]);
     const note = doc2.querySelectorAll('.worldscrawl_npcchange').find(e => /schedule/.test(e.textContent));
-    assert.match(note.textContent, /Character changed here: Maren: schedule — Day shift at Common Room .* \(6 entries\)/);
-    assert.deepEqual(btns(note), ['Edit', 'Turn off', 'Undo']);
+    assert.match(note.textContent, /Character changed here: Maren: schedule — works at Common Room 08:00–17:00 \(6 entries\)/);
+    assert.deepEqual(btns(note), ['Turn off', 'Undo'], 'no Edit on a kept schedule');
 });
 
 const PLACES_HEAD = 'Places (KEY: name). A job may be a room KEY or an area KEY; a home must be a room KEY:\n';
 test('the question: the met room first, nearest rooms (at most 40, private marked), their areas and places off the map; the card\'s line and looks; masked (no unknown name)', async () => {
     const { calls } = await rememberCard({ cards: [] });
     const p = calls.pick[0];
-    assert.match(p, /^Choose a daily pattern for Maren, met in Common Room at 10:00\.\nA knife-grinder who works for the landlady\. Looks: wiry woman with a whetstone\n/);
+    assert.match(p, /^Choose a daily pattern for Maren, met in Common Room at 10:00\.\nRole: knife-grinder\. Who: A knife-grinder who works for the landlady\. Looks: wiry woman with a whetstone\n/);
     assert.doesNotMatch(p, /Hesk/, 'the name portal masks the unknown landlady');
     assert.match(p, /The story since they showed up:\nMaren, the knife-grinder, works the wheel by the fire\./);
     assert.match(p, /\n\nThey were met here, in Common Room, at 10:00: pick a pattern that fits them being here then \(at work if this is their job, otherwise in their free time; the game keeps this place among their free-time spots at that hour\)\. If this is where they work, make it their job: this room's KEY, or its area's KEY when their work takes them around more than this room\.\n\nReply with JSON only\.$/);
@@ -367,7 +367,7 @@ test('a bad answer is asked once more with the error, then fits; two bad answers
     await flush(80);
     const [sch] = stampsOf(r.c.chat[1], 'npc_schedule');
     assert.deepEqual(sch.schedule, passingThrough(BAR, H(10)), 'the fallback is exactly passing through');
-    assert.equal(sch.pick.pattern, 'passing through');
+    assert.equal(sch.pick, undefined);
     // The model errors out: the same fallback.
     r = await rememberCard({ pick: () => new Error('server is down') });
     assert.equal(r.card().schedule.status, 'failed');
@@ -485,7 +485,7 @@ test('Edit shows Pattern, Job, Home and Favorites; Approve edited reads them aga
     await flush(80);
     const [sch] = stampsOf(c.chat[1], 'npc_schedule');
     const pick = { pattern: 'night shift', job: 'offmap: the watch-house', job_activity: null, home: 'offmap: a lodging-house by the river', favorites: [LANE, 'riverton:streets'] };
-    assert.deepEqual(sch.pick, pick);
+    assert.equal(sch.pick, undefined);
     assert.deepEqual(sch.schedule, expandPattern(pick, { room: BAR, minutes: H(10) }));
     assert.equal(calls.pick.length, 1, 'no model call');
     assert.equal(calls.remember.length, 1);
@@ -502,7 +502,7 @@ test('Approve while the question is in flight waits for it and never asks a seco
     gate.release();
     await flush(80);
     assert.equal(r.calls.pick.length, 1);
-    assert.deepEqual(stampsOf(r.c.chat[1], 'npc_schedule')[0].pick, PICK);
+    assert.deepEqual(stampsOf(r.c.chat[1], 'npc_schedule')[0].schedule, expandPattern(PICK, stampsOf(r.c.chat[1], 'npc_schedule')[0].met));
     // No card drawn: Approve asks the card and then the pattern, once each.
     const { c } = boot({ time: '16:17' });
     const calls = fakeModel(c);
@@ -513,31 +513,17 @@ test('Approve while the question is in flight waits for it and never asks a seco
     assert.deepEqual(stampsOf(c.chat[1], 'npc_schedule')[0].schedule, expandPattern(PICK, { room: BAR, minutes: H(16, 17) }));
 });
 
-test('the kept schedule note: Edit shows the same boxes, Approve edited expands again at the met room and time (no model call); Undo removes it', async () => {
+test('the kept schedule note: no Edit (the Cast pane grid is the only edit route); its line is computed from the entries; Undo removes it', async () => {
     const { c, calls, doc } = await rememberCard();
     byText(remEl(doc), 'Approve').click();
     await flush(80);
     let d = draw([0, 1]);
     const note = () => d.querySelectorAll('.worldscrawl_npcchange').find(e => /schedule/.test(e.textContent));
-    byText(note(), 'Edit').click();
-    await flush(10);
-    assert.equal(note().querySelector('.worldscrawl_sched_pattern').value, 'day shift');
-    type(note().querySelector('.worldscrawl_sched_favorites'), 'riverton:general_store');
-    byText(note(), 'Approve edited').click();
-    await flush(60);
-    const [sch] = stampsOf(c.chat[1], 'npc_schedule');
-    assert.deepEqual(sch.pick.favorites, ['riverton:general_store']);
-    assert.deepEqual(sch.schedule, expandPattern({ ...PICK, favorites: ['riverton:general_store'] }, { room: BAR, minutes: H(10) }));
-    assert.match(sch.about, /free time around Marlow's General Store$/);
+    assert.ok(note(), 'the kept schedule note');
+    assert.equal(byText(note(), 'Edit'), undefined, 'a kept schedule is not editable in the chat');
+    assert.equal(note().querySelectorAll('.worldscrawl_sched_pattern').length, 0);
+    assert.match(note().textContent, /works at Common Room 08:00–17:00 \(\d+ entries\)/, 'the line is read from the entries');
     assert.equal(calls.pick.length, 1);
-    d = draw([0, 1]);
-    byText(note(), 'Edit').click();
-    await flush(10);
-    type(note().querySelector('.worldscrawl_sched_job'), '');
-    byText(note(), 'Approve edited').click();
-    await flush(60);
-    assert.equal(stampsOf(c.chat[1], 'npc_schedule')[0].pick.job, BAR, 'a shift with no job is refused');
-    d = draw([0, 1]);
     byText(note(), 'Undo').click();
     await flush(60);
     assert.equal(stampsOf(c.chat[1], 'npc_schedule').length, 0);
@@ -573,7 +559,7 @@ test('day shift in play: at the job on the hour, the lunch and evening blocks ro
     assert.ok(presentAt(c.chat, c.chat.length - 1, cast(), envOf(c)).some(n => n.id === id));
     await scene.applyFacts();
     const text = Object.values(blocks).join('\n');
-    assert.match(text, /^Maren: Looks: wiry woman/m);
+    assert.match(text, /^Maren: Pronouns: she\. Role: knife-grinder\. Who: A knife-grinder who works for [^.]*\. Looks: wiry woman/m);
     for (const w of ['day shift', 'night shift', 'passing through', 'pattern', '%', 'might be', 'wandering', 'nowhere']) assert.ok(!text.toLowerCase().includes(w), `"${w}" reached the narrator`);
 });
 

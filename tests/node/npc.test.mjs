@@ -30,7 +30,7 @@ const exists = a => places.has(a);
 const names = a => ({ [BAR]: 'Common Room', [UP]: 'Upstairs Rooms', [FORGE]: 'the forge' })[a] ?? a;
 
 const hesk = (over = {}) => validateRecord({
-    id: 'hesk', name: 'Hesk', line: 'The landlady.',
+    schema: 2, id: 'hesk', name: 'Hesk', identity: { gist: 'The landlady.' },
     relations: { player: { attitude: 'indifferent', reason: 'Customers.' } },
     schedule: [
         { place: BAR, activity: 'pouring drinks', from: '16:00', to: '02:00', importance: 'high' },
@@ -128,7 +128,7 @@ test('Hesk is at the bar in the evening and does not stand in for a stranger', (
 
 test('she does not vanish mid-scene; the note escalates, and a staying stamp covers one hour', () => {
     const cast = [validateRecord({
-        id: 'hesk', name: 'Hesk', line: 'The landlady.',
+        schema: 2, id: 'hesk', name: 'Hesk', identity: { gist: 'The landlady.' },
         schedule: [
             { place: BAR, activity: 'pouring drinks', from: '16:00', to: '17:00' },
             { place: FORGE, activity: 'work', from: '17:00', to: '02:00', importance: 'high' },

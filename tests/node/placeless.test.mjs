@@ -32,7 +32,7 @@ const env = (here, hour = 8) => ({
 });
 const msg = (text, extra = {}) => ({ mes: text, is_user: true, extra });
 const hesk = (schedule) => validateRecord({
-    id: 'hesk', name: 'Hesk', line: 'The landlady.',
+    schema: 2, id: 'hesk', name: 'Hesk', identity: { gist: 'The landlady.' },
     schedule: schedule ?? [
         { place: BAR, activity: 'pouring drinks', from: '16:00', to: '02:00', importance: 'high' },
         { activity: 'asleep', where: 'her own room', near: RAT },
@@ -61,7 +61,7 @@ test('absent lines name map, stub, and text nears, and do not place the person',
     assert.deepEqual(mapLine, ['Hesk: asleep, elsewhere (her own room, in The Drowned Rat)']);
     assert.equal(absentAt(chat, 0, [n], env(SQUARE, 8)).length, 0, 'outside the near, and not named in lore, she is not mentioned');
     const john = validateRecord({
-        id: 'john', name: 'John', line: 'A farmer.',
+        schema: 2, id: 'john', name: 'John', identity: { gist: 'A farmer.' },
         schedule: [{ activity: 'at home', where: 'at home', near: 'wickerton' }],
     }, { file: 'john.json', places: rooms, nearIndex: index });
     const lore = '{{npc:john}} keeps a farm.';
@@ -69,7 +69,7 @@ test('absent lines name map, stub, and text nears, and do not place the person',
         "John: at home, elsewhere (at home, in Wickerton, a farming town three hours' ride north of Riverton)",
     ]);
     const fisher = validateRecord({
-        id: 'ned', name: 'Ned', line: 'A fisher.',
+        schema: 2, id: 'ned', name: 'Ned', identity: { gist: 'A fisher.' },
         schedule: [{ activity: 'fishing', near: 'a fishing camp up the river' }],
     }, { file: 'ned.json', places: rooms, nearIndex: index });
     assert.equal(fisher.schedule[0].nearNote, 'not in the list');
@@ -79,7 +79,7 @@ test('absent lines name map, stub, and text nears, and do not place the person',
 
 test('a single unknown word is a load warning; multi-word text is only an inspector note', () => {
     const typo = validateRecord({
-        id: 'ann', name: 'Ann', line: 'A clerk.',
+        schema: 2, id: 'ann', name: 'Ann', identity: { gist: 'A clerk.' },
         schedule: [{ activity: 'working', near: 'wickertonx' }],
     }, { file: 'ann.json', places: rooms, nearIndex: index });
     assert.equal(typo.ok, true);
@@ -193,7 +193,7 @@ test('Riverton ships Hesk asleep off the map, near the Drowned Rat, and lists Wi
 });
 
 test('[name] records a per-actor name stamp, and the activity log shows the bracket', () => {
-    const n = validateRecord({ id: 'hesk', name: 'Hesk', unknownAs: 'the landlady', line: 'The landlady.', schedule: [{ place: BAR, activity: 'pouring drinks' }] }, { file: 'hesk.json', places: rooms });
+    const n = validateRecord({ schema: 2, id: 'hesk', name: 'Hesk', unknownAs: 'the landlady', identity: { gist: 'The landlady.' }, schedule: [{ place: BAR, activity: 'pouring drinks' }] }, { file: 'hesk.json', places: rooms });
     const stamp = { type: 'npc_name', v: 2, id: 'hesk', who: 'player', source: 'bracket', swipe: 0 };
     const chat = [msg('I [name] Hesk', { worldscrawl_bracket: { verb: 'name', target: 'Hesk', status: 'ok' }, [NPC_KEY]: [stamp] })];
     assert.equal(knows(framesOf(chat, 0, [n])[0].get('hesk')).reason, 'known: name bracket');
@@ -214,7 +214,7 @@ test('a display-name rewrite does not take her off a stop that is still on the m
     const onMap = a => liveRooms.has(a);
     const nearIndex = { rooms: liveRooms, subs: new Set([RAT]), regions: new Set(['riverton']), stubs, nameOf: a => names[a] ?? a, exists: onMap, relocate: {} };
     const card = validateRecord({
-        id: 'hesk', name: 'Hesk', unknownAs: 'the landlady', line: 'The landlady.',
+        schema: 2, id: 'hesk', name: 'Hesk', unknownAs: 'the landlady', identity: { gist: 'The landlady.' },
         schedule: [
             { place: BAR, activity: 'pouring drinks', from: '16:00', to: '02:00', importance: 'high' },
             { activity: 'asleep', where: 'her own room', near: RAT },

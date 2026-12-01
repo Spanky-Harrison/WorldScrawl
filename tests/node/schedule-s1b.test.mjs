@@ -98,7 +98,7 @@ const KITCH = 'riverton:drowned_rat/kitchens', YARD = 'riverton:drowned_rat/cour
 const GOOSE_UP = 'riverton:gilded_goose/upstairs', CATA = 'riverton:temple/catacombs', TUNNEL = 'riverton:secret_tunnel/tunnel';
 const isRemember = p => /Remember this person/.test(p);
 const ELARA = { name: 'Elara', identity: { gist: 'A traveller with a lute.' }, personality: { manner: 'Easy.', speech: 'Soft.' }, appearance: { gist: 'tall woman with a lute' }, facts: [], unconfirmed: [] };
-const PIP = { ...ELARA, name: 'Pip', identity: { gist: 'A potgirl hiding from work.' }, disposition: { value: 'friendly', reason: 'You kept her secret.' } };
+const PIP = { ...ELARA, name: 'Pip', identity: { gist: 'A potgirl hiding from work.' }, attitude: { value: 'friendly', reason: 'You kept her secret.' } };
 /** The fake model: the Remember answer for `card`, and an empty tracker read for everything else. */
 const fakeModel = (c, card) => { c.generateRaw = async args => { const p = String(args?.prompt ?? ''); return isRemember(p) ? JSON.stringify(card) : '{"place": null, "people": [], "wait": null}'; }; };
 const stampsOf = (m, type) => (m.extra?.[NPC_KEY] ?? []).filter(s => s.type === type);
@@ -334,7 +334,7 @@ test('editor model: a might row round-trips as written, typed names become addre
     assert.equal(resolve('a fishing camp').kind, 'text');
     const row = mightFormRow({ might: [LANE, 'nowhere(80)'], activity: 'errands', from: '10:00', to: '12:00' });
     assert.equal(row.kind, 'might');
-    const rec = f => recordFromForm({ id: 'x', name: 'X', line: 'x', schedule: [f] }, { resolve }).schedule;
+    const rec = f => recordFromForm({ id: 'x', name: 'X', gist: 'x', schedule: [f] }, { resolve }).schedule;
     assert.deepEqual(rec(row), [{ might: [LANE, 'nowhere(80)'], activity: 'errands', from: '10:00', to: '12:00' }]);
     row.options = 'Market Lane(30), Village Square, riverton:streets';
     row.wandering = true;
@@ -344,7 +344,7 @@ test('editor model: a might row round-trips as written, typed names become addre
     const back = toggleRowKind(at, 'might', resolve);
     assert.deepEqual(rec(back), [{ might: [LANE], activity: 'errands', from: '10:00', to: '12:00' }]);
     // Blocking problems vs warnings.
-    const f = sched => ({ id: 'x', name: 'X', line: 'x', schedule: sched });
+    const f = sched => ({ id: 'x', name: 'X', gist: 'x', schedule: sched });
     const bad = { ...row, options: 'Market Lane(70), Village Square(40)' };
     assert.match(formProblems(f([bad]), { resolve })['schedule.0.options'], /110%, over 100/);
     assert.match(formProblems(f([{ ...row, options: "Marlow's General Store" }]), { resolve })['schedule.0.options'], /matches .* Use the address/);
