@@ -93,18 +93,19 @@ export function ownerToOp(s) {
     const c = s.committed ?? {};
     const lasts = s.lasts ?? null;
     const start = s.start;
+    const meta = { lasts, start, off: s.off, owner: s.owner, identity: s.identity, decisionRev: s.decisionRev, intent: c.intent ?? s.intent ?? '' };
     if (c.op || s.op) {
-        return { op: c.op || s.op, target: c.target || s.target, text: c.text ?? s.text ?? '', where: c.where ?? s.where ?? '', intent: c.intent ?? s.intent ?? '', lasts, start, off: s.off, result: c.result, itemId: c.itemId, markId: c.markId };
+        return { op: c.op || s.op, target: c.target || s.target, text: c.text ?? s.text ?? '', where: c.where ?? s.where ?? '', result: c.result, itemId: c.itemId, markId: c.markId, ...meta };
     }
     if (c.kind === 'baseline' || s.kind === 'baseline') {
         const field = c.field || s.field || 'body';
         const target = field === 'outfit' ? 'outfit.note' : field === 'looks' ? 'appearance.gist' : 'appearance.notes';
-        return { op: 'set', target, text: c.text ?? s.text ?? '', lasts, start, off: s.off };
+        return { op: 'set', target, text: c.text ?? s.text ?? '', ...meta };
     }
     // A pre-M2 committed layer is one set on notes or the outfit note (tests and any leftover stamp).
     if (c.layer && (c.layer.body || c.layer.outfit)) {
         const target = c.layer.outfit && !c.layer.body ? 'outfit.note' : 'appearance.notes';
-        return { op: 'set', target, text: c.layer.body || c.layer.outfit, lasts, start, off: s.off };
+        return { op: 'set', target, text: c.layer.body || c.layer.outfit, ...meta };
     }
     return null;
 }
@@ -125,7 +126,7 @@ function packView(composed, key) {
         appearance: composed.appearance, worn: composed.worn, carried: composed.carried, outfitNote: outfit,
         how: composed.how, looksHow: composed.fallback ? 'fallback' : (composed.how === 'pending' ? 'pending' : composed.how),
         unresolved: !!composed.needsModel, needsModel: !!composed.needsModel, key: key || composed.key || '',
-        staleGist: !!composed.staleGist, fallback: !!composed.fallback, modifiers: composed.modifiers ?? [], warnings: composed.warnings ?? [],
+        staleGist: !!composed.staleGist, fallback: !!composed.fallback, modifiers: composed.modifiers ?? [], modifierRows: composed.modifierRows ?? [], warnings: composed.warnings ?? [],
     };
 }
 

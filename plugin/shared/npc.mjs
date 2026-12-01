@@ -19,6 +19,37 @@ export const CAPS = {
     manner: 400, speech: 400, says: 200, wants: 200, coreFacts: 240, facts: 24, fact: 240, relations: 24, relText: 240, secrets: 12, secret: 240,
     unconfirmed: 24, aliases: 12,
 };
+
+const STOP_WORDS = new Set(['a', 'an', 'the', 'and', 'or', 'of', 'in', 'on', 'with', 'her', 'his', 'their', 'its', 'she', 'he', 'they', 'from', 'to', 'at', 'as', 'by', 'for']);
+
+/** The first clause of a prose value (up to the first period, semicolon or ellipsis). */
+export function firstClause(text) {
+    const s = String(text ?? '').trim();
+    if (!s) return '';
+    const cut = s.search(/[.;…]|\.{3}/);
+    return (cut < 0 ? s : s.slice(0, cut)).replace(/[,]+$/, '').trim();
+}
+
+/** Content words for gistFrom overlap: lowercased, stop words and single letters dropped. */
+export function contentWords(text) {
+    return new Set(String(text ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(/\s+/).filter(w => w.length > 1 && !STOP_WORDS.has(w)));
+}
+
+const featureTextOf = v => (typeof v === 'string' ? v : String(v?.text ?? '')).trim();
+
+/**
+ * Suggest appearance.gistFrom from shared content words ("copper braids" overlaps features.hair).
+ * The editor and a Remember answer use this; the author can edit the list. No model call.
+ */
+export function suggestGistFrom(gist, features) {
+    const g = contentWords(gist);
+    const out = [];
+    for (const [k, v] of Object.entries(features ?? {})) {
+        if ([...contentWords(featureTextOf(v))].some(w => g.has(w))) out.push(k);
+    }
+    return out.slice(0, CAPS.gistFrom);
+}
+
 /** appearance.notes: the free prose an author writes for anything that fits no key (and, until M2, where story appearance changes land). */
 export const APPEARANCE_MAX = CAPS.notes;
 /** D&D 3.x size categories (appearance.size). */

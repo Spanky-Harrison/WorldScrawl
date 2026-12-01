@@ -3899,6 +3899,62 @@
         }
       ],
       "piece": true
+    }    ,
+    {
+      "id": "npc.gist_rewrite_system",
+      "title": "People: rewrite a stale Looks line",
+      "description": "Step 1 of 1: the system line for an optional stale-gist rewrite. The game reads one JSON string.",
+      "group": "npc",
+      "locked": "The game reads a JSON object with one gist string.",
+      "placeholders": [
+        {
+          "name": "reply"
+        }
+      ],
+      "text": "You write a new one-line first impression of a person after a lasting change made their old Looks line out of date. Start from the current features and notes, not from the old line. {{reply}}: {\"gist\":\"one short line\"}. No other keys."
+    },
+    {
+      "id": "npc.gist_rewrite",
+      "title": "People: new Looks from current features",
+      "description": "Step 1 of 1: one short Looks line from the current features after a lasting change. Shown as a card; nothing is written until Approve.",
+      "group": "npc",
+      "locked": "The game reads the gist string. The player Approves it before it is kept.",
+      "placeholders": [
+        { "name": "name" },
+        { "name": "gist" },
+        { "name": "features" },
+        { "name": "notes" },
+        { "name": "reply" }
+      ],
+      "text": "Write a new short Looks line for {{name}} from how they look now.\nOld Looks (out of date): {{gist}}\nFeatures:\n{{features}}\nNotes: {{notes}}\n{{reply}}: {\"gist\":\"one line\"}"
+    },
+    {
+      "id": "npc.split_features_system",
+      "title": "People: split notes into feature keys",
+      "description": "Step 1 of 1: the system line for the authoring helper that turns prose notes into feature keys. The game reads JSON.",
+      "group": "npc",
+      "locked": "The game reads a JSON object with a features map and optional leftover notes. Nothing is written until the author Approves.",
+      "placeholders": [
+        {
+          "name": "reply"
+        }
+      ],
+      "text": "You sort a person's free-prose appearance notes into short feature keys (hair, eyes, face, skin, and similar). Keep existing keys when they still fit. Leave in notes only what belongs in no key. {{reply}}: {\"features\":{\"hair\":\"...\"},\"notes\":\"leftover prose or empty\"}. No other keys, no commentary."
+    },
+    {
+      "id": "npc.split_features",
+      "title": "People: notes into features",
+      "description": "Step 1 of 1: propose feature keys from prose notes. An Approve / Adjust / Discard card; writes nothing unapproved.",
+      "group": "npc",
+      "locked": "The game reads features and leftover notes. The author Approves before the form is updated.",
+      "placeholders": [
+        { "name": "name" },
+        { "name": "notes" },
+        { "name": "features" },
+        { "name": "reply" }
+      ],
+      "text": "Split the notes for {{name}} into feature keys. Existing features (keep or replace if the notes supersede them):\n{{features}}\nNotes:\n{{notes}}\n{{reply}}: {\"features\":{\"key\":\"short phrase\"},\"notes\":\"what fits no key\"}"
     }
+
   ]
 }

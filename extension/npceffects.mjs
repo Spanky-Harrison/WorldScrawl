@@ -457,6 +457,21 @@ function writeScalar(appearance, outfit, target, value) {
  * render in start order and expire exactly. A full-scope rewrite is the only pending/model path,
  * and only when its effect-set has no cache.
  */
+
+/** Cast-pane rows: the winning set per target, every add, and removes. Looks still uses `modifiers` (add phrases only). */
+function paneModifierRows(active) {
+    const rows = [];
+    const sets = new Map();
+    for (const o of active ?? []) {
+        if (!o || o.op === 'full') continue;
+        const text = typeof o.text === 'string' ? o.text : (isObj(o.text) ? String(o.text.text ?? o.text.garment ?? '').trim() : '');
+        const row = { target: o.target, text, start: Number(o.start) || 0, lasts: o.lasts, op: o.op, owner: o.owner, identity: o.identity, decisionRev: o.decisionRev, intent: o.intent };
+        if (o.op === 'set') sets.set(o.target, row);
+        else rows.push(row);
+    }
+    return [...sets.values(), ...rows];
+}
+
 export function composeAppearance(base, ops, { elapsed = null, caches = {}, person = null } = {}) {
     const appearance = cloneOf(base?.appearance ?? {}) ?? {};
     const outfit = { note: base?.outfitNote ?? base?.outfit?.note ?? '', worn: listOf(base?.worn ?? base?.outfit?.worn), carried: listOf(base?.carried ?? base?.outfit?.carried) };
@@ -474,7 +489,7 @@ export function composeAppearance(base, ops, { elapsed = null, caches = {}, pers
     const active = resolved.filter(o => opActive(o, elapsed));
     if (!active.length && !(ops ?? []).some(o => o && o.op === 'full')) {
         const looks = assembleLooks(appearance.gist ?? '', []);
-        return { appearance, worn: outfit.worn, carried: outfit.carried, outfitNote: outfit.note, looks, modifiers: [], staleGist: false, fallback: false, how: 'base', needsModel: false, key: '', warnings };
+        return { appearance, worn: outfit.worn, carried: outfit.carried, outfitNote: outfit.note, looks, modifiers: [], modifierRows: [], staleGist: false, fallback: false, how: 'base', needsModel: false, key: '', warnings };
     }
 
     const fulls = active.filter(o => o.op === 'full');
@@ -511,7 +526,7 @@ export function composeAppearance(base, ops, { elapsed = null, caches = {}, pers
         if (o.op === 'full') continue;
         const t = o.target;
         if (o.op === 'add' && !t.endsWith('+') && !t.endsWith('-') && !/^appearance\.marks\./.test(t) && !/^outfit\.(worn|carried)\./.test(t)) {
-            modifiers.push({ target: t, text: String(o.text ?? '').trim(), start: Number(o.start) || 0, lasts: o.lasts });
+            modifiers.push({ target: t, text: String(o.text ?? '').trim(), start: Number(o.start) || 0, lasts: o.lasts, op: 'add', owner: o.owner, identity: o.identity, decisionRev: o.decisionRev, intent: o.intent });
             if (!byTarget.has(t)) byTarget.set(t, { sets: [], adds: [] });
             byTarget.get(t).adds.push(o);
             continue;
@@ -561,27 +576,22 @@ export function composeAppearance(base, ops, { elapsed = null, caches = {}, pers
     }
 
     const gistFrom = Array.isArray(appearance.gistFrom) ? appearance.gistFrom.map(String) : [];
-    const lastingSetOnGistFrom = (ops ?? []).some(o => {
-        if (o?.op !== 'set' || !opActive(o, elapsed)) return false;
-        const lasts = Number(o.lasts);
-        if (Number.isFinite(lasts) && lasts > 0) return false; // temporary
-        const t = resolveTarget(o.target, person ?? base).target;
-        const key = t.startsWith('appearance.features.') ? t.slice('appearance.features.'.length) : '';
+    const lastIndex = pred => { let i = -1; active.forEach((o, idx) => { if (pred(o)) i = idx; }); return i; };
+    const isGistFromTarget = t => {
+        const key = String(t ?? '').startsWith('appearance.features.') ? t.slice('appearance.features.'.length)
+            : t === 'appearance.age' ? 'age' : t === 'appearance.build' ? 'build' : '';
         return key && gistFrom.includes(key);
-    });
-    const tempSetOnGistFrom = active.some(o => {
-        if (o.op !== 'set') return false;
-        const lasts = Number(o.lasts);
-        if (!Number.isFinite(lasts) || lasts <= 0) return false;
-        const key = o.target.startsWith('appearance.features.') ? o.target.slice('appearance.features.'.length) : '';
-        return key && gistFrom.includes(key);
-    });
+    };
+    const lastingSet = o => o.op === 'set' && !(Number(o.lasts) > 0);
+    // A later lasting set on the gist itself (Rewrite gist) clears stale until another gistFrom key changes after it.
+    const lastingSetOnGistFrom = lastIndex(o => lastingSet(o) && isGistFromTarget(o.target)) > lastIndex(o => lastingSet(o) && o.target === 'appearance.gist');
+    const tempSetOnGistFrom = active.some(o => o.op === 'set' && Number(o.lasts) > 0 && isGistFromTarget(o.target));
     const phrases = modifiers.map(m => m.text).filter(Boolean);
     const useFallback = !needsModel && (lastingSetOnGistFrom || tempSetOnGistFrom);
     const looks = useFallback ? fallbackLooks(appearance.features ?? {}, gistFrom, phrases) : assembleLooks(appearance.gist ?? '', phrases);
     return {
         appearance, worn: outfit.worn, carried: outfit.carried, outfitNote: outfit.note,
-        looks, modifiers, staleGist: lastingSetOnGistFrom, fallback: useFallback,
+        looks, modifiers, modifierRows: paneModifierRows(active), staleGist: lastingSetOnGistFrom, fallback: useFallback,
         how, needsModel, key, warnings,
     };
 }
@@ -615,4 +625,57 @@ export function classifyFullReply(raw) {
     const got = readFullAppearanceAnswer(obj.value);
     if (!got) return { kind: 'malformed', answer: null, reason: 'the JSON had no appearance object' };
     return { kind: 'ok', answer: got, outfit: obj.value.outfit, reason: '' };
+}
+
+/** A gist-rewrite answer: `{gist}` or `{looks}`. */
+export function readGistRewriteAnswer(ans) {
+    if (!ans || typeof ans !== 'object' || Array.isArray(ans)) return null;
+    const gist = String(ans.gist ?? ans.looks ?? '').trim();
+    return gist || null;
+}
+
+/** What a stale-gist rewrite reply is. */
+export function classifyGistRewriteReply(raw) {
+    const text = String(raw ?? '').trim();
+    if (!text) return { kind: 'empty', answer: null, reason: 'empty answer' };
+    const obj = readFirstJsonObject(text);
+    if (obj.truncated) return { kind: 'truncated', answer: null, reason: 'the answer was cut off before the JSON closed' };
+    if (!obj.value || typeof obj.value !== 'object' || Array.isArray(obj.value)) {
+        if (REFUSAL_RE.test(text)) return { kind: 'refusal', answer: null, reason: 'the model refused' };
+        return { kind: 'malformed', answer: null, reason: 'the answer was not JSON' };
+    }
+    const gist = readGistRewriteAnswer(obj.value);
+    if (!gist) return { kind: 'malformed', answer: null, reason: 'the JSON had no gist' };
+    return { kind: 'ok', answer: gist, reason: '' };
+}
+
+/** A Split-into-features answer: `{features: {hair: "..."}, notes?: "..."}` or bare feature keys plus optional notes. */
+export function readSplitAnswer(ans) {
+    if (!ans || typeof ans !== 'object' || Array.isArray(ans)) return null;
+    const features = {};
+    const src = ans.features && typeof ans.features === 'object' && !Array.isArray(ans.features) ? ans.features : ans;
+    for (const [k, v] of Object.entries(src)) {
+        if (k === 'notes' || k === 'remainder' || k === 'gist' || k === 'looks') continue;
+        const text = typeof v === 'string' ? v.trim() : String(v?.text ?? '').trim();
+        const key = String(k).trim().toLowerCase().replace(/\s+/g, '_');
+        if (key && text) features[key] = text;
+    }
+    if (!Object.keys(features).length) return null;
+    const notes = String(ans.notes ?? ans.remainder ?? '').trim();
+    return { features, notes };
+}
+
+/** What a Split-into-features reply is. */
+export function classifySplitReply(raw) {
+    const text = String(raw ?? '').trim();
+    if (!text) return { kind: 'empty', answer: null, reason: 'empty answer' };
+    const obj = readFirstJsonObject(text);
+    if (obj.truncated) return { kind: 'truncated', answer: null, reason: 'the answer was cut off before the JSON closed' };
+    if (!obj.value || typeof obj.value !== 'object' || Array.isArray(obj.value)) {
+        if (REFUSAL_RE.test(text)) return { kind: 'refusal', answer: null, reason: 'the model refused' };
+        return { kind: 'malformed', answer: null, reason: 'the answer was not JSON' };
+    }
+    const got = readSplitAnswer(obj.value);
+    if (!got) return { kind: 'malformed', answer: null, reason: 'the JSON had no feature keys' };
+    return { kind: 'ok', answer: got, reason: '' };
 }

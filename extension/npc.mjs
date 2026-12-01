@@ -5,7 +5,7 @@
 import { npc, render as P } from './shared.mjs';
 import { capFirst, knows, shownName } from './names.mjs';
 import { durationWords } from './words.mjs';
-import { APPEARANCE_FIELDS, alreadyShown, appearanceFieldsChanged, appearanceIntent, effectFields, effectSetKey, judgeAppearance, junkAppearanceIntent, noopAppearance, resolveAppearance, rebuildInputs, readAppearanceAnswer, sameAppearanceBase, planAppearanceRebuild, acceptAppearanceRebuild, classifyAppearanceReply, planLooksSummary, acceptLooksSummary, looksInputKey, featureText, renderValue, firstClause } from './npceffects.mjs';
+import { APPEARANCE_FIELDS, alreadyShown, appearanceFieldsChanged, appearanceIntent, effectFields, effectSetKey, judgeAppearance, junkAppearanceIntent, noopAppearance, resolveAppearance, rebuildInputs, readAppearanceAnswer, sameAppearanceBase, planAppearanceRebuild, acceptAppearanceRebuild, classifyAppearanceReply, planLooksSummary, acceptLooksSummary, looksInputKey, featureText, renderValue, firstClause, suggestGistFrom } from './npceffects.mjs';
 import { composeRecords, isOwnerStamp, pinBaseline, projectAppearance, readBaselineMap, reviewFields } from './replay.mjs';
 export { APPEARANCE_FIELDS, alreadyShown, appearanceFieldsChanged, appearanceIntent, effectFields, effectSetKey, judgeAppearance, junkAppearanceIntent, noopAppearance, resolveAppearance, rebuildInputs, readAppearanceAnswer, sameAppearanceBase, planAppearanceRebuild, acceptAppearanceRebuild, classifyAppearanceReply, planLooksSummary, acceptLooksSummary, looksInputKey };
 
@@ -622,6 +622,9 @@ export function framesOf(chat, index, cast = [], clock = null) {
             if (view.live.worn) n.worn = view.live.worn;
             if (view.live.carried) n.carried = view.live.carried;
             n.staleGist = !!view.live.staleGist;
+            n.fallback = !!view.live.fallback;
+            n.modifiers = view.live.modifiers ?? [];
+            n.modifierRows = view.live.modifierRows ?? [];
             n.appearanceHow = view.live.unresolved ? 'pending' : (view.live.how || 'base');
             n.appearanceKey = view.live.key;
             n.looksHow = view.live.looksHow;
@@ -1630,8 +1633,12 @@ export function readRememberAnswer(ans) {
     if (!name || !gist) return null;
     const features = {};
     if (isObj(app.features)) for (const [k, v] of Object.entries(app.features).slice(0, CAPS.features)) { const t = cut(typeof v === 'string' ? v : v?.text, CAPS.feature); const key = String(k).trim().toLowerCase().replace(/\s+/g, '_'); if (t && key) features[key] = t; }
+    const looks = cut(app.gist, CAPS.looks);
+    const gistFrom = Array.isArray(app.gistFrom) && app.gistFrom.length
+        ? app.gistFrom.map(k => String(k).trim()).filter(Boolean).slice(0, CAPS.gistFrom)
+        : suggestGistFrom(looks, features);
     const out = { name, unknownAs: cut(ans.unknownAs, 80), pronouns: cut(ans.pronouns, CAPS.pronouns), kind: cut(ans.kind, CAPS.kind), role: cut(idn.role, CAPS.role), gist,
-        looks: cut(app.gist, CAPS.looks), features, body: cut(app.notes, CAPS.notes), outfit: cut(out0.note, CAPS.outfitNote),
+        looks, features, gistFrom, body: cut(app.notes, CAPS.notes), outfit: cut(out0.note, CAPS.outfitNote),
         manner: cut(pers.manner, CAPS.manner), speech: cut(pers.speech, CAPS.speech), says: cut(pers.says, CAPS.says), wants: cut(pers.wants, CAPS.wants),
         facts: cleanList(ans.facts, 8), memory: memoryList(ans.memory), unconfirmed: [...new Set(cleanList(ans.unconfirmed, CAPS.unconfirmed).filter(x => !NEVER_UNCONFIRMED.test(x)))] };
     const d = isObj(ans.attitude) ? ans.attitude : typeof ans.attitude === 'string' ? { value: ans.attitude } : null;
@@ -1646,7 +1653,7 @@ export function gotFromRecord(r) {
     const features = {};
     for (const [k, v] of Object.entries(isObj(app.features) ? app.features : {})) { const t = typeof v === 'string' ? v : v?.text; if (t) features[k] = t; }
     return { name: r.name ?? '', unknownAs: r.unknownAs ?? '', pronouns: r.pronouns ?? '', kind: r.kind ?? '', role: idn.role ?? '', gist: idn.gist ?? '',
-        looks: app.gist ?? '', features, body: app.notes ?? '', outfit: isObj(r.outfit) ? r.outfit.note ?? '' : '',
+        looks: app.gist ?? '', features, gistFrom: Array.isArray(app.gistFrom) ? app.gistFrom.map(String) : suggestGistFrom(app.gist ?? '', features), body: app.notes ?? '', outfit: isObj(r.outfit) ? r.outfit.note ?? '' : '',
         manner: pers.manner ?? '', speech: pers.speech ?? '', says: pers.says ?? '', wants: pers.wants ?? '',
         facts: (r.facts ?? []).map(f => (typeof f === 'string' ? f : f?.text)).filter(Boolean), memory: [], unconfirmed: [...(r.unconfirmed ?? [])] };
 }
@@ -1657,7 +1664,7 @@ export function rememberRecord(got) {
     return keep({
         schema: 2, name: got.name, unknownAs: got.unknownAs ?? '', pronouns: got.pronouns ?? '', kind: got.kind ?? '',
         identity: keep({ role: got.role ?? '', gist: got.gist }),
-        appearance: keep({ gist: got.looks ?? '', features: { ...(got.features ?? {}) }, notes: got.body ?? '' }),
+        appearance: keep({ gist: got.looks ?? '', features: { ...(got.features ?? {}) }, notes: got.body ?? '', gistFrom: [...(got.gistFrom ?? [])] }),
         outfit: keep({ note: got.outfit ?? '' }),
         personality: keep({ manner: got.manner ?? '', speech: got.speech ?? '', says: got.says ?? '', wants: got.wants ?? '' }),
         facts: [...(got.facts ?? [])], unconfirmed: [...(got.unconfirmed ?? [])],

@@ -1,7 +1,7 @@
 // One dispatcher for NPC decisions. Appearance uses committed + candidate.
 // Other types keep their own stamp fields. Composition jobs are not owners.
 import { FOUND_KEY, liveNpcStamps } from './npc.mjs';
-import { appearanceScope, classifyAppearanceReply, classifyFullReply, composeAppearance, fullSetKey, resolveTarget } from './npceffects.mjs';
+import { appearanceScope, classifyAppearanceReply, classifyFullReply, classifyGistRewriteReply, classifySplitReply, composeAppearance, fullSetKey, resolveTarget } from './npceffects.mjs';
 import { render as P, text as textLib } from './shared.mjs';
 import { maskForModel } from './names.mjs';
 import { withWork } from './work.mjs';
@@ -653,6 +653,37 @@ export async function recompose(chat, { npc, at = null, baseline, name, elapsed,
     writeCompose(msg, hostSwipe, { npc, kind: 'full', key: cacheKey, inputsKey: cacheKey, appearance, result: appearance });
     clearJob(msg, hostSwipe, npc, view.key || key, 'fields');
     return { ok: true, key: cacheKey, called: true, msg };
+}
+
+
+/** One small model call: a new Looks line from the current features (stale-gist rewrite). */
+export async function askRewriteGist(name, { gist = '', features = {}, notes = '' } = {}, timeout = FILL_TIMEOUT_MS) {
+    const { baseReply } = await model();
+    const feat = Object.entries(features ?? {}).map(([k, v]) => `${k}: ${typeof v === 'string' ? v : (v?.text ?? '')}`).filter(s => !s.endsWith(': ')).join('\n');
+    return askTried('rewrite gist', {
+        prompt: maskForModel(P('npc.gist_rewrite', { name: name || 'them', gist: gist || '(empty)', features: feat || '(none)', notes: notes || '(none)', reply: baseReply('json') })),
+        systemPrompt: P('npc.gist_rewrite_system', { reply: baseReply('json') }),
+        responseLength: 200,
+    }, { timeout, read: raw => {
+        const classified = classifyGistRewriteReply(raw);
+        if (classified.kind !== 'ok') return classified;
+        return { ok: true, gist: classified.answer };
+    } });
+}
+
+/** One optional model call: turn prose notes into feature keys. Writes nothing; the caller shows Approve. */
+export async function askSplitFeatures({ name = '', notes = '', features = {} } = {}, timeout = FILL_TIMEOUT_MS) {
+    const { baseReply } = await model();
+    const feat = Object.entries(features ?? {}).map(([k, v]) => `${k}: ${typeof v === 'string' ? v : (v?.text ?? '')}`).filter(s => !s.endsWith(': ')).join('\n');
+    return askTried('split features', {
+        prompt: maskForModel(P('npc.split_features', { name: name || 'them', notes: notes || '(empty)', features: feat || '(none)', reply: baseReply('json') })),
+        systemPrompt: P('npc.split_features_system', { reply: baseReply('json') }),
+        responseLength: 400,
+    }, { timeout, read: raw => {
+        const classified = classifySplitReply(raw);
+        if (classified.kind !== 'ok') return classified;
+        return { ok: true, features: classified.answer.features, notes: classified.answer.notes ?? '' };
+    } });
 }
 
 /** Looks is engine-assembled (M2); there is no looks_summary call. */

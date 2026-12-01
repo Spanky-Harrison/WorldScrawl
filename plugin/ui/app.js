@@ -699,6 +699,8 @@ function createMapWindow(win) {
         chatEdit: async (id, stamps, at) => (state?.chatId && at ? askST('npc_chat_edit', { chatId: state.chatId, id, stamps, msg: at.msg, swipe: at.swipe }) : { ok: false, error: 'Open the chat in SillyTavern first.' }),
         retryAppearance: job => { if (state?.chatId && job) channel.postMessage({ type: 'appearance_retry', chatId: state.chatId, id: job.id, msg: job.msg, key: job.key || '' }); },
         decideNpc: async spec => (state?.chatId && spec?.identity ? (await askST('npc_decide', { chatId: state.chatId, ...spec })) ?? { ok: false, error: 'No answer from SillyTavern. Is the chat open in a tab?' } : { ok: false, error: 'Open the chat in SillyTavern first.' }),
+        rewriteGist: async ({ id } = {}) => (state?.chatId && id ? (await askST('npc_rewrite_gist', { chatId: state.chatId, id })) ?? { ok: false, error: 'No answer from SillyTavern. Is the chat open in a tab?' } : { ok: false, error: 'Open the chat in SillyTavern first.' }),
+        splitFeatures: async ({ name, notes, features } = {}) => (state?.chatId ? (await askST('npc_split_features', { chatId: state.chatId, name, notes, features })) ?? { ok: false, error: 'No answer from SillyTavern. Is the chat open in a tab?' } : { ok: false, error: 'Open the chat in SillyTavern first.' }),
         highlight: (addrs, now) => { castHl = { addrs, now }; paintHl(); },
     });
     let castHl = { addrs: [], now: null };

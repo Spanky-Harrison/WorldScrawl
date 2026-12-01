@@ -6,7 +6,7 @@ import { render as P, cards as C, npc as Npc } from './shared.mjs';
 import { PLAYER, positionOf } from './actors.mjs';
 import { authorRecord, freeId, nameIn, normName, resolveSchedulePlace } from './shared.mjs';
 import { NPC_KEY, NPC_STAMP_V, FOUND_KEY, SUGGEST_AFTER, personPlaces, declinesInScene, focusRules, framesOf, absentAt, npcAt, npcPlayState, npcSlices, npcWhy, narratorView, unsavedPeople, whoAt, presentAt, readBack, readRememberAnswer, rememberRecord, fileDiff, npcTiers, askedLoreNames,  judgeFound, appearanceFor, stampsOn, offMapReport, scheduleAt, flaggedPeople, sceneStartOf, loreFor, addLoreRequest, activeLore, loreRequests, lastsMinutes, FACT_NO_END, factHasEnd, comingsAndGoings, parseRelArg, alreadyShown, effectFields, effectSetKey, resolveAppearance, rebuildInputs, planAppearanceRebuild, acceptAppearanceRebuild, classifyAppearanceReply, planLooksSummary, acceptLooksSummary, targetIndex } from './npc.mjs';
-import { bumpEpoch, decideNpc, epochOf as ownerEpoch, fillCandidate, makeOwner, recompose, refreshSiblings, reviewTyped } from './owners.mjs';
+import { bumpEpoch, decideNpc, epochOf as ownerEpoch, fillCandidate, makeOwner, recompose, refreshSiblings, reviewTyped, askRewriteGist, askSplitFeatures } from './owners.mjs';
 import { NPC_EXPIRED_KIND, describeExpiries, expiryKey, expiryNarratorNote, expiryNoticeText, expiryWindow, noticedExpiries, personExpiriesBetween } from './npcexpiry.mjs';
 import { isOwnerStamp, messageKey } from './replay.mjs';
 import { capFirst, configureNames, handleOf, placeLevel, resolvePerson, scopeLevel, judgeLearn, maskForModel, maskText, nameLeaks, saidNameOf, shownName } from './names.mjs';
@@ -1327,4 +1327,46 @@ function retryAppearance(msgId, npcId, key) {
     }).then(r => r ?? { ok: false, error: 'Already retrying.' });
 }
 
-export { REMEMBER_KEY, APPEAR_KEY, runFind, alongScopeOf, personScope, resolveAt, whichOne, rememberStory, personExpiryTurn, rememberWith, editExpiryRevert, editKeptAppearance, npcBefore, freshPersonExpiries, personExpiriesIn, postPersonExpiryNotices, setRelOn, addNpcStamp, applyFacts, applyFound, castPack, discardRemember, exportNpc, keepRemember, learnName, learnNameOn, learnSaidNames, loreChain, mapActivity, mapInspect, mapNpcs, matchStubLore, maybeSuggest, npcChatEdit, npcClock, npcEnv, offerRemember, prefetchRemember, prepareNpcs, requestLore, retryRemember, toolNpcStamp, ensureAppearanceRebuilds, retryAppearance, appearJobs, decideNpc, fillCandidate, makeOwner, recompose, settleNpc };
+
+/**
+ * One small model call for a stale gist, then an Approve card (a lasting set on appearance.gist).
+ * Writes nothing until the player Approves.
+ */
+async function rewriteStaleGist(chat, { id, name, elapsed, timeout } = {}) {
+    const c = ctx();
+    const ch = chat ?? c.chat ?? [];
+    const end = Math.max(0, ch.length - 1);
+    const at = Number.isFinite(elapsed) ? elapsed : npcClock(ch, end).elapsed;
+    if (!Number.isFinite(at)) return { ok: false, error: 'The game clock is not available yet. Try again once it has loaded.' };
+    const live = npcAt(ch, end, castPack()?.npcs ?? [], id, i => npcClock(ch, i));
+    if (!live) return { ok: false, error: 'That person is not in this chat.' };
+    if (!live.staleGist) return { ok: false, error: 'The gist is not stale.' };
+    const asked = await askRewriteGist(name || live.name, { gist: live.appearance?.gist ?? live.looks ?? '', features: live.appearance?.features ?? {}, notes: live.appearance?.notes ?? live.body ?? '' }, timeout);
+    if (!asked.ok) return { ok: false, error: asked.reason || 'The model did not return a gist.' };
+    const msg = ch[end];
+    const owner = makeOwner({
+        id, op: 'set', target: 'appearance.gist', text: asked.gist, intent: 'rewrite gist',
+        lasts: null, start: at, chatId: c.chatId ?? c.getCurrentChatId?.() ?? '', message: messageKey(msg), swipe: swipeOf(msg), source: 'gist_rewrite', why: 'stale gist rewrite',
+    });
+    owner.candidate.epoch = ownerEpoch(msg);
+    addNpcStamp(msg, owner);
+    const filled = await fillCandidate(ch, owner.identity, { baseline: live.pinned, name: name || live.name, elapsed: at, timeout });
+    if (!filled?.ok) {
+        msg.extra[NPC_KEY] = (msg.extra[NPC_KEY] ?? []).filter(s => s?.owner !== owner.owner);
+        if (!msg.extra[NPC_KEY]?.length) delete msg.extra[NPC_KEY];
+        return { ok: false, error: filled?.error || 'The rewrite card could not be prepared.' };
+    }
+    await c.saveChat?.();
+    renderPatchCards();
+    return { ok: true, identity: owner.identity, gist: asked.gist };
+}
+
+/** One model call that proposes feature keys from prose notes. Writes nothing; the editor shows Approve / Adjust / Discard. */
+async function splitIntoFeatures({ name = '', notes = '', features = {}, timeout } = {}) {
+    if (!String(notes ?? '').trim()) return { ok: false, error: 'There are no notes to split.' };
+    const asked = await askSplitFeatures({ name, notes, features }, timeout);
+    if (!asked.ok) return { ok: false, error: asked.reason || 'The model did not return feature keys.' };
+    return { ok: true, features: asked.features, notes: asked.notes ?? '' };
+}
+
+export { REMEMBER_KEY, APPEAR_KEY, runFind, alongScopeOf, personScope, resolveAt, whichOne, rememberStory, personExpiryTurn, rememberWith, editExpiryRevert, editKeptAppearance, npcBefore, freshPersonExpiries, personExpiriesIn, postPersonExpiryNotices, setRelOn, addNpcStamp, applyFacts, applyFound, castPack, discardRemember, exportNpc, keepRemember, learnName, learnNameOn, learnSaidNames, loreChain, mapActivity, mapInspect, mapNpcs, matchStubLore, maybeSuggest, npcChatEdit, npcClock, npcEnv, offerRemember, prefetchRemember, prepareNpcs, requestLore, retryRemember, toolNpcStamp, ensureAppearanceRebuilds, retryAppearance, appearJobs, decideNpc, fillCandidate, makeOwner, recompose, settleNpc, rewriteStaleGist, splitIntoFeatures };
