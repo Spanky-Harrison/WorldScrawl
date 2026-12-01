@@ -116,8 +116,8 @@ test('the prompt order (T8) and wording: PLACE, PEOPLE, WAIT, each rule before t
     assert.ok(p.includes(entry('npc.fact_rules').text) && p.includes(entry('npc.memory_rules').text));
     assert.ok(!p.includes('"action": "follow"'), '4-NF: follow is not a tracker action');
     assert.match(p, /Only the people listed above get items \(found is the one exception\)\. If the story changes someone who is not listed \(a stranger, a background figure, the player's own character\), it gets no item; it never goes to a listed person who happens to be nearby\./, 'T2');
-    assert.match(p, /fields is exactly one of body or outfit; a change to both is two items\./, 'T3');
-    assert.match(p, /scope is "light" when .* and "full" when it remakes them/, 'T6: light or full');
+    assert.match(p, /op is set \(replace that key's text\), add/, 'T3');
+    assert.match(p, /op is set .* or full \(the whole appearance is remade/, 'T6: set/add/remove or full');
     assert.match(p, /a time of day as HH:MM on a 24-hour clock, to the minute the story gives \("17:15" for a quarter past five in the afternoon; never rounded\), or one of dawn, morning, noon, dusk, evening, night, midnight/, 'W1');
     assert.doesNotMatch(p, /Never set place|Do not set place|heavy|fact with lasts|A fact that will wear off/);
     assert.match(p, /set lasts to a duration such as "2h"/, 'the short form map ops accept');
@@ -173,6 +173,11 @@ test('a valid empty answer still ends tracked, and readTrackerAnswer tells unrea
     assert.equal(T.readTrackerAnswer('{"place": null, "people": [], "wait": null}').unreadable, undefined);
     assert.equal(T.readTrackerAnswer('{"place": null, "people": [{"id":').unreadable, true);
     assert.equal(T.readTrackerAnswer('').unreadable, true);
+    const kept = T.readTrackerAnswer('{"people":[{"id":"hesk","action":"appearance","op":"set","target":"appearance.notes","where":"arms","text":"flour to the elbows"}]}').people[0];
+    assert.equal(kept.op, 'set');
+    assert.equal(kept.target, 'appearance.notes');
+    assert.equal(kept.where, 'arms');
+    assert.equal(kept.text, 'flour to the elbows');
 });
 
 // ---------------------------------------------------------------- T4 / T4c: facts are permanent-only
@@ -268,7 +273,7 @@ test('regression: an appearance item with lasts still makes a temporary appearan
     const o = stamps(c.chat[id], 'npc_appearance')[0];
     assert.ok(o, 'an appearance owner');
     assert.equal(o.lasts, 180);
-    assert.equal(o.candidate?.fields ?? o.fields, 'outfit');
+    assert.equal(o.target || o.candidate?.target, 'outfit.note');
 });
 test('npcChatEdit (the Cast editor "In this chat" save) refuses a fact with a duration and stamps nothing; without one it stamps as before', async () => {
     const { c } = boot();
@@ -323,7 +328,7 @@ test('a person item with scope "full" composes with the rebuild prompt (npc.appe
     const sys = [];
     const { c } = boot({
         tracker: () => JSON.stringify({ place: null, people: [{ id: hesk(), action: 'appearance', intent: 'turned into a gnoll', fields: 'body', scope: 'full', why: 'a whole new body' }], wait: null }),
-        other: args => { sys.push(String(args?.systemPrompt ?? '')); return /Looks line/.test(String(args?.prompt ?? '')) ? '{"looks":"a grey gnoll"}' : '{"body":"A hulking grey gnoll."}'; },
+        other: args => { sys.push(String(args?.systemPrompt ?? '')); return JSON.stringify({ appearance: { gist: 'a grey gnoll', notes: 'A hulking grey gnoll.' } }); },
     });
     say(c, 'I read the curse aloud.');
     const id = reply(c, 'Hesk howls as her body twists into a gnoll\'s.');

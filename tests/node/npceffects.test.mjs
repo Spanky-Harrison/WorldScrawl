@@ -2,8 +2,7 @@ import './useprompts.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    APPEARANCE_FIELDS, effectFields, effectSetKey, resolveAppearance, rebuildInputs,
-    alreadyShown, junkAppearanceIntent, judgeAppearance, planAppearanceRebuild, acceptAppearanceRebuild, classifyAppearanceReply, looksInputKey, planLooksSummary, acceptLooksSummary,
+    alreadyShown, junkAppearanceIntent, judgeAppearance, classifyAppearanceReply,
     readAppearanceAnswer, sameAppearanceBase, NPC_KEY, framesOf, parseNpcTag, takeNpcTags,
     stampSummary, comingsAndGoings, npcAt, expiryOf,
 } from '../../extension/npc.mjs';
@@ -33,83 +32,6 @@ const envOf = (where, clocks) => ({
     exists: a => places.has(a), relocate: {}, names: a => a,
     playerAt: i => (Array.isArray(where) ? where[i] : where),
     clock: i => clocks[i],
-});
-
-test('effectFields: omit, empty, unknown, or all → all three; aliases normalize', () => {
-    assert.deepEqual(effectFields(null), APPEARANCE_FIELDS);
-    assert.deepEqual(effectFields(''), APPEARANCE_FIELDS);
-    assert.deepEqual(effectFields('all'), APPEARANCE_FIELDS);
-    assert.deepEqual(effectFields('looks, body'), ['looks', 'body']);
-    assert.deepEqual(effectFields('summary|wearing'), ['looks', 'outfit']);
-    assert.deepEqual(effectFields(['appearance', 'outfit']), ['looks', 'outfit']);
-    assert.deepEqual(effectFields('nope'), APPEARANCE_FIELDS);
-});
-
-test('effectSetKey: stable ordered key of intent+fields', () => {
-    assert.equal(effectSetKey([{ intent: 'Blonde', fields: 'looks' }]), 'blonde|looks');
-    assert.equal(
-        effectSetKey([{ intent: 'blonde', fields: 'looks' }, { intent: 'Tall', fields: ['body'] }]),
-        'blonde|looks||tall|body',
-    );
-});
-
-test('resolveAppearance: no effects → base; reuse cache; non-overlap engine; overlap pending', () => {
-    const base = { looks: 'copper braids', body: 'sturdy', outfit: 'wool' };
-    assert.deepEqual(resolveAppearance(base, []).how, 'base');
-    assert.equal(resolveAppearance(base, []).looks, 'copper braids');
-
-    const blonde = { intent: 'blonde hair', fields: ['looks'], text: { looks: 'blonde braids' } };
-    const tall = { intent: 'tall', fields: ['body'], text: { body: 'towering' } };
-    const eng = resolveAppearance(base, [blonde, tall], {});
-    assert.equal(eng.how, 'engine');
-    assert.equal(eng.looks, '', 'body changed, so the old summary is not current');
-    assert.equal(eng.looksHow, 'pending');
-    assert.equal(eng.body, 'towering');
-    assert.equal(eng.outfit, 'wool');
-
-    const key = effectSetKey([blonde, tall]);
-    const lk = looksInputKey('cached B', 'cached O');
-    const reuse = resolveAppearance(base, [blonde, tall], {
-        [key]: { body: 'cached B', outfit: 'cached O' },
-        [lk]: { looks: 'cached L', body: 'cached B', outfit: 'cached O' },
-    });
-    assert.equal(reuse.how, 'reuse');
-    assert.equal(reuse.looks, 'cached L');
-    assert.equal(reuse.looksHow, 'reuse');
-
-    const gnoll = { intent: 'gnoll', fields: ['looks', 'body'] };
-    const hybrid = { intent: 'half-horse', fields: ['body', 'outfit'] };
-    const pend = resolveAppearance(base, [gnoll, hybrid], {});
-    assert.equal(pend.how, 'pending');
-    assert.ok(pend.needsModel);
-    assert.deepEqual(pend.modelFields, ['body']); // looks has one, body overlaps, outfit has one — only body overlaps >1
-});
-
-test('resolveAppearance: missing rewritten text on a field → pending for that field', () => {
-    const base = { looks: 'a', body: 'b', outfit: 'c' };
-    const e = { intent: 'blonde', fields: ['looks'] }; // looks is not a body/outfit rewrite
-    const r = resolveAppearance(base, [e], {});
-    assert.equal(r.needsModel, false);
-    assert.equal(r.looks, 'a');
-    const body = { intent: 'burned', fields: ['body'] };
-    const missing = resolveAppearance(base, [body], {});
-    assert.equal(missing.how, 'pending');
-    assert.deepEqual(missing.modelFields, ['body']);
-});
-
-test('rebuildInputs: base fields + still-active intents in start order; never prior combined text', () => {
-    const base = { looks: 'copper', body: 'sturdy', outfit: 'wool' };
-    const effects = [
-        { intent: 'gnoll form', fields: ['looks', 'body'] },
-        { intent: 'half-horse', fields: ['body', 'outfit'] },
-    ];
-    const r = rebuildInputs(base, effects, ['body']);
-    assert.deepEqual(r.fields, ['body']);
-    assert.equal(r.base.body, 'sturdy');
-    assert.deepEqual(r.intents, [
-        { intent: 'gnoll form', fields: ['body'] },
-        { intent: 'half-horse', fields: ['body'] },
-    ]);
 });
 
 test('alreadyShown: Known, Looks, active intent', () => {
@@ -171,13 +93,18 @@ test('stampSummary: appearance shows intent and lasts, and a cache is not a row'
     assert.equal(stampSummary({ type: 'npc_appearance_cache', v: 2, how: 'engine' }, 'Maren'), '');
 });
 
-function committedAppearance({ id, intent, fields = 'body', layer = {}, lasts = null, start = 0 }) {
+function committedAppearance({ id, intent, fields = 'body', layer = {}, lasts = null, start = 0, op, target, text }) {
     const owner = `o_${id}_${intent}`;
+    const hasText = !!(text || layer?.body || layer?.outfit);
+    const resolvedOp = op || (hasText ? 'set' : 'full');
+    const resolvedTarget = target || (fields === 'outfit' || layer?.outfit ? 'outfit.note' : (resolvedOp === 'full' ? 'appearance' : 'appearance.notes'));
+    const resolvedText = text ?? layer?.body ?? layer?.outfit ?? '';
     return {
         type: 'npc_appearance', id, intent, owner, swipe: 0, start, lasts,
+        op: resolvedOp, target: resolvedTarget, text: resolvedText,
         identity: { owner, message: 'm', swipe: 0, npc: id, domain: 'appearance', chat: 'c' },
         decisionRev: 1, off: false, contentId: `c_${id}_${intent}`,
-        committed: { kind: 'appearance', intent, fields, layer }, candidate: null,
+        committed: { kind: 'appearance', op: resolvedOp, target: resolvedTarget, text: resolvedText, intent }, candidate: null,
     };
 }
 
@@ -189,7 +116,7 @@ test('framesOf: a temporary body applies and expires back to the pinned baseline
     const f0 = framesOf(chat, 0, [], clock).at(-1).get('maren');
     assert.equal(f0.body, 'a taller frame');
     assert.equal(f0.pinned.body, 'stocky');
-    assert.equal(f0.looks, '', 'the body changed, so the old summary is not current');
+    assert.equal(f0.looks, 'dark braids', 'Looks is assembled from the gist; a notes set is not a Looks phrase');
     assert.equal(framesOf(chat, 2, [], clock).at(-1).get('maren').body, 'stocky', 'over after two game hours');
     assert.equal(framesOf(chat, 2, [], clock).at(-1).get('maren').looks, 'dark braids');
     const waiting = [bot([MAREN, { ...committedAppearance({ id: 'maren', intent: 'scar' }), committed: null, candidate: { phase: 'working' } }])];
@@ -207,7 +134,7 @@ test('framesOf: stacked temps; earlier expiry leaves the later body on the pinne
     const mid = framesOf(chat, 1, [], clock).at(-1).get('maren');
     assert.equal(mid.body, 'towering');
     assert.equal(mid.outfit, 'leather apron');
-    assert.equal(mid.looksHow, 'pending');
+    assert.notEqual(mid.looksHow, 'pending', 'Looks is assembled; a set on notes or outfit.note needs no summary call');
     const end = framesOf(chat, 2, [], clock).at(-1).get('maren');
     assert.equal(end.body, 'stocky');
     assert.equal(end.looks, 'dark braids');
@@ -243,48 +170,30 @@ test('npcAt / expiryOf: a committed body is live, and stored start expires', () 
 });
 
 
-test('plan/acceptAppearanceRebuild: needs model, covers fields, stale base/key, failed answer', () => {
-    const base = { looks: 'copper braids', body: 'sturdy', outfit: 'wool' };
-    const e = { intent: 'magically young', fields: ['body'] };
-    const npc = { id: 'hesk', name: 'Hesk', base, effects: [e], caches: {} };
-    const plan = planAppearanceRebuild(npc);
-    assert.ok(plan);
-    assert.equal(plan.key, 'magically young|body');
-    assert.deepEqual(plan.fields, ['body']);
-    assert.equal(plan.inputs.intents[0].intent, 'magically young');
-    assert.equal(planAppearanceRebuild({ ...npc, effects: [{ ...e, text: { body: 'young' } }] }), null);
-
-    assert.deepEqual(acceptAppearanceRebuild(plan, { looks: 'only looks' }, npc), { failed: true });
-    const ok = acceptAppearanceRebuild(plan, { looks: 'young copper braids', body: 'a young sturdy woman' }, npc);
-    assert.equal(ok.record?.kind, 'fields');
-    assert.equal(ok.record.body, 'a young sturdy woman');
-    assert.equal(ok.record.key, plan.key);
-    assert.equal(ok.stamp, undefined);
-
-    assert.deepEqual(acceptAppearanceRebuild(plan, { looks: 'x', body: 'x' }, { ...npc, base: { ...base, looks: 'changed' } }), { stale: true });
-    assert.deepEqual(acceptAppearanceRebuild(plan, { looks: 'only looks' }, npc), { failed: true });
-    assert.deepEqual(acceptAppearanceRebuild(plan, null, npc), { failed: true });
+test('readAppearanceAnswer and sameAppearanceBase still fold notes as body', () => {
     assert.equal(readAppearanceAnswer({ body: '  young  ', looks: '' }).body, 'young');
-    assert.equal(sameAppearanceBase(base, { looks: 'copper braids', body: 'sturdy', outfit: 'wool' }), true);
+    assert.equal(readAppearanceAnswer({ notes: 'tall and raw-boned' }).body, 'tall and raw-boned');
+    assert.equal(sameAppearanceBase({ looks: 'a', body: 'b', outfit: 'c' }, { looks: 'a', body: 'b', outfit: 'c' }), true);
 });
 
-test('full path: appearance tag → mocked rewrite → cache + Looks → expiry restores base', () => {
-    // Tag (no rewritten body text) → needsModel → accept mocked rewrite → Looks change → +1h restores base.
-    const tag = committedAppearance({ id: 'hesk', intent: 'magically young', fields: 'body', layer: {}, lasts: 60 });
+test('full path: appearance tag → mocked rewrite → cache + assembled Looks → expiry restores base', async () => {
+    const { fullSetKey } = await import('../../extension/npceffects.mjs');
+    // A full-scope stamp with no text needs one cached appearance object. Looks is assembled. +1h restores base.
+    const tag = committedAppearance({ id: 'hesk', intent: 'magically young', op: 'full', lasts: 60 });
     const chat = [
         bot([createStamp('hesk', { name: 'Hesk', gist: 'landlady', looks: 'copper braids', body: 'sturdy', outfit: 'wool' }), tag]),
     ];
     const before = framesOf(chat, 0, [], clock).at(-1).get('hesk');
     assert.equal(before.appearanceHow, 'pending');
     assert.equal(before.body, '');
-    chat[0].extra.worldscrawl_compose = { swipe: 0, records: [{ kind: 'fields', key: before.appearanceKey, inputsKey: before.appearanceKey, npc: 'hesk', body: 'a magically young, sturdy woman', outfit: 'wool' }] };
+    const appearance = { gist: 'young, copper braids', notes: 'a magically young, sturdy woman', features: {} };
+    const key = fullSetKey([{ op: 'full', target: 'appearance', intent: 'magically young', start: 0, lasts: 60 }]);
+    chat[0].extra.worldscrawl_compose = { swipe: 0, records: [{ kind: 'full', key, inputsKey: key, npc: 'hesk', appearance }] };
     const after = framesOf(chat, 0, [], clock).at(-1).get('hesk');
     assert.equal(after.body, 'a magically young, sturdy woman');
-    assert.equal(after.looks, '');
-    assert.equal(after.looksHow, 'pending');
+    assert.equal(after.looks, 'young, copper braids');
+    assert.notEqual(after.looksHow, 'pending');
     assert.equal(after.pinned.body, 'sturdy');
-    chat[0].extra.worldscrawl_compose.records.push({ kind: 'looks', key: after.looksKey, inputsKey: after.looksKey, npc: 'hesk', body: after.body, outfit: after.outfit, looks: 'young, copper braids' });
-    assert.equal(framesOf(chat, 0, [], clock).at(-1).get('hesk').looks, 'young, copper braids');
     chat.push(bot());
     const expired = framesOf(chat, 1, [], clock).at(-1).get('hesk');
     assert.equal(expired.body, 'sturdy');
@@ -292,37 +201,41 @@ test('full path: appearance tag → mocked rewrite → cache + Looks → expiry 
     assert.equal(expired.appearanceHow, 'base');
 });
 
-test('full path via takeNpcTags: strip tag, stamp, rebuild, Looks change', () => {
+test('full path via takeNpcTags: strip tag, stamp, engine-composed notes, assembled Looks', () => {
     const reply = 'Hesk looks years younger. [ws_npc: appearance | hesk | magically young | body | 1 hour]';
     const { stamps, text } = takeNpcTags(reply);
     assert.equal(stamps.length, 1);
     assert.equal(stamps[0].type, 'npc_appearance');
     assert.ok(!/ws_npc/.test(text));
 
-    const owned = committedAppearance({ id: 'hesk', intent: stamps[0].intent, fields: 'body', layer: { body: 'young Hesk' }, lasts: 60 });
+    const owned = committedAppearance({ id: 'hesk', intent: stamps[0].intent, target: 'appearance.notes', text: 'young Hesk', lasts: 60 });
     const chat = [bot([createStamp('hesk', { name: 'Hesk', gist: 'x', looks: 'copper braids', body: 'sturdy', outfit: 'wool' }), owned])];
     const got = framesOf(chat, 0, [], clock).at(-1).get('hesk');
     assert.equal(got.body, 'young Hesk');
-    assert.equal(got.looks, '');
-    chat[0].extra.worldscrawl_compose = { swipe: 0, records: [{ kind: 'looks', key: got.looksKey, inputsKey: got.looksKey, npc: 'hesk', body: got.body, outfit: got.outfit, looks: 'young Hesk, copper braids' }] };
-    assert.equal(framesOf(chat, 0, [], clock).at(-1).get('hesk').looks, 'young Hesk, copper braids');
+    assert.equal(got.looks, 'copper braids', 'Looks stays the gist; a notes set is not a Looks phrase and there is no looks_summary cache');
 });
 
-test('layered body effects: the combined text is not reused after one layer expires', () => {
-    const gnoll = committedAppearance({ id: 'hesk', intent: 'gnoll', fields: 'body', layer: {}, lasts: 120 });
-    const centaur = committedAppearance({ id: 'hesk', intent: 'centaur', fields: 'body', layer: {}, lasts: 60 });
+test('layered full-scope effects: the combined cache is not reused after one layer expires', async () => {
+    const { fullSetKey } = await import('../../extension/npceffects.mjs');
+    const gnoll = committedAppearance({ id: 'hesk', intent: 'gnoll', op: 'full', lasts: 120 });
+    const centaur = committedAppearance({ id: 'hesk', intent: 'centaur', op: 'full', lasts: 60 });
     const chat = [bot([
         createStamp('hesk', { name: 'Hesk', gist: 'x', looks: 'copper braids', body: 'sturdy', outfit: 'wool' }),
         gnoll, centaur,
     ])];
     const both = framesOf(chat, 0, [], clock).at(-1).get('hesk');
     assert.equal(both.appearanceHow, 'pending');
-    chat[0].extra.worldscrawl_compose = { swipe: 0, records: [{ kind: 'fields', key: both.appearanceKey, inputsKey: both.appearanceKey, npc: 'hesk', body: 'a gnoll-centaur frame', outfit: 'wool' }] };
+    const ops = [
+        { op: 'full', target: 'appearance', intent: 'gnoll', start: 0, lasts: 120 },
+        { op: 'full', target: 'appearance', intent: 'centaur', start: 0, lasts: 60 },
+    ];
+    const key = fullSetKey(ops);
+    chat[0].extra.worldscrawl_compose = { swipe: 0, records: [{ kind: 'full', key, inputsKey: key, npc: 'hesk', appearance: { gist: 'a gnoll-centaur', notes: 'a gnoll-centaur frame' } }] };
     assert.equal(framesOf(chat, 0, [], clock).at(-1).get('hesk').body, 'a gnoll-centaur frame');
     chat.push(bot());
     const left = framesOf(chat, 1, [], clock).at(-1).get('hesk');
     assert.equal(left.liveOps.map(o => o.intent).join(','), 'gnoll');
-    assert.equal(left.body, '', 'the combined text is not reused for the remaining layer');
+    assert.equal(left.body, '', 'the combined cache is not reused for the remaining full-scope layer');
     assert.equal(left.appearanceHow, 'pending');
 });
 

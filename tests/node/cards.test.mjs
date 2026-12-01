@@ -184,7 +184,7 @@ test('typed text and the caret survive a redraw, and incoming data never overwri
     // Approve edited sends exactly the typed text.
     byText(doc, 'Approve edited').click();
     await flush(60);
-    assert.equal(o.committed?.layer?.body, 'a towering woman with a scar');
+    assert.equal(o.committed?.text, 'a towering woman with a scar');
     assert.equal(cardedit.editorOpen('pc2|npcedit'), false, 'the editor and its drafts are gone after the approval');
     assert.ok(c.chat[0].extra[NPC_KEY].includes(o));
     // A clean field follows new data.
@@ -241,7 +241,11 @@ test('stale results: an action from a card drawn before the change moved writes 
 
 // ---- S1b: every person action goes through settleNpc (Check again, the scope switch, Rewrite with this)
 function commitOwner(o) {
-    o.committed = { kind: 'appearance', intent: o.candidate.intent, fields: o.candidate.fields, layer: { ...(o.candidate.layer ?? {}) }, scope: 'light', why: '' };
+    const op = o.op || o.candidate?.op || 'set';
+    const target = o.target || o.candidate?.target || 'appearance.notes';
+    const text = o.text || o.candidate?.text || o.candidate?.layer?.body || o.candidate?.layer?.outfit || '';
+    o.committed = { kind: 'appearance', intent: o.candidate.intent, op, target, text, scope: 'light', why: '' };
+    o.op = op; o.target = target; o.text = text;
     o.kind = 'appearance'; o.lasts = o.candidate.proposedLasts; o.contentId = `c_${o.owner}`; o.candidate = null;
     return o;
 }
@@ -253,16 +257,17 @@ function owner(id, intent, fields, layer, lasts) {
 /** Knarfy's layered test: a committed gnoll body change and a proposed stripper (body and outfit), each temporary. */
 async function layered(gnollLasts, stripperLasts) {
     const gnoll = commitOwner(owner(`gnoll${gnollLasts}`, 'turned into a gnoll', 'body', { body: 'a gnoll frame' }, gnollLasts));
-    const stripper = owner(`strip${stripperLasts}`, 'turned into a sexy stripper', 'body,outfit', {}, stripperLasts);
+    const stripper = scene.makeOwner({ id: 'hesk', intent: 'turned into a sexy stripper', op: 'full', target: 'appearance', lasts: stripperLasts, start: 0, scope: 'light', message: 'm', swipe: 0, chatId: 'cards1' }); stripper.v = 2;
+    stripper.owner = `strip${stripperLasts}`; stripper.identity.owner = stripper.owner;
     const c = boot([{ mes: 'The spell takes hold.', is_user: false, swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_mid: 'm', [NPC_KEY]: [gnoll, stripper] } }]);
     const prompts = [];
     c.generateRaw = async args => {
         const p = String(args?.prompt ?? '');
         prompts.push(p);
         if (/Looks line/.test(p)) return '{"looks":"a sultry look"}';
-        if (/gnoll/.test(p) && /stripper/.test(p)) return '{"body":"a gnoll in glitter","outfit":"silver sequins"}';
-        if (/stripper/.test(p)) return '{"body":"a lithe dancer","outfit":"silver sequins"}';
-        return '{"body":"should not be asked","outfit":"wool"}';
+        if (/full-scope rewrite/.test(p) && /gnoll/.test(p) && /stripper/.test(p)) return '{"appearance":{"gist":"a gnoll in glitter","notes":"a gnoll in glitter"},"outfit":{"note":"silver sequins"}}';
+        if (/full-scope rewrite/.test(p) && /stripper/.test(p)) return '{"appearance":{"gist":"a lithe dancer","notes":"a lithe dancer"},"outfit":{"note":"silver sequins"}}';
+        return '{"appearance":{"notes":"should not be asked"},"outfit":{"note":"wool"}}';
     };
     await scene.fillCandidate(c.chat, stripper.identity, { baseline: { body: 'sturdy', outfit: 'wool' }, name: 'Hesk', elapsed: 0 });
     return { c, gnoll, stripper, prompts };
@@ -271,19 +276,21 @@ for (const [order, gnollLasts, stripperLasts] of [['the stripper ends first', 12
     test(`layered gnoll + stripper through the card's Check again and scope switch: ${order}`, async () => {
         const { c, stripper, prompts } = await layered(gnollLasts, stripperLasts);
         let doc = draw([0]);
-        const fieldAsks = () => prompts.filter(p => /(?:Rewrite|Edit) body/.test(p));
+        const fieldAsks = () => prompts.filter(p => /full-scope rewrite/.test(p));
         const before = fieldAsks().length;
         byText(doc, 'Check again').click();
         await flush(60);
-        assert.ok(fieldAsks().length > before, 'Check again asked the rewrite again');
+        assert.ok(fieldAsks().length > before, 'Check again asked the full rewrite again');
         assert.equal(stripper.candidate.phase, 'review');
-        assert.equal(stripper.candidate.livePreview.body, 'a gnoll in glitter', 'for now it sits on the gnoll');
-        assert.deepEqual(stripper.candidate.lastingPreview, { body: 'sturdy', outfit: 'wool' }, 'the pinned baseline underneath both temporary changes');
+        assert.equal(stripper.candidate.livePreview.body, 'a gnoll frame', 'the gnoll set is applied on top of the full rewrite');
+        assert.equal(fieldAsks().every(p => !/turned into a gnoll/.test(p)), true, 'set intents are not in the full-rewrite prompt');
+        assert.equal(stripper.candidate.lastingPreview.body, 'sturdy');
+        assert.equal(stripper.candidate.lastingPreview.outfit, 'wool');
         doc = draw([0]);
         byText(doc, 'Make it a full rewrite').click();
         await flush(60);
         assert.equal(stripper.candidate.scope, 'heavy');
-        assert.match(fieldAsks().at(-1), /turned into a sexy stripper \[body,outfit\] \(full rewrite\)/);
+        assert.match(fieldAsks().at(-1), /full-scope rewrite/);
         doc = draw([0]);
         byText(doc, 'Approve').click();
         await flush(80);

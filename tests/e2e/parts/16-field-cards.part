@@ -1,6 +1,6 @@
-    // ---- 4-G field cards: in a fresh Riverton chat at 17:00 in the common room, the (auto) tracker reports one
-    // appearance change for the landlady naming Body and Outfit. Two cards come up ("Body: …" and "Outfit: …"), each
-    // composed alone; approving Outfit leaves Body pending; Looks is asked once, after the Body card is approved too.
+    // ---- M2 appearance cards: in a fresh Riverton chat at 17:00 in the common room, the (auto) tracker reports two
+    // add items for the landlady (notes and outfit). One card per target ("Notes: …" and "Outfit: …"); both are
+    // engine-composed (no fields rewrite, no Looks-summary call); approving Outfit leaves Notes pending.
     {
         const pickedWorld = await page.evaluate(() => SillyTavern.getContext().extensionSettings.worldscrawl.world);
         await page.evaluate(() => { const s = document.getElementById('worldscrawl_world'); s.value = 'riverton'; s.dispatchEvent(new Event('change')); });
@@ -9,7 +9,7 @@
         await settle(4000);
         await page.evaluate(async () => {
             const c = SillyTavern.getContext(), now = Date.now();
-            c.extensionSettings.worldscrawl.moveMode = 'buttons'; // no intent call on the player's line: the queue is the story and the compose calls
+            c.extensionSettings.worldscrawl.moveMode = 'buttons'; // no intent call on the player's line: the queue is the story
             c.chat.push({ name: c.name1, is_user: true, mes: 'I come in out of the rain.', send_date: now, swipe_id: 0, extra: { worldscrawl_intent_checked: true } },
                 { name: c.name2, is_user: false, mes: 'The common room is warm.', send_date: now, swipe_id: 0, swipes: ['The common room is warm.'], swipe_info: [{ extra: {} }],
                     extra: { worldscrawl_mid: `m${now}`, worldscrawl_location: 'riverton:drowned_rat/common_room' } });
@@ -24,35 +24,35 @@
             await settle(4000);
         };
         await fcTurn('[wait] 9h', [{ content: 'The evening crowd drifts in.' }]);
-        const castNow = await (await stFetch('/cast?world=riverton')).json();
-        const hk = castNow.npcs?.find(x => x.id === 'hesk') ?? {};
-        const COMPOSED = JSON.stringify({ body: `${hk.body} Rainwater drips from her braids.`, outfit: `${hk.outfit} Everything is soaked through.` });
-        const SOAKED = JSON.stringify({ place: null, people: [{ id: 'hesk', action: 'appearance', intent: 'soaked by the rain', fields: 'body, outfit', lasts: '', scope: 'light', why: 'one detail each' }], wait: null });
+        const SOAKED = JSON.stringify({ place: null, people: [
+            { id: 'hesk', action: 'appearance', intent: 'soaked by the rain', op: 'add', target: 'appearance.notes', text: 'Rainwater drips from her braids.', lasts: '', why: 'her hair' },
+            { id: 'hesk', action: 'appearance', intent: 'soaked by the rain', op: 'add', target: 'outfit.note', text: 'Everything is soaked through.', lasts: '', why: 'her clothes' },
+        ], wait: null });
         const STORY = 'The landlady comes in from the yard, soaked by the rain, her braids dripping.';
-        await fcTurn('I nod to her.', [{ content: STORY }, { kind: 'tracker', content: SOAKED }, { content: COMPOSED, after: true }, { content: COMPOSED, after: true }]);
+        await fcTurn('I nod to her.', [{ content: STORY }, { kind: 'tracker', content: SOAKED }]);
         const fcFrom = (await reqsOf('all')).length;
         const fcState = () => page.evaluate(() => {
             const ch = SillyTavern.getContext().chat, i = ch.length - 1;
             const os = (ch[i].extra?.worldscrawl_npc ?? []).filter(s => s.type === 'npc_appearance');
             const cards = [...document.querySelectorAll(`#chat .mes[mesid="${i}"] .worldscrawl_npcpending`)].map(e => e.textContent);
-            return { os: os.map(o => ({ f: o.candidate?.fields ?? o.committed?.fields, phase: o.candidate?.phase ?? null, kept: !!o.committed })), cards };
+            return { os: os.map(o => ({ t: o.candidate?.target ?? o.committed?.target ?? o.target, op: o.candidate?.op ?? o.committed?.op ?? o.op, phase: o.candidate?.phase ?? null, kept: !!o.committed })), cards };
         });
         const s1 = await fcState();
-        check('4-G: one tracker change to Body and Outfit makes two cards, "Body: …" and "Outfit: …", both up for review',
-            s1.os.length === 2 && s1.os.every(o => o.phase === 'review') && s1.cards.some(t => /Body: Proposed person change:/.test(t)) && s1.cards.some(t => /Outfit: Proposed person change:/.test(t)), JSON.stringify(s1));
-        const asked = (await reqsOf()).filter(r => r.messages.some(m => /^(Edit|Rewrite) (body|outfit) for /m.test(String(m.content)))).map(r => r.messages.map(m => String(m.content)).join('\n').match(/^(Edit|Rewrite) (body, outfit|body|outfit) for /m)?.[2]);
-        check('4-G: each card was composed alone (one call for body, one for outfit)', asked.length === 2 && asked.includes('body') && asked.includes('outfit'), JSON.stringify(asked));
+        check('M2: one card per target, "Notes: …" and "Outfit: …", both up for review',
+            s1.os.length === 2 && s1.os.every(o => o.phase === 'review') && s1.cards.some(t => /Notes: Proposed person change:/.test(t)) && s1.cards.some(t => /Outfit: Proposed person change:/.test(t)), JSON.stringify(s1));
+        check('deleted: a leftover no longer opens two Body/Outfit field cards',
+            !s1.cards.some(t => /Body: Proposed person change:/.test(t)), JSON.stringify(s1.cards));
+        const asked = (await reqsOf()).filter(r => r.messages.some(m => /^(Edit|Rewrite) (body|outfit) for /m.test(String(m.content)) || /Looks line/.test(String(m.content))));
+        check('M2: a set/add with text is engine-composed (no fields rewrite, no Looks-summary call)', asked.length === 0, JSON.stringify(asked.map(r => r.messages.map(m => String(m.content).slice(0, 80)))));
         await page.locator('.worldscrawl_npcpending', { hasText: 'Outfit: Proposed person change:' }).locator('.worldscrawl_card_btn', { hasText: 'Approve' }).click(); await settle(2000);
         const s2 = await fcState();
-        check('4-G: approving Outfit keeps it and leaves the Body card pending', s2.os.find(o => o.f === 'outfit')?.kept && s2.os.find(o => o.f === 'body')?.phase === 'review' && s2.cards.length === 1 && /Body:/.test(s2.cards[0]), JSON.stringify(s2));
-        // Review round 1: keeping Outfit does not make the Body card stale: one Approve keeps its composed text, no compose call; then Looks once.
-        await queue([{ content: '{"looks":"a big woman with dripping copper braids"}' }]);
-        await page.locator('.worldscrawl_npcpending', { hasText: 'Body: Proposed person change:' }).locator('.worldscrawl_card_btn', { hasText: 'Approve' }).click(); await settle(2500);
+        check('M2: approving Outfit keeps it and leaves the Notes card pending', s2.os.find(o => o.t === 'outfit.note')?.kept && s2.os.find(o => o.t === 'appearance.notes')?.phase === 'review' && s2.cards.length === 1 && /Notes:/.test(s2.cards[0]), JSON.stringify(s2));
+        await page.locator('.worldscrawl_npcpending', { hasText: 'Notes: Proposed person change:' }).locator('.worldscrawl_card_btn', { hasText: 'Approve' }).click(); await settle(2500);
         const s3 = await fcState();
         const fcAll = (await reqsOf('all')).slice(fcFrom);
         const looksCalls = fcAll.filter(r => r.messages.some(m => /Looks line/.test(String(m.content)))).length;
-        const moreCompose = fcAll.filter(r => r.messages.some(m => /^(Edit|Rewrite) (body|outfit) for /m.test(String(m.content)))).length;
-        check('4-G: one Approve keeps the Body card (no third compose call: two in all); Looks asked once, after the last card', s3.os.every(o => o.kept) && looksCalls === 1 && moreCompose === 0, JSON.stringify({ s3, looksCalls, moreCompose }));
+        const moreCompose = fcAll.filter(r => r.messages.some(m => /^(Edit|Rewrite) (body|outfit) for /m.test(String(m.content)) || /full-scope rewrite/.test(String(m.content)))).length;
+        check('M2: one Approve keeps the Notes card; Looks is assembled (no Looks-summary or rewrite call)', s3.os.every(o => o.kept) && looksCalls === 0 && moreCompose === 0, JSON.stringify({ s3, looksCalls, moreCompose }));
         await page.evaluate(m => { SillyTavern.getContext().extensionSettings.worldscrawl.moveMode = m; }, fcWas);
         await page.evaluate(id => { const s = document.getElementById('worldscrawl_world'); s.value = id; s.dispatchEvent(new Event('change')); }, pickedWorld ?? '');
         await settle(2000);

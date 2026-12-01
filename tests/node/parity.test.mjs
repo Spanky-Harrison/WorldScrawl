@@ -34,7 +34,9 @@ test('approve binds the reviewed fields and does not call the model; undo does n
     const approved = decideNpc(chat, owner.identity, owner.decisionRev, 'approve', { token: owner.candidate.token, elapsed: 0 });
     assert.equal(approved.ok, true);
     assert.equal(calls, 0, 'approve does not call the model');
-    assert.equal(owner.committed.layer.body, 'a towering woman');
+    assert.equal(owner.committed.text, 'a towering woman');
+    assert.equal(owner.committed.op, 'set');
+    assert.equal(owner.committed.target, 'appearance.notes');
     const again = decideNpc(chat, owner.identity, owner.decisionRev - 1, 'approve', { token: 'nope' });
     assert.equal(again.stale, true);
     const play = npcAt(chat, 0, cast, 'hesk', clock);
@@ -49,21 +51,20 @@ test('approve binds the reviewed fields and does not call the model; undo does n
     assert.equal(after.body, 'sturdy');
 });
 
-test('unknown combination failure stays unresolved and does not keep a removed effect', async () => {
-    const a = makeOwner({ id: 'hesk', intent: 'gnoll', fields: 'body', start: 0, lasts: 120, message: 'm', swipe: 0 }); a.v = 2; // as addNpcStamp stores it
-    const b = makeOwner({ id: 'hesk', intent: 'centaur', fields: 'body', start: 0, lasts: 60, message: 'm', swipe: 0 }); b.v = 2; // as addNpcStamp stores it
-    a.committed = { kind: 'appearance', intent: 'gnoll', fields: 'body', layer: {} };
-    b.committed = { kind: 'appearance', intent: 'centaur', fields: 'body', layer: {} };
+test('two overlapping temporary sets: the latest wins, and turning the later one off shows the earlier (no model)', async () => {
+    const a = makeOwner({ id: 'hesk', op: 'set', target: 'appearance.notes', text: 'a gnoll frame', intent: 'gnoll', start: 0, lasts: 120, message: 'm', swipe: 0 }); a.v = 2;
+    const b = makeOwner({ id: 'hesk', op: 'set', target: 'appearance.notes', text: 'a centaur barrel', intent: 'centaur', start: 0, lasts: 60, message: 'm', swipe: 0 }); b.v = 2;
+    a.committed = { kind: 'appearance', op: 'set', target: 'appearance.notes', text: 'a gnoll frame', intent: 'gnoll' };
+    b.committed = { kind: 'appearance', op: 'set', target: 'appearance.notes', text: 'a centaur barrel', intent: 'centaur' };
     a.contentId = 'c_gnoll'; b.contentId = 'c_centaur';
     a.candidate = null; b.candidate = null;
     const { chat } = chatWith([a, b]);
     const overlapped = npcAt(chat, 0, cast, 'hesk', () => ({ elapsed: 0 }));
-    assert.equal(overlapped.appearanceHow, 'pending');
-    assert.equal(overlapped.body, '');
+    assert.equal(overlapped.appearanceHow, 'engine');
+    assert.equal(overlapped.body, 'a centaur barrel');
     b.off = true;
     const left = npcAt(chat, 0, cast, 'hesk', () => ({ elapsed: 0 }));
-    assert.equal(left.body, '', 'an intent with no layer text stays unresolved rather than showing a removed line');
-    assert.equal(left.looks, '');
+    assert.equal(left.body, 'a gnoll frame', 'the earlier set shows again when the later owner is turned off');
 });
 
 test('both expiry orders and an earlier lasting removal recompute without that contribution', () => {
@@ -95,8 +96,8 @@ test('a lasting baseline replacement is one replay step and a temp does not ente
     temp.candidate = null;
     const { chat } = chatWith([base, temp]);
     const live = npcAt(chat, 0, cast, 'hesk', () => ({ elapsed: 0 }));
-    assert.equal(live.appearanceHow, 'pending', 'two body operations without a stored combination stay unresolved');
-    assert.equal(live.body, '');
+    assert.equal(live.appearanceHow, 'engine');
+    assert.equal(live.body, 'broader shoulders, sweaty');
     assert.equal(live.lasting.unresolved, false);
     assert.equal(live.lasting.body, 'broader shoulders');
     assert.equal(live.pinned.body, 'sturdy');
@@ -138,7 +139,7 @@ test('player undo of the only name stamp drops named; a second memory keeps met;
     decideNpc(chat, chat[0].extra.worldscrawl_npc[0].identity, chat[0].extra.worldscrawl_npc[0].decisionRev, 'undo', {});
     const still = npcAt(chat, 0, cast, 'hesk');
     assert.equal(still.rel.player.state, 'met');
-    chat[0].extra.worldscrawl_npc.push({ type: 'npc_appearance', v: 2, id: 'hesk', owner: 'app', swipe: 0, start: 0, lasts: 60, contentId: 'capp', candidate: null, identity: { owner: 'app', message: 'x', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, decisionRev: 1, committed: { kind: 'appearance', intent: 'taller', fields: 'body', layer: { body: 'a towering woman' } } });
+    chat[0].extra.worldscrawl_npc.push({ type: 'npc_appearance', v: 2, id: 'hesk', owner: 'app', swipe: 0, start: 0, lasts: 60, contentId: 'capp', candidate: null, identity: { owner: 'app', message: 'x', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, decisionRev: 1, committed: { kind: 'appearance', op: 'set', target: 'appearance.notes', text: 'a towering woman', intent: 'taller' } });
     const during = npcAt(chat, 0, cast, 'hesk', () => ({ elapsed: 0 }));
     assert.equal(during.body, 'a towering woman');
     assert.equal(during.rel.player.state, 'met');
@@ -147,36 +148,33 @@ test('player undo of the only name stamp drops named; a second memory keeps met;
     assert.equal(expired.rel.player.state, 'met');
 });
 
-test('recompose of an unknown pair calls the model once and does not add an owner', async () => {
+test('recompose of an uncached full-scope rewrite calls the model once and does not add an owner', async () => {
     const fs = await import('node:fs');
     const ext = await import('../../extension/index.js');
     ext.setPrompts(JSON.parse(fs.readFileSync(new URL('../../plugin/prompts/default.json', import.meta.url), 'utf8')));
     let calls = 0;
-    globalThis.SillyTavern.getContext().generateRaw = async (args) => {
+    globalThis.SillyTavern.getContext().generateRaw = async () => {
         calls++;
-        if (String(args.prompt).includes('Looks')) return '{"looks":"tall copper braids"}';
-        return '{"body":"a gnoll frame","outfit":"wool"}';
+        return '{"appearance":{"gist":"a hyena-headed woman","notes":"a gnoll frame"}}';
     };
-    const a = makeOwner({ id: 'hesk', intent: 'gnoll', fields: 'body', start: 0, lasts: null, message: 'm', swipe: 0 }); a.v = 2; // as addNpcStamp stores it
-    const b = makeOwner({ id: 'hesk', intent: 'scarred', fields: 'body', start: 0, lasts: null, message: 'm', swipe: 0 }); b.v = 2; // as addNpcStamp stores it
-    for (const o of [a, b]) {
-        o.committed = { kind: 'appearance', intent: o.intent, fields: 'body', layer: {} };
-        o.contentId = `c_${o.intent}`;
-        o.candidate = null;
-    }
-    const { chat } = chatWith([a, b]);
+    const a = makeOwner({ id: 'hesk', op: 'full', intent: 'turned into a gnoll', start: 0, lasts: 240, message: 'm', swipe: 0 }); a.v = 2;
+    a.committed = { kind: 'appearance', op: 'full', intent: 'turned into a gnoll' };
+    a.contentId = 'c_gnoll';
+    a.candidate = null;
+    const { chat } = chatWith([a]);
     const before = chat[0].extra.worldscrawl_npc.length;
     const res = await recompose(chat, { npc: 'hesk', swipe: 0, baseline: { body: 'sturdy', outfit: 'wool' }, name: 'Hesk', elapsed: 0 });
-    assert.equal(res.called, true);
+    assert.equal(res.called, true, res.error);
+    assert.equal(calls, 1, 'one full-scope call; Looks is assembled, no looks_summary');
     assert.equal(chat[0].extra.worldscrawl_npc.length, before);
     const play = npcAt(chat, 0, cast, 'hesk', () => ({ elapsed: 0 }));
+    assert.equal(play.appearance?.gist, 'a hyena-headed woman');
     assert.equal(play.body, 'a gnoll frame');
-    assert.equal(play.outfit, 'wool');
 });
 
 test('framesOf replay is stable when the in-memory person is dropped', () => {
     const owner = makeOwner({ id: 'hesk', intent: 'taller', fields: 'body', layer: { body: 'a towering woman' }, start: 0, lasts: null, message: 'm', swipe: 0 }); owner.v = 2; // as addNpcStamp stores it
-    owner.committed = { kind: 'appearance', intent: 'taller', fields: 'body', layer: { body: 'a towering woman' } };
+    owner.committed = { kind: 'appearance', op: 'set', target: 'appearance.notes', text: 'a towering woman', intent: 'taller' };
     owner.contentId = 'c_tall';
     owner.candidate = null;
     const chat = [{ mes: 'x', swipe_id: 0, extra: { worldscrawl_npc: [owner] } }];
