@@ -743,6 +743,7 @@ test('kept change Edit: the review card\'s Body editor; Approve edited saves typ
     assert.match(doc.querySelector('.worldscrawl_npcchange').textContent, /Character changed here/);
 
     // An intent-only edit of a set with text is engine-composed; the committed text stays until the notes box changes.
+    // Deleted: editing the Change line no longer starts a fields rewrite, so there is no late fill to discard.
     prompts.length = 0;
     c.generateRaw = async () => 'not json';
     byText(doc, '.worldscrawl_card_btn', 'Edit').click();
@@ -752,24 +753,8 @@ test('kept change Edit: the review card\'s Body editor; Approve edited saves typ
     byText(doc, '.worldscrawl_card_btn', 'Approve edited').click();
     await flush();
     assert.equal(o.committed.text, 'a cropped frame');
+    assert.equal(o.candidate, null);
     assert.equal(prompts.length, 0, 'deleted: a set with text does not ask the model when the intent line is edited');
-
-    o.candidate = null;
-    let release;
-    c.generateRaw = () => new Promise(r => { release = r; });
-    renderPatchCards();
-    byText(doc, '.worldscrawl_card_btn', 'Edit').click();
-    await flush();
-    const again = doc.querySelector('.worldscrawl_npc_intent');
-    again.value = 'taller still';
-    again.dispatchEvent({ type: 'input' });
-    byText(doc, '.worldscrawl_card_btn', 'Approve edited').click();
-    await flush();
-    const dropped = await scene.settleNpc(c.chat, o.identity, o.decisionRev, 'discard', {});
-    release('{"body":"late crop","outfit":"wool"}');
-    await flush();
-    assert.equal(dropped.ok, true);
-    assert.equal(o.committed.text, 'a cropped frame');
     assert.equal(JSON.stringify(c.chat[0].extra.worldscrawl_compose ?? {}).includes('late crop'), false);
 });
 
@@ -1100,8 +1085,9 @@ test('Edit shows the proposed Body and Outfit text; Approve edited commits exact
     assert.equal(next.decisionRev, rev + 1, 'the second click is ignored');
     assert.equal(next.candidate, null);
     assert.equal(next.committed.text, 'A hulking grey gnoll with a scar through one eyebrow.');
+    assert.equal(next.committed.op, 'set');
     assert.equal(next.committed.target, 'appearance.notes', 'an untouched outfit is not pinned');
-    assert.equal(next.committed.fields, 'body');
+    assert.equal(next.committed.fields, undefined, 'deleted: a committed change is op/target/text, not a fields list');
     assert.equal(next.committed.edited, true);
     assert.equal(next.committed.why, 'text edited by you');
     assert.equal(next.lasts, null);
@@ -1351,14 +1337,15 @@ test('a person expiry crossed by a wait: the wait summary names her, one engine 
     const at = c.chat.length - 1;
     model(c, prompts, {
         tracker: '{"place": null, "people": [{"id": "hesk", "action": "appearance", "intent": "turned back into a woman", "fields": "body", "scope": "heavy", "why": "the gnoll shape is gone"}], "wait": null}',
-        fields: '{"body":"sturdy","outfit":"wool"}',
+        fields: '{"appearance":{"gist":"a sturdy landlady with copper braids","notes":"sturdy"},"outfit":{"note":"wool"}}',
     });
     await onStorySwipe(at);
     const trackerPrompt = prompts.tracker?.[0];
     assert.match(trackerPrompt, /Already done by the game \(not new changes; do not report them\):\nThe landlady \[p[0-9a-z]+\]: The temporary change "turned into a gnoll" on the landlady ran out; the game already changed them back\. The Body and Outfit listed above are the result\./);
     assert.doesNotMatch(trackerPrompt.split('\n\nPlayer:')[0], /Hesk|\[hesk\]/, 'the engine part; the story is the story');
-    assert.ok(prompts.some(p => /turned back into a woman \[body\]/.test(p)), 'the proposal really went through the fill');
-    assert.match(trackerPrompt, /anything under "Already done by the game" has already been applied \(the Body and Outfit above are the result\)/);
+    assert.equal(prompts.filter(p => /turned back into a woman \[body\]/.test(p)).length, 0, 'deleted: no fields-ask [body] prompt');
+    assert.ok(prompts.some(p => /full-scope rewrite/.test(p)), 'the heavy leftover is a full rewrite');
+    assert.match(trackerPrompt, /anything under "Already done by the game" has already been applied \(the appearance listed above is the result\)/);
     assert.equal((reply.extra[NPC_KEY] ?? []).some(s => s.type === 'npc_appearance'), false, 'the no-op proposal is not left Waiting on you');
     assert.ok(callNotes(reply).some(n => n.kind === 'npc_appearance' && n.status === 'skipped' && /no change: the result matches how Hesk looks now/.test(n.reason)), JSON.stringify(callNotes(reply)));
     const doc = makeDoc();
@@ -1424,7 +1411,9 @@ test('the expiry notice Edit: Body/Outfit boxes like the person card, Approve ed
     const o = mine[0];
     assert.equal(o.candidate, null);
     assert.equal(o.committed.text, 'sturdy, with a few coarse gnoll hairs still clinging to her forearms');
-    assert.equal(o.committed.fields, 'body');
+    assert.equal(o.committed.op, 'set');
+    assert.equal(o.committed.target, 'appearance.notes');
+    assert.equal(o.committed.fields, undefined, 'deleted: a committed change is op/target/text, not a fields list');
     assert.equal(o.committed.edited, true);
     assert.equal(o.by, 'player');
     assert.equal(o.lasts, null);
@@ -1640,7 +1629,7 @@ test('GUI Changes stale: a card drawn before the note changed in the chat writes
 
 test('GUI Changes: a person review Edit → Approve edited commits the typed Body (the chat card handler, no fields call)', async () => {
     const { c, prompts } = boot();
-    const o = appearance({ intent: 'turned into a gnoll', fields: 'body', layer: {}, owner: 'gui1' });
+    const o = appearance({ intent: 'turned into a gnoll', fields: 'body', layer: { body: 'a furred gnoll' }, owner: 'gui1' });
     c.chat = [msg([o])];
     c.generateRaw = async (args) => { const p = String(args?.prompt ?? ''); prompts.push(p); return '{"appearance":{"gist":"a grey-eyed gnoll","notes":"a furred gnoll"},"outfit":{"note":"wool"}}'; };
     const filled = await scene.fillCandidate(c.chat, o.identity, { baseline: { body: 'sturdy', outfit: 'wool' }, name: 'Hesk', elapsed: 0 });
