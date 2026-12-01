@@ -5,13 +5,15 @@
 // io: { load() -> GET /cast, outline() -> POST /edit/outline, save(npc, original, originalFile), del({id, file}),
 //       play() -> this chat's npcs (map state) or null, placeName(a), showPlace(a), showMessage(i), exportNpc(id, update), changed(),
 //       inspect() -> map state's npc_inspect {who, narrator, unsaved, threshold}, chatAt() -> {msg, swipe} of the latest message, chatEdit(id, stamps, at) -> {ok, error}, highlight(addresses),
-//       decideNpc({identity, decisionRev, action, card, ref, seen, values, to}) -> {ok, error, stale} (a Changes card click, run by the chat's card handler) }
+//       decideNpc({identity, decisionRev, action, card, ref, seen, values, to}) -> {ok, error, stale} (a Changes card click, or a modifier-row Undo, run by the chat's card handler),
+//       rewriteGist({id}) -> {ok, error} (one model call, then an Approve card), splitFeatures({name, notes, features}) -> {ok, features, notes, error} }
 import { BUILDS, SIZES } from '../shared/npc.mjs';
+import { suggestGistFrom } from '../shared/npc.mjs';
 import { unconfirmedKey, permanentProblem, liveSchedule, mightText, placeResolver, mightOptionsShown, toggleRowKind, formWarnings, MIGHT_HELP, IMPORTANCE_HELP, OFFMAP_HELP } from './castdata.mjs';
 import { castRows, filterRows, formFromRecord, recordFromForm, formProblems, slugFor, playSummary, stampRows, DISPOSITIONS, IMPORTANCE, recordChanges, chatStamps, chatStampLines, whyRows, activeFounds, permanentSchedule, cardAppearance, resolvedCard, editSeed, authoringChanges } from './castdata.mjs';
 import { pickField, pickList, pathOf } from './picker.mjs';
 import { stampCard } from './castdata.mjs';
-import { renderCard } from './card.mjs';
+import { renderCard, cardButton, noticeRow } from './card.mjs';
 import { openCardEditor, closeCardEditor, editorOpen, editorValues } from './cardedit.mjs';
 
 export function castPanel(doc, io) {
@@ -138,9 +140,17 @@ export function castPanel(doc, io) {
         const tbl = $('table', { class: `resolved${cls ? ` ${cls}` : ''}` });
         for (const row of cardRows) {
             const changed = /message #|effect:|this chat|created in this chat/.test(row.source ?? '');
-            tbl.append($('tr', { 'data-key': row.key }, $('th', {}, row.key), $('td', {},
-                $('div', { class: 'val' }, row.value ?? ''),
-                row.source ? $('div', { class: `src${row.source === 'cast file' ? ' own' : ''}${row.stale ? ' stale' : ''}${row.pending ? ' pending' : ''}` }, ...(changed ? [$('span', { class: 'patchmark', title: 'changed in this chat' })] : []), row.source) : null)));
+            const acts = [];
+            if (row.rewriteGist) {
+                acts.push($('button', { type: 'button', class: 'crumb cast-rewrite-gist', title: 'Ask for a new Looks line from the current features, then Approve it', onclick: () => { const who = rows.find(x => x.key === selKey); return io.rewriteGist?.({ id: who?.id || who?.play?.id }); } }, 'Rewrite gist'));
+            }
+            if (row.undo && row.identity) {
+                acts.push(noticeRow(doc, [cardButton(doc, 'Undo', () => io.decideNpc?.({ identity: row.identity, decisionRev: row.decisionRev, action: 'undo' }), 'Undo this appearance change', true, { after: () => io.changed?.() })]));
+            }
+            tbl.append($('tr', { 'data-key': row.key, ...(row.modifier ? { 'data-modifier': row.target || '1', 'data-op': row.op || '' } : {}) }, $('th', {}, row.key), $('td', {},
+                $('div', { class: 'val' }, row.value ?? '', row.stale ? $('span', { class: 'cast-stale', title: 'A lasting change made the authored gist out of date' }, ' stale') : null),
+                row.source ? $('div', { class: `src${row.source === 'cast file' ? ' own' : ''}${row.stale ? ' stale' : ''}${row.pending ? ' pending' : ''}` }, ...(changed ? [$('span', { class: 'patchmark', title: 'changed in this chat' })] : []), row.source) : null,
+                ...acts)));
         }
         return tbl;
     }
@@ -152,7 +162,7 @@ export function castPanel(doc, io) {
         return places.length ? [$('b', {}, 'Schedule'), $('ul', { class: 'cast-sched' }, ...places)] : [];
     }
     function appearanceRetry(play) {
-        if (!play || (play.appearanceHow !== 'pending' && play.looksHow !== 'pending' && play.looksHow !== 'failed')) return null;
+        if (!play || (play.appearanceHow !== 'pending' && play.appearanceHow !== 'failed')) return null;
         const job = play.appearanceJob;
         const working = job?.status === 'working';
         const why = job?.reason ? $('div', { class: 'cast-pending' }, job.reason) : null;
@@ -176,13 +186,11 @@ export function castPanel(doc, io) {
         box.hidden = false;
         const app = cardAppearance(rec, play);
         const pending = play.appearanceHow === 'pending';
-        const summaryPending = !pending && (play.looksHow === 'pending' || play.looksHow === 'failed');
-        const line = (label, text) => $('div', {}, $('b', {}, label), ' ', pending ? 'pending rebuild' : (label === 'Looks' && summaryPending ? 'pending summary' : (text || '—')));
-        const stale = pending && ['looks', 'body', 'outfit'].some(k => (play[k] ?? '') !== (play.base?.[k] ?? ''));
-        box.replaceChildren(...[$('b', {}, 'Narrator now (read-only)'), line('Looks', app.looks), line('Body', app.body), line('Outfit', app.outfit),
-            pending ? $('div', { class: 'cast-pending' }, 'pending rebuild — not narrator text yet') : null,
+        const line = (label, text) => $('div', {}, $('b', {}, label), ' ', pending ? 'pending rewrite' : (text || '—'), label === 'Looks' && play.staleGist && !pending ? $('span', { class: 'cast-stale' }, ' stale') : null);
+        box.replaceChildren(...[$('b', {}, 'Narrator now (read-only)'), line('Looks', app.looks), line('Notes', app.body), line('Outfit', app.outfit),
+            pending ? $('div', { class: 'cast-pending' }, 'pending rewrite — not narrator text yet') : null,
             appearanceRetry(play),
-            stale ? $('div', { class: 'muted' }, 'An older preview is stale.') : null].filter(Boolean)); // native replaceChildren writes null as "null"
+            play.staleGist && !pending ? $('button', { type: 'button', class: 'crumb cast-rewrite-gist', onclick: () => io.rewriteGist?.({ id: play.id }) }, 'Rewrite gist') : null].filter(Boolean)); // native replaceChildren writes null as "null"
     }
     function permanentBox(r) {
         const founds = r.play ? activeFounds(r.play) : [];
@@ -376,6 +384,79 @@ export function castPanel(doc, io) {
             draw();
             return box;
         };
+
+        let gistFromDirty = (f.gistFrom ?? []).length > 0;
+        let gistFromDraw = () => {};
+        const featuresObj = () => Object.fromEntries((f.features ?? []).filter(r => r.key && r.text).map(r => [String(r.key).trim(), r.text]));
+        const gistFromRow = () => {
+            const box = $('div', { class: 'cf-gistfrom' });
+            gistFromDraw = () => {
+                const keys = [...new Set([...(f.features ?? []).map(r => String(r.key || '').trim()).filter(Boolean)])];
+                if (!gistFromDirty) f.gistFrom = suggestGistFrom(f.looks, featuresObj());
+                const selected = new Set((f.gistFrom ?? []).map(String));
+                box.replaceChildren($('div', { class: 'muted' }, 'Which feature keys the Looks line is written from. Suggested from overlapping words; you can change it. A lasting change to one of these marks the gist stale.'),
+                    ...(keys.length ? keys.map(k => {
+                        const cb = $('input', { type: 'checkbox', 'data-key': k });
+                        cb.checked = selected.has(k);
+                        cb.addEventListener('change', () => {
+                            gistFromDirty = true;
+                            f.gistFrom = [...box.querySelectorAll('input[type=checkbox]')].filter(x => x.checked).map(x => x.getAttribute('data-key'));
+                        });
+                        return $('label', { class: 'cf-check cf-gistfrom-key' }, cb, ` ${k}`);
+                    }) : [$('div', { class: 'muted' }, 'Add features, then this can suggest which ones the Looks line is written from.')]));
+            };
+            gistFromDraw();
+            return $('div', { class: 'cf-row', 'data-field': 'gistFrom' }, $('label', { class: 'pf-label' }, 'Written from'), box);
+        };
+        const splitFeaturesRow = () => {
+            const preview = $('div', { class: 'cf-split-preview' });
+            const btn = $('button', { type: 'button', class: 'crumb cf-splitbtn', title: 'One model call that turns prose notes into feature keys. Nothing is written until you Approve.' }, 'Split into features');
+            btn.addEventListener('click', async () => {
+                if (btn.disabled) return;
+                btn.disabled = true; btn.textContent = 'Splitting…';
+                try {
+                    const res = await io.splitFeatures?.({ name: f.name, notes: f.body, features: featuresObj() });
+                    if (!res?.ok) { preview.replaceChildren($('div', { class: 'muted' }, res?.error || 'Open a chat in SillyTavern to split notes with the model.')); return; }
+                    const proposed = { ...(res.features ?? {}) };
+                    let remainder = res.notes ?? '';
+                    const render = (editing = false) => {
+                        const body = editing
+                            ? $('textarea', { class: 'pf-input cf-split-edit', rows: '6' }, Object.entries(proposed).map(([k, v]) => `${k}: ${v}`).join('\n') + (remainder ? `\nnotes: ${remainder}` : ''))
+                            : $('pre', { class: 'cf-split-text' }, Object.entries(proposed).map(([k, v]) => `${k}: ${v}`).join('\n') + (remainder ? `\n\nRemaining notes:\n${remainder}` : ''));
+                        const apply = () => {
+                            if (editing) {
+                                const text = preview.querySelector('textarea')?.value ?? '';
+                                Object.keys(proposed).forEach(k => delete proposed[k]);
+                                remainder = '';
+                                for (const line of text.split('\n')) {
+                                    const m = /^([^:]+):\s*(.*)$/.exec(line);
+                                    if (!m) continue;
+                                    const k = m[1].trim(), v = m[2].trim();
+                                    if (!k) continue;
+                                    if (k === 'notes') remainder = v;
+                                    else proposed[k] = v;
+                                }
+                            }
+                            for (const [k, v] of Object.entries(proposed)) {
+                                const row = (f.features ??= []).find(r => r.key === k);
+                                if (row) row.text = v; else f.features.push({ key: k, text: v });
+                            }
+                            if (remainder !== undefined && remainder !== null) f.body = remainder;
+                            preview.replaceChildren();
+                            gistFromDirty = false;
+                            ed.el = buildForm(ed); drawDetail();
+                        };
+                        preview.replaceChildren(
+                            $('div', { class: 'muted' }, 'Proposed feature keys (nothing is written until you approve):'), body,
+                            $('button', { type: 'button', class: 'crumb cf-split-approve', onclick: apply }, 'Approve'),
+                            editing ? null : $('button', { type: 'button', class: 'crumb cf-split-adjust', onclick: () => render(true) }, 'Adjust'),
+                            $('button', { type: 'button', class: 'crumb cf-split-discard', onclick: () => preview.replaceChildren() }, 'Discard'));
+                    };
+                    render(false);
+                } finally { btn.disabled = false; btn.textContent = 'Split into features'; }
+            });
+            return $('div', { class: 'cf-row cf-split', 'data-field': 'split' }, $('label', { class: 'pf-label' }, 'Split'), $('div', {}, $('div', { class: 'muted' }, 'Turn prose notes into feature keys. The model suggests; Approve writes them into this form, not the file, until you save.'), btn, preview));
+        };
         const labelled = (key, label, box) => $('div', { class: 'cf-row', 'data-field': key }, $('label', { class: 'pf-label' }, label, badge(key)), box);
         form.append(section('identity', 'Identity', 'Always fed while they are here: the name the player knows them by, pronouns, kind (when not human), role and who they are.'),
             fieldRow('name', 'Name', text('name')), fieldRow('id', 'Id', idIn, 'The cast file name. Lowercase, like old-tam.'),
@@ -394,8 +475,10 @@ export function castPanel(doc, io) {
             fieldRow('height', 'Height (inches)', text('height', { ph: '71' })), fieldRow('build', 'Build', sel('build', BUILDS, '(not set)')),
             fieldRow('build_detail', 'Build detail', text('build_detail', { ph: 'broad through the shoulders' })), fieldRow('gait', 'Gait', text('gait', { ph: 'a heavy, unhurried walk' })),
             labelled('features', 'Features', rowList('features', [{ k: 'key', ph: 'hair' }, { k: 'text', ph: 'two thick copper braids' }], { key: '', text: '' }, 'Add feature')),
+            gistFromRow(),
             labelled('marks', 'Marks', rowList('marks', [{ k: 'at', ph: 'area (eye_l, forearm_r…)', title: 'Where on the body: a body area, as text for now' }, { k: 'text', ph: 'a thin white scar' }], { id: '', at: '', text: '' }, 'Add mark')),
             fieldRow('body', 'Notes', text('body', { area: true, ph: 'Physical only: build, age, face, hair, marks' })),
+            splitFeaturesRow(),
             labelled('worn', 'Worn', rowList('worn', [{ k: 'garment', ph: 'garment (dress)' }, { k: 'color', ph: 'color' }, { k: 'material', ph: 'material' }, { k: 'note', ph: 'note' }], { garment: '', text: '', color: '', material: '', note: '', where: '', rest: {} }, 'Add worn item')),
             labelled('carried', 'Carried', rowList('carried', [{ k: 'text', ph: 'a ring of iron keys' }, { k: 'where', ph: 'hanging from her belt' }], { garment: '', text: '', color: '', material: '', note: '', where: '', rest: {} }, 'Add carried item')),
             fieldRow('outfit', 'Outfit note', text('outfit', { area: true, ph: 'What they usually wear and carry, in a sentence' })),
@@ -524,6 +607,7 @@ export function castPanel(doc, io) {
                 $('button', { type: 'button', class: 'crumb', onclick: () => reviewBox.replaceChildren() }, 'Back')));
         }
         function check() {
+            gistFromDraw?.();
             reviewBox.replaceChildren();
             const places = chatMode ? null : new Set(data?.places ?? []);
             const ids = chatMode ? new Set() : takenIds(ownId());

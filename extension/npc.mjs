@@ -5,9 +5,9 @@
 import { npc, render as P } from './shared.mjs';
 import { capFirst, knows, shownName } from './names.mjs';
 import { durationWords } from './words.mjs';
-import { APPEARANCE_FIELDS, alreadyShown, appearanceFieldsChanged, appearanceIntent, effectFields, effectSetKey, judgeAppearance, junkAppearanceIntent, noopAppearance, resolveAppearance, rebuildInputs, readAppearanceAnswer, sameAppearanceBase, planAppearanceRebuild, acceptAppearanceRebuild, classifyAppearanceReply, planLooksSummary, acceptLooksSummary, looksInputKey } from './npceffects.mjs';
+import { APPEARANCE_FIELDS, alreadyShown, appearanceFieldsChanged, appearanceIntent, judgeAppearance, junkAppearanceIntent, noopAppearance, readAppearanceAnswer, sameAppearanceBase, classifyAppearanceReply, featureText, renderValue, firstClause, suggestGistFrom } from './npceffects.mjs';
 import { composeRecords, isOwnerStamp, pinBaseline, projectAppearance, readBaselineMap, reviewFields } from './replay.mjs';
-export { APPEARANCE_FIELDS, alreadyShown, appearanceFieldsChanged, appearanceIntent, effectFields, effectSetKey, judgeAppearance, junkAppearanceIntent, noopAppearance, resolveAppearance, rebuildInputs, readAppearanceAnswer, sameAppearanceBase, planAppearanceRebuild, acceptAppearanceRebuild, classifyAppearanceReply, planLooksSummary, acceptLooksSummary, looksInputKey };
+export { APPEARANCE_FIELDS, alreadyShown, appearanceFieldsChanged, appearanceIntent, judgeAppearance, junkAppearanceIntent, noopAppearance, readAppearanceAnswer, sameAppearanceBase, classifyAppearanceReply, featureText, renderValue, firstClause, suggestGistFrom };
 
 const { APPEARANCE_MAX, CAPS, DISPOSITIONS, MEMORY_CAP, NPC_ID, NOWHERE, exportRecord, authorRecord, readRecordFields, scheduleLine, areaPick, blockSpan, blockStartOf, isMight, isNowhere, isObj, matchEnum, mightKey, nameIn, normName, npcTokenIds, parseHm, pickFromTable, readMightEntry, resolveNear, resolveSchedulePlace, str, wanderChain } = npc;
 
@@ -363,8 +363,7 @@ const cloneList = v => (Array.isArray(v) ? JSON.parse(JSON.stringify(v)) : []);
 /** A folded person from a validated record (a cast file, or a remembered person's npc_create): one field-name set (v2). */
 function blankFrom(rec) {
     const looks = rec.looks ?? '', body = rec.body ?? '', outfit = rec.outfit ?? '';
-    const base = rec.base ? { looks: rec.base.looks ?? looks, body: rec.base.body ?? body, outfit: rec.base.outfit ?? outfit, ...(rec.base.looksPair ? { looksPair: rec.base.looksPair } : {}) } : { looks, body, outfit };
-    if (!base.looksPair) base.looksPair = looksInputKey(base.body ?? '', base.outfit ?? '');
+    const base = rec.base ? { looks: rec.base.looks ?? looks, body: rec.base.body ?? body, outfit: rec.base.outfit ?? outfit } : { looks, body, outfit };
     return {
         id: rec.id, name: rec.name, pronouns: rec.pronouns ?? '', npcKind: rec.npcKind ?? '', role: rec.role ?? '', gist: rec.gist ?? '',
         manner: rec.manner ?? '', speech: rec.speech ?? '', says: rec.says ?? '', wants: rec.wants ?? '',
@@ -605,23 +604,30 @@ export function framesOf(chat, index, cast = [], clock = null) {
             return out;
         };
         for (const n of state.values()) {
-            if (!readBaselineMap(chat)[n.id]) pinBaseline(chat, n.id, n.body ?? '', n.outfit ?? '');
+            if (!readBaselineMap(chat)[n.id]) pinBaseline(chat, n.id, { appearance: n.appearance, worn: n.worn, carried: n.carried, outfitNote: n.outfit, body: n.body, looks: n.castLooks ?? n.looks });
             const pinned = readBaselineMap(chat)[n.id] ?? { body: n.body ?? '', outfit: n.outfit ?? '' };
             const owners = ownersOf(n.id);
-            const view = projectAppearance({ pinned, castLooks: n.castLooks ?? '', body: n.body, looks: n.looks }, owners, records, Number.isFinite(el) ? el : null);
+            const view = projectAppearance({ pinned, appearance: pinned.appearance ?? n.appearance, worn: pinned.worn ?? n.worn, carried: pinned.carried ?? n.carried, outfitNote: pinned.outfitNote ?? n.outfit, body: n.body, looks: n.castLooks ?? n.looks }, owners, records, Number.isFinite(el) ? el : null);
             n.pinned = view.pinned;
             n.lasting = view.lasting;
             const alive = s => s.committed && s.off !== true && !(s.lasts > 0 && Number.isFinite(el) && Number.isFinite(s.start) && el >= s.start + s.lasts * 60);
             n.lastingOps = owners.filter(s => alive(s) && !(s.lasts > 0));
             n.liveOps = owners.filter(alive);
-            n.base = { looks: n.castLooks ?? '', body: view.pinned.body, outfit: view.pinned.outfit };
-            n.body = view.live.unresolved ? '' : view.live.body;
-            n.outfit = view.live.unresolved ? '' : view.live.outfit;
-            n.looks = view.live.looks;
+            n.base = { looks: n.castLooks ?? '', body: view.pinned.body, outfit: view.pinned.outfit, appearance: view.pinned.appearance };
+            n.body = view.live.unresolved ? '' : (view.live.body ?? '');
+            n.outfit = view.live.unresolved ? '' : (view.live.outfit ?? '');
+            n.looks = view.live.unresolved ? (view.live.looks || '') : (view.live.looks ?? n.looks);
+            if (view.live.appearance) n.appearance = view.live.appearance;
+            if (view.live.worn) n.worn = view.live.worn;
+            if (view.live.carried) n.carried = view.live.carried;
+            n.staleGist = !!view.live.staleGist;
+            n.fallback = !!view.live.fallback;
+            n.modifiers = view.live.modifiers ?? [];
+            n.modifierRows = view.live.modifierRows ?? [];
             n.appearanceHow = view.live.unresolved ? 'pending' : (view.live.how || 'base');
             n.appearanceKey = view.live.key;
             n.looksHow = view.live.looksHow;
-            n.looksKey = view.live.looksKey;
+            n.looksKey = view.live.key;
             n.caches = n.caches ?? {};
             n.effects = n.effects ?? [];
         }
@@ -934,7 +940,8 @@ export function npcPlayState(chat, cast, env) {
             if (s.type === 'npc_fact') { extra.field = s.field ?? 'fact'; extra.text = typeof s.text === 'string' ? s.text : ''; }
             else if (s.type === 'npc_appearance' || s.type === 'npc_baseline') {
                 extra.intent = s.committed?.intent || s.candidate?.intent || s.intent || '';
-                extra.fields = effectFields(s.committed?.fields || s.candidate?.fields || s.fields);
+                extra.op = s.committed?.op || s.candidate?.op || s.op || '';
+                extra.target = s.committed?.target || s.candidate?.target || s.target || '';
                 extra.lasting = !(s.lasts > 0);
                 extra.identity = s.identity;
                 extra.decisionRev = s.decisionRev ?? 1;
@@ -1098,7 +1105,7 @@ export function narratorView(chat, reply, cast, env, focusKey = 'worldscrawl_foc
     let asked = [];
     try { asked = askedLoreNames(chat, before, i => env.playerAt(i)); } catch { asked = []; }
     const tiers = npcTiers(present, focus, { chat, index: before, said: ui >= 0 ? chat[ui]?.mes ?? '' : '', asked });
-    const slices = npcSlices(present, focus, { tiers, pc: env?.pc || 'the player' });
+    const slices = npcSlices(present, focus, { tiers, pc: env?.pc || 'the player', lines: { said: ui >= 0 ? chat[ui]?.mes ?? '' : '' } });
     const listed = present.map(p => ({ id: p.id, name: p.name, depth: focus?.id === p.id && focus.depth !== 'present' ? focus.depth : 'present', // name-ok: inspector
         memories: focus?.id === p.id && focus.depth && focus.depth !== 'present' ? [...(p.memory ?? [])] : [],
         tier: tiers[p.id].tier, why: tiers[p.id].why, topical: tiers[p.id].topical ? tiers[p.id].topicalWhy : '',
@@ -1298,9 +1305,48 @@ function identityBits(p) {
     if (p.role) out.push(P('narration.npc_role', { role: p.role }));
     return out;
 }
-/** The interim (D2, until M2/M3a) T2 appearance: the feature keys as a labelled list ("hair: …; eyes: …"). */
-export const featureList = p => Object.entries(p?.appearance?.features ?? {}).map(([k, v]) => `${k.replace(/_/g, ' ')}: ${typeof v === 'string' ? v : v?.text ?? ''}`).filter(x => !/:\s*$/.test(x)).join('; ');
-/** The interim (D2, until M3a) worn and carried items as plain words ("white linen chemise, black wool peasant dress"). */
+/** T2 appearance: the feature keys as a labelled list, with active add phrases ("hair: two copper braids (now soaked)"). */
+export const featureList = p => {
+    const adds = new Map();
+    for (const m of p?.modifiers ?? []) {
+        const k = String(m.target ?? '').startsWith('appearance.features.') ? m.target.slice('appearance.features.'.length) : '';
+        if (k) adds.set(k, [...(adds.get(k) ?? []), m.text]);
+    }
+    return Object.entries(p?.appearance?.features ?? {}).map(([k, v]) => `${k.replace(/_/g, ' ')}: ${renderValue(featureText(v), adds.get(k) ?? [])}`).filter(x => !/:\s*$/.test(x)).join('; ');
+};
+/**
+ * Engaged-person target index for the tracker (§5.3, M2): `hair: …; eyes: …; marks: brow-scar`, about 60 characters per key.
+ * Worn/carried are names only (visibility composition is M3a).
+ */
+export function targetIndex(p, cap = 60) {
+    const clip = t => { t = String(t ?? '').replace(/\s+/g, ' ').trim(); return t.length > cap ? `${t.slice(0, cap - 1)}…` : t; };
+    const bits = [];
+    for (const [k, v] of Object.entries(p?.appearance?.features ?? {})) {
+        const t = featureText(v);
+        if (t) bits.push(`${k.replace(/_/g, ' ')}: ${clip(t)}`);
+    }
+    const marks = (p?.appearance?.marks ?? []).map(m => firstClause(m.text) || m.id).filter(Boolean);
+    if (marks.length) bits.push(`marks: ${clip(marks.join(', '))}`);
+    const nameOf = x => String(x?.garment ?? '').replace(/_/g, ' ') || String(x?.text ?? '').trim();
+    const worn = (p?.worn ?? []).map(nameOf).filter(Boolean);
+    if (worn.length) bits.push(`worn: ${clip(worn.join(', '))}`);
+    const carried = (p?.carried ?? []).map(nameOf).filter(Boolean);
+    if (carried.length) bits.push(`carried: ${clip(carried.join(', '))}`);
+    return bits.join('; ');
+}
+/** The feature key a look names, by key name or the feature's default `at`. Zone words come in M3a. */
+export function lookPartOf(said, person) {
+    const text = String(said ?? '');
+    if (!LOOK_AT_RE.test(text) && !LOOK_BRACKET_RE.test(text)) return null;
+    for (const [k, v] of Object.entries(person?.appearance?.features ?? {})) {
+        const label = k.replace(/_/g, ' ');
+        if (nameIn(text, k) || nameIn(text, label)) return k;
+        const at = typeof v === 'object' && v ? String(v.at ?? '').trim() : '';
+        if (at && nameIn(text, at)) return k;
+    }
+    return null;
+}
+/** Worn and carried items as plain words ("white linen chemise, black wool peasant dress"). Visibility is M3a. */
 export function itemWords(p) {
     const one = x => (x?.garment ? [x.color, x.material, String(x.garment).replace(/_/g, ' ')].filter(Boolean).join(' ') : x?.text ?? '');
     return [...(p?.worn ?? []), ...(p?.carried ?? [])].map(one).filter(Boolean).join(', ');
@@ -1340,7 +1386,7 @@ export function npcTiers(present, focus, { chat = [], index = -1, said = '', ask
 
 /**
  * Prompt slices by tier (see npcTiers). Everyone present gets one line: T0 (label, pronouns, kind when not human, role,
- * identity.gist), T1 Looks (appearance.gist; until M2 the gist alone, D2), activity. Engaged people (T2) add the feature
+ * identity.gist), T1 Looks (engine-assembled gist or stale-gist fallback plus up to 3 modifier phrases), activity. Engaged people (T2) add the feature
  * list, appearance notes, what they wear (item words + outfit note), manner, speech, says, disposition and their last few
  * memories; topical (D6) adds their non-core facts. The focus slice keeps facts, the full memory and (when deep) the
  * secrets' truth and the relations' bonds (interim until M6 / M4).
@@ -1368,6 +1414,11 @@ export function npcSlices(present, focus = {}, { tiers = null, pc = 'the player'
         bits.push(...identityBits(p));
         if (p.gist) bits.push(P('narration.npc_gist', { gist: p.gist }));
         if (p.looks) bits.push(P('narration.npc_looks', { looks: p.looks }));
+        const part = say.said ? lookPartOf(say.said, p) : null;
+        if (part && t.tier !== 'engaged') {
+            const one = featureList({ appearance: { features: { [part]: p.appearance?.features?.[part] } }, modifiers: p.modifiers });
+            if (one) bits.push(P('narration.npc_features', { features: one }));
+        }
         if (p.activity) bits.push(P('narration.npc_now', { activity: activityOf(p) }));
         if (p.overdue) bits.push(sayLine(p.overdue));
         if (p.alongDue && say.alongDue) bits.push(say.alongDue(p)); // 5C B1: from the narration.npc_along_due prompt
@@ -1582,8 +1633,12 @@ export function readRememberAnswer(ans) {
     if (!name || !gist) return null;
     const features = {};
     if (isObj(app.features)) for (const [k, v] of Object.entries(app.features).slice(0, CAPS.features)) { const t = cut(typeof v === 'string' ? v : v?.text, CAPS.feature); const key = String(k).trim().toLowerCase().replace(/\s+/g, '_'); if (t && key) features[key] = t; }
+    const looks = cut(app.gist, CAPS.looks);
+    const gistFrom = Array.isArray(app.gistFrom) && app.gistFrom.length
+        ? app.gistFrom.map(k => String(k).trim()).filter(Boolean).slice(0, CAPS.gistFrom)
+        : suggestGistFrom(looks, features);
     const out = { name, unknownAs: cut(ans.unknownAs, 80), pronouns: cut(ans.pronouns, CAPS.pronouns), kind: cut(ans.kind, CAPS.kind), role: cut(idn.role, CAPS.role), gist,
-        looks: cut(app.gist, CAPS.looks), features, body: cut(app.notes, CAPS.notes), outfit: cut(out0.note, CAPS.outfitNote),
+        looks, features, gistFrom, body: cut(app.notes, CAPS.notes), outfit: cut(out0.note, CAPS.outfitNote),
         manner: cut(pers.manner, CAPS.manner), speech: cut(pers.speech, CAPS.speech), says: cut(pers.says, CAPS.says), wants: cut(pers.wants, CAPS.wants),
         facts: cleanList(ans.facts, 8), memory: memoryList(ans.memory), unconfirmed: [...new Set(cleanList(ans.unconfirmed, CAPS.unconfirmed).filter(x => !NEVER_UNCONFIRMED.test(x)))] };
     const d = isObj(ans.attitude) ? ans.attitude : typeof ans.attitude === 'string' ? { value: ans.attitude } : null;
@@ -1598,7 +1653,7 @@ export function gotFromRecord(r) {
     const features = {};
     for (const [k, v] of Object.entries(isObj(app.features) ? app.features : {})) { const t = typeof v === 'string' ? v : v?.text; if (t) features[k] = t; }
     return { name: r.name ?? '', unknownAs: r.unknownAs ?? '', pronouns: r.pronouns ?? '', kind: r.kind ?? '', role: idn.role ?? '', gist: idn.gist ?? '',
-        looks: app.gist ?? '', features, body: app.notes ?? '', outfit: isObj(r.outfit) ? r.outfit.note ?? '' : '',
+        looks: app.gist ?? '', features, gistFrom: Array.isArray(app.gistFrom) ? app.gistFrom.map(String) : suggestGistFrom(app.gist ?? '', features), body: app.notes ?? '', outfit: isObj(r.outfit) ? r.outfit.note ?? '' : '',
         manner: pers.manner ?? '', speech: pers.speech ?? '', says: pers.says ?? '', wants: pers.wants ?? '',
         facts: (r.facts ?? []).map(f => (typeof f === 'string' ? f : f?.text)).filter(Boolean), memory: [], unconfirmed: [...(r.unconfirmed ?? [])] };
 }
@@ -1609,7 +1664,7 @@ export function rememberRecord(got) {
     return keep({
         schema: 2, name: got.name, unknownAs: got.unknownAs ?? '', pronouns: got.pronouns ?? '', kind: got.kind ?? '',
         identity: keep({ role: got.role ?? '', gist: got.gist }),
-        appearance: keep({ gist: got.looks ?? '', features: { ...(got.features ?? {}) }, notes: got.body ?? '' }),
+        appearance: keep({ gist: got.looks ?? '', features: { ...(got.features ?? {}) }, notes: got.body ?? '', gistFrom: [...(got.gistFrom ?? [])] }),
         outfit: keep({ note: got.outfit ?? '' }),
         personality: keep({ manner: got.manner ?? '', speech: got.speech ?? '', says: got.says ?? '', wants: got.wants ?? '' }),
         facts: [...(got.facts ?? [])], unconfirmed: [...(got.unconfirmed ?? [])],

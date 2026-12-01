@@ -1,12 +1,12 @@
-import { appearanceScope } from './npceffects.mjs';
+import { appearanceScope, normalizeAppearanceItem } from './npceffects.mjs';
 // Moved out of index.js unchanged (see docs/CODEMAP.md).
 import { messageActivity } from './activity.mjs';
 import { noticeIdOf, newNoticeId, decisionOf, markDecided, unmarkDecided, once } from './notices.mjs';
 import { render as P, cards as C, npc as Npc } from './shared.mjs';
 import { PLAYER, positionOf } from './actors.mjs';
 import { authorRecord, freeId, nameIn, normName, resolveSchedulePlace } from './shared.mjs';
-import { NPC_KEY, NPC_STAMP_V, FOUND_KEY, SUGGEST_AFTER, personPlaces, declinesInScene, focusRules, framesOf, absentAt, npcAt, npcPlayState, npcSlices, npcWhy, narratorView, unsavedPeople, whoAt, presentAt, readBack, readRememberAnswer, rememberRecord, fileDiff, npcTiers, askedLoreNames,  judgeFound, appearanceFor, stampsOn, offMapReport, scheduleAt, flaggedPeople, sceneStartOf, loreFor, addLoreRequest, activeLore, loreRequests, lastsMinutes, FACT_NO_END, factHasEnd, comingsAndGoings, parseRelArg, alreadyShown, effectFields, effectSetKey, resolveAppearance, rebuildInputs, planAppearanceRebuild, acceptAppearanceRebuild, classifyAppearanceReply, planLooksSummary, acceptLooksSummary } from './npc.mjs';
-import { bumpEpoch, decideNpc, epochOf as ownerEpoch, fillCandidate, makeOwner, recompose, refreshSiblings, reviewTyped } from './owners.mjs';
+import { NPC_KEY, NPC_STAMP_V, FOUND_KEY, SUGGEST_AFTER, personPlaces, declinesInScene, focusRules, framesOf, absentAt, npcAt, npcPlayState, npcSlices, npcWhy, narratorView, unsavedPeople, whoAt, presentAt, readBack, readRememberAnswer, rememberRecord, fileDiff, npcTiers, askedLoreNames,  judgeFound, appearanceFor, stampsOn, offMapReport, scheduleAt, flaggedPeople, sceneStartOf, loreFor, addLoreRequest, activeLore, loreRequests, lastsMinutes, FACT_NO_END, factHasEnd, comingsAndGoings, parseRelArg, targetIndex } from './npc.mjs';
+import { bumpEpoch, decideNpc, epochOf as ownerEpoch, fillCandidate, makeOwner, recompose, refreshSiblings, reviewTyped, askRewriteGist, askSplitFeatures } from './owners.mjs';
 import { NPC_EXPIRED_KIND, describeExpiries, expiryKey, expiryNarratorNote, expiryNoticeText, expiryWindow, noticedExpiries, personExpiriesBetween } from './npcexpiry.mjs';
 import { isOwnerStamp, messageKey } from './replay.mjs';
 import { capFirst, configureNames, handleOf, placeLevel, resolvePerson, scopeLevel, judgeLearn, maskForModel, maskText, nameLeaks, saidNameOf, shownName } from './names.mjs';
@@ -71,6 +71,7 @@ export function listedPeople(chat, id, loc) {
                 unknownAs: p.unknownAs || '', nameKnown: p.known?.known !== false,
                 facts: [...(p.facts ?? [])], memory: [...(p.memory ?? [])],
                 disposition: dispo?.value || '', dispositionReason: dispo?.reason || '',
+                targets: targetIndex(p), appearance: p.appearance, worn: p.worn, carried: p.carried,
             };
         });
     } catch (e) { console.warn('[WorldScrawl] tracker people', e.message); return []; }
@@ -539,7 +540,7 @@ function npcPromptBits(loc) {
         const asked = askedLoreNames(chat, chat.length - 1, i => env.playerAt(i));
         const gate = p => { gateLines.push(P('narration.name_gate', { shown: shownName(p), name: p.name })); return P('narration.name_gate', { shown: shownName(p), name: `{{npc!:${p.id}}}` }); }; // name-ok: the gated line itself
         const alongDue = p => P('narration.npc_along_due', { name: capFirst(shownName(p)), party: partyText(), where: p.alongDue.where, activity: p.alongDue.activity });
-        const sl = npcSlices(present, focus, { tiers: npcTiers(present, focus, { chat, index: chat.length - 1, said, asked }), pc: env.pc, gate, lines: { alongDue } });
+        const sl = npcSlices(present, focus, { tiers: npcTiers(present, focus, { chat, index: chat.length - 1, said, asked }), pc: env.pc, gate, lines: { alongDue, said } });
         return { ...sl, ...(absent.length ? { npcs_present: `${sl.npcs_present}\n${absent.join('\n')}` } : {}), after };
     } catch (e) { console.warn('[WorldScrawl] npcs', e.message); return {}; }
 }
@@ -965,17 +966,12 @@ function toolNpcStamp(args = {}) {
     if (action === 'follow') return { type: 'npc_follow', id, who: PLAYER };
     if (action === 'stay') return { type: 'npc_stay', id };
     if (action === 'came_along') return { type: 'npc_along', id };
-    if (action === 'appearance') {
+    if (action === 'appearance' || action === 'outfit') {
         // Keep an empty intent: the reply handler rejects it when nothing changed, instead of dropping it.
-        const intent = String(args.intent ?? args.text ?? '').trim();
-        const lasts = lastsMinutes(args.lasts);
-        const stamp = { type: 'npc_appearance', id, intent, ...(args.fields != null && args.fields !== '' ? { fields: args.fields } : {}), ...(lasts ? { lasts } : {}) };
-        for (const f of ['looks', 'body', 'outfit']) if (typeof args[f] === 'string' && args[f].trim()) stamp[f] = String(args[f]).trim();
-        // No scope given: light, and the card says it was not judged rather than showing a reason nobody gave.
-        const given = String(args.scope ?? '').trim();
-        stamp.scope = appearanceScope(given);
-        const why = given ? String(args.why ?? args.scope_reason ?? '').trim() : SCOPE_NOT_GIVEN;
-        if (why) stamp.why = why.slice(0, 200);
+        const n = normalizeAppearanceItem({ ...args, action });
+        const lasts = lastsMinutes(n.lasts);
+        const judged = String(args.scope ?? n.scope ?? '').trim();
+        const stamp = { type: 'npc_appearance', id, op: n.op, target: n.target, text: n.text, intent: n.intent, scope: judged || (n.op === 'full' ? 'heavy' : 'light'), why: judged ? String(n.why ?? '').trim() : SCOPE_NOT_GIVEN, ...(n.where ? { where: String(n.where).trim() } : {}), ...(lasts ? { lasts } : {}) };
         return stamp;
     }
     return null;
@@ -1153,7 +1149,17 @@ async function editKeptAppearance(chat, identity, rev, { intent = '', typed = nu
     const end = Math.max(0, chat.length - 1);
     const elapsed = npcClock(chat, end).elapsed;
     if (!Number.isFinite(elapsed)) return { ok: false, error: 'The game clock is not available yet. Try again once it has loaded.' };
-    if (!typed) return settleNpc(chat, identity, rev, 'edit', { intent, layer: {}, elapsed });
+    // Intent-only: the Change line is a label. A set/add with text is already composed; do not start a rewrite.
+    if (!typed) {
+        if (!intent) return { ok: false, error: 'Nothing changed. Type in a box, or press Close editor.' };
+        const found = (chat ?? []).flatMap(m => (m?.extra?.[NPC_KEY] ?? []).map(s => ({ m, s }))).find(x => x.s && (x.s.owner === identity.owner || x.s.identity?.owner === identity.owner));
+        const stamp = found?.s;
+        if (!stamp?.committed) return { ok: false, error: 'That change is no longer there.' };
+        stamp.intent = intent;
+        stamp.committed = { ...stamp.committed, intent };
+        stamp.decisionRev = (stamp.decisionRev ?? 1) + 1;
+        return { ok: true, rev: stamp.decisionRev };
+    }
     const ed = decideNpc(chat, identity, rev, 'edit', { ...(intent ? { intent } : {}) });
     if (!ed?.ok) return ed;
     const back = () => decideNpc(chat, identity, ed.rev, 'discard', {});
@@ -1163,10 +1169,6 @@ async function editKeptAppearance(chat, identity, rev, { intent = '', typed = nu
     const res = await settleNpc(chat, identity, ed.rev, 'approve', { token: seeded.candidate.token, elapsed });
     if (!res?.ok) { const f = (chat ?? []).flatMap(m => m?.extra?.[NPC_KEY] ?? []).find(s => s?.owner === identity.owner); if (f?.candidate) decideNpc(chat, identity, f.decisionRev, 'discard', {}); }
     return res ?? { ok: false, error: 'not saved' };
-}
-
-function looksSummaryPrompt(name, body, outfit) {
-    return P('npc.looks_summary', { name: name || 'them', body: body || '(empty)', outfit: outfit || '(empty)', reply: baseReply('json') });
 }
 
 /** Jobs list on the message for the current swipe (working / failed rebuilds). */
@@ -1331,4 +1333,46 @@ function retryAppearance(msgId, npcId, key) {
     }).then(r => r ?? { ok: false, error: 'Already retrying.' });
 }
 
-export { REMEMBER_KEY, APPEAR_KEY, runFind, alongScopeOf, personScope, resolveAt, whichOne, rememberStory, personExpiryTurn, rememberWith, editExpiryRevert, editKeptAppearance, npcBefore, freshPersonExpiries, personExpiriesIn, postPersonExpiryNotices, setRelOn, addNpcStamp, applyFacts, applyFound, castPack, discardRemember, exportNpc, keepRemember, learnName, learnNameOn, learnSaidNames, loreChain, mapActivity, mapInspect, mapNpcs, matchStubLore, maybeSuggest, npcChatEdit, npcClock, npcEnv, offerRemember, prefetchRemember, prepareNpcs, requestLore, retryRemember, toolNpcStamp, ensureAppearanceRebuilds, retryAppearance, appearJobs, decideNpc, fillCandidate, makeOwner, recompose, settleNpc };
+
+/**
+ * One small model call for a stale gist, then an Approve card (a lasting set on appearance.gist).
+ * Writes nothing until the player Approves.
+ */
+async function rewriteStaleGist(chat, { id, name, elapsed, timeout } = {}) {
+    const c = ctx();
+    const ch = chat ?? c.chat ?? [];
+    const end = Math.max(0, ch.length - 1);
+    const at = Number.isFinite(elapsed) ? elapsed : npcClock(ch, end).elapsed;
+    if (!Number.isFinite(at)) return { ok: false, error: 'The game clock is not available yet. Try again once it has loaded.' };
+    const live = npcAt(ch, end, castPack()?.npcs ?? [], id, i => npcClock(ch, i));
+    if (!live) return { ok: false, error: 'That person is not in this chat.' };
+    if (!live.staleGist) return { ok: false, error: 'The gist is not stale.' };
+    const asked = await askRewriteGist(name || live.name, { gist: live.appearance?.gist ?? live.looks ?? '', features: live.appearance?.features ?? {}, notes: live.appearance?.notes ?? live.body ?? '' }, timeout); // name-ok: masked in the owners prompt builder
+    if (!asked.ok) return { ok: false, error: asked.reason || 'The model did not return a gist.' };
+    const msg = ch[end];
+    const owner = makeOwner({
+        id, op: 'set', target: 'appearance.gist', text: asked.gist, intent: 'rewrite gist',
+        lasts: null, start: at, chatId: c.chatId ?? c.getCurrentChatId?.() ?? '', message: messageKey(msg), swipe: swipeOf(msg), source: 'gist_rewrite', why: 'stale gist rewrite',
+    });
+    owner.candidate.epoch = ownerEpoch(msg);
+    addNpcStamp(msg, owner);
+    const filled = await fillCandidate(ch, owner.identity, { baseline: live.pinned, name: name || live.name, elapsed: at, timeout }); // name-ok: masked in the owners prompt builder
+    if (!filled?.ok) {
+        msg.extra[NPC_KEY] = (msg.extra[NPC_KEY] ?? []).filter(s => s?.owner !== owner.owner);
+        if (!msg.extra[NPC_KEY]?.length) delete msg.extra[NPC_KEY];
+        return { ok: false, error: filled?.error || 'The rewrite card could not be prepared.' };
+    }
+    await c.saveChat?.();
+    renderPatchCards();
+    return { ok: true, identity: owner.identity, gist: asked.gist };
+}
+
+/** One model call that proposes feature keys from prose notes. Writes nothing; the editor shows Approve / Adjust / Discard. */
+async function splitIntoFeatures({ name = '', notes = '', features = {}, timeout } = {}) {
+    if (!String(notes ?? '').trim()) return { ok: false, error: 'There are no notes to split.' };
+    const asked = await askSplitFeatures({ name, notes, features }, timeout);
+    if (!asked.ok) return { ok: false, error: asked.reason || 'The model did not return feature keys.' };
+    return { ok: true, features: asked.features, notes: asked.notes ?? '' };
+}
+
+export { REMEMBER_KEY, APPEAR_KEY, runFind, alongScopeOf, personScope, resolveAt, whichOne, rememberStory, personExpiryTurn, rememberWith, editExpiryRevert, editKeptAppearance, npcBefore, freshPersonExpiries, personExpiriesIn, postPersonExpiryNotices, setRelOn, addNpcStamp, applyFacts, applyFound, castPack, discardRemember, exportNpc, keepRemember, learnName, learnNameOn, learnSaidNames, loreChain, mapActivity, mapInspect, mapNpcs, matchStubLore, maybeSuggest, npcChatEdit, npcClock, npcEnv, offerRemember, prefetchRemember, prepareNpcs, requestLore, retryRemember, toolNpcStamp, ensureAppearanceRebuilds, retryAppearance, appearJobs, decideNpc, fillCandidate, makeOwner, recompose, settleNpc, rewriteStaleGist, splitIntoFeatures };
