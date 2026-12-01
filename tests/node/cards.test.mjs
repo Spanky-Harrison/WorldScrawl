@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { clientDir, RIVERTON, SQUARE, TAVERN } from './helpers.mjs';
 import { makeDoc } from './fakedom.mjs';
+import { createStamp } from './fixtures/hesk.v2.mjs';
 
 const ext = await import('../../extension/index.js');
 const scene = await import('../../extension/scene.mjs');
@@ -451,7 +452,7 @@ test('place expiry stale: a notice deleted before the click, or during the save,
 });
 
 // ---- S3: the Remember card
-const MAREN = { name: 'Maren', personality: { summary: 'A knife-grinder.', manner: 'Brisk.', speech: 'Clipped.' }, appearance: { summary: 'wiry woman', body: 'Wiry, with grey eyes.', outfit: 'A patched smock.' },
+const MAREN = { name: 'Maren', identity: { gist: 'A knife-grinder.' }, personality: { manner: 'Brisk.', speech: 'Clipped.' }, appearance: { gist: 'wiry woman', notes: 'Wiry, with grey eyes.' }, outfit: { note: 'A patched smock.' },
     history: 'Came upriver years ago; a scar on the chin from a bad whetstone.', facts: ['Sharpens knives in the square'], invented: ['grey eyes', 'scar on the chin'], disposition: { value: 'friendly', reason: 'You paid.' } };
 const isRemember = p => /Remember this person/.test(p);
 /** A Remember card for Maren on message 1; `answer(prompt)` is the model's remember answer. */
@@ -769,7 +770,7 @@ test('committed notes: fact, memory and disposition Edit → Approve edited → 
 });
 
 test('a remembered person: the kept card is title and buttons only; Edit opens the new-person panel and every field and clears only the changed field\'s ⚠', async () => {
-    const { st } = notes([{ type: 'npc_create', id: 'maren', name: 'Maren', line: 'A knife-grinder.', looks: 'wiry woman', body: 'Wiry, with grey eyes.', outfit: 'A patched smock.', history: 'A scar on the chin.', facts: [], invented: ['grey eyes', 'scar on the chin'] }]);
+    const { st } = notes([createStamp('maren', { name: 'Maren', gist: 'A knife-grinder.', looks: 'wiry woman', body: 'Wiry, with grey eyes.', outfit: 'A patched smock.', history: 'A scar on the chin.', facts: [], unconfirmed: ['grey eyes', 'scar on the chin'] })]);
     const s = st('npc_create');
     let doc = draw([0]);
     let el = noteEl(doc, /Maren remembered/);

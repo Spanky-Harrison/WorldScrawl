@@ -17,7 +17,7 @@ const heskOf = dir => JSON.parse(fs.readFileSync(path.join(dir, 'cast', 'hesk.js
 
 test('castdata: rows, search and filters by place, status and disposition', () => {
     const cast = client(RIVERTON).get('/cast').json();
-    const play = [{ id: 'maren', name: 'Maren', line: 'A knife-grinder.', position: { place: SQUARE }, disposition: { player: { value: 'friendly' } } }];
+    const play = [{ id: 'maren', name: 'Maren', line: 'A knife-grinder.', position: { place: SQUARE }, relations: { player: { attitude: 'friendly' } } }];
     const broken = { ok: true, id: 'bad', name: 'Bad', line: 'x', file: 'bad.json', schedule: [{ place: 'riverton:nowhere', broken: true }] };
     const rows = castRows([...cast.npcs, broken], play);
     assert.deepEqual(rows.map(r => [r.id, r.status]), [['bad', 'broken'], ['hesk', 'cast'], ['maren', 'play']]);
@@ -53,24 +53,24 @@ test('castdata: the form round-trips a record and validates inline', () => {
 test('save and delete routes: create, rename, validate, duplicate id, delete', () => {
     const dir = temp();
     const c = client(dir);
-    const made = c.post('/cast/save', { json: { npc: { id: 'old-tom', name: 'Old Tom', personality: { summary: 'A stooped farmer.' }, schedule: [{ place: SQUARE, activity: 'selling turnips', from: '08:00', to: '12:00', importance: 'normal' }] } } });
+    const made = c.post('/cast/save', { json: { npc: { schema: 2, id: 'old-tom', name: 'Old Tom', identity: { gist: 'A stooped farmer.' }, schedule: [{ place: SQUARE, activity: 'selling turnips', from: '08:00', to: '12:00', importance: 'normal' }] } } });
     assert.equal(made.status_code, 200, JSON.stringify(made.json()));
     assert.equal(made.json().id, 'old-tom');
     assert.ok(fs.existsSync(path.join(dir, 'cast', 'old-tom.json')));
     assert.ok(c.get('/cast').json().npcs.some(n => n.id === 'old-tom'));
     // the same id again, without saying it is the same person, is refused
-    assert.equal(c.post('/cast/save', { json: { npc: { id: 'hesk', name: 'Other', personality: { summary: 'x' } } } }).status_code, 422);
+    assert.equal(c.post('/cast/save', { json: { npc: { schema: 2, id: 'hesk', name: 'Other', identity: { gist: 'x' } } } }).status_code, 422);
     // a broken place is refused, and the file is untouched
     const before = fs.readFileSync(path.join(dir, 'cast', 'hesk.json'), 'utf8');
     assert.equal(c.post('/cast/save', { json: { npc: { ...heskOf(dir), schedule: [{ place: 'riverton:nowhere', activity: 'lost' }] }, original: 'hesk' } }).status_code, 422);
     assert.equal(fs.readFileSync(path.join(dir, 'cast', 'hesk.json'), 'utf8'), before);
-    assert.equal(c.post('/cast/save', { json: { npc: { id: 'Not A Slug', name: 'X', personality: { summary: 'y' } } } }).status_code, 422);
+    assert.equal(c.post('/cast/save', { json: { npc: { schema: 2, id: 'Not A Slug', name: 'X', identity: { gist: 'y' } } } }).status_code, 422);
     // edit in place
     const edited = c.post('/cast/save', { json: { npc: { ...heskOf(dir), facts: ['keeps a cudgel'] }, original: 'hesk', original_file: 'hesk.json' } });
     assert.equal(edited.status_code, 200);
     assert.deepEqual(heskOf(dir).facts, ['keeps a cudgel']);
     // rename moves the file
-    const moved = c.post('/cast/save', { json: { npc: { id: 'tom', name: 'Old Tom', personality: { summary: 'A stooped farmer.' } }, original: 'old-tom', original_file: 'old-tom.json' } });
+    const moved = c.post('/cast/save', { json: { npc: { schema: 2, id: 'tom', name: 'Old Tom', identity: { gist: 'A stooped farmer.' } }, original: 'old-tom', original_file: 'old-tom.json' } });
     assert.equal(moved.status_code, 200);
     assert.ok(fs.existsSync(path.join(dir, 'cast', 'tom.json')));
     assert.ok(!fs.existsSync(path.join(dir, 'cast', 'old-tom.json')));
@@ -84,7 +84,7 @@ test('save and delete routes: create, rename, validate, duplicate id, delete', (
 
 test('saveCastNpc / deleteCastNpc directly, and empty fields are dropped', () => {
     const dir = temp();
-    const r = saveCastNpc(dir, { id: 'pip', name: 'Pip', personality: { summary: 'A boy.' }, facts: [], manner: '' }, { places: new Set([SQUARE]) });
+    const r = saveCastNpc(dir, { schema: 2, id: 'pip', name: 'Pip', identity: { gist: 'A boy.' }, facts: [], manner: '' }, { places: new Set([SQUARE]) });
     assert.equal(r.id, 'pip');
     const onDisk = JSON.parse(fs.readFileSync(path.join(dir, 'cast', 'pip.json'), 'utf8'));
     assert.equal(onDisk.facts, undefined);
@@ -97,7 +97,7 @@ test('saveCastNpc / deleteCastNpc directly, and empty fields are dropped', () =>
 test('npcPlayState: stamps with message numbers, and an exportable record', () => {
     const msg = (text, stamps, extra = {}) => ({ mes: text, is_user: false, extra: { [NPC_KEY]: stamps }, ...extra });
     const chat = [
-        msg('Maren arrives.', [{ type: 'npc_create', id: 'maren', name: 'Maren', line: 'A knife-grinder.' }]),
+        msg('Maren arrives.', [createStamp('maren', { name: 'Maren', gist: 'A knife-grinder.' })]),
         msg('She mentions her cart.', [{ type: 'npc_fact', id: 'maren', field: 'fact', text: 'Her cart squeaks.' }]),
     ];
     const play = npcPlayState(chat, [], {});
@@ -150,7 +150,7 @@ test('inspector: why someone is where they are, who is at a place, the narrator 
 
 test('editor diffs: base record changes and "In this chat" stamps', () => {
     assert.deepEqual(recordChanges({ id: 'a', line: 'x' }, { id: 'a', line: 'y', manner: 'calm' }).map(x => x.field), ['line', 'manner']);
-    const play = { record: { id: 'm', name: 'M', personality: { summary: 'old' }, facts: ['f1'], memory: ['m1'] }, disposition: { player: { value: 'indifferent' } } };
+    const play = { record: { schema: 2, id: 'm', name: 'M', identity: { gist: 'old' }, facts: ['f1'], memory: ['m1'] }, relations: { player: { attitude: 'indifferent' } } };
     const f = formFromPlay(play);
     f.line = 'new'; f.facts = ['f1', 'f2']; f.memory = []; f.disposition = 'friendly'; f.reason = 'saved her cat';
     const { stamps, cannot } = chatStamps(play, f);
@@ -164,6 +164,7 @@ test('editor diffs: base record changes and "In this chat" stamps', () => {
 import { messageActivity, registerActivity } from '../../extension/activity.mjs';
 import { addCallNote } from '../../extension/calllog.mjs';
 import { groupEntries, registerRenderer, renderEntry } from '../../plugin/ui/activitylog.mjs';
+import { createStamp } from './fixtures/hesk.v2.mjs';
 
 test('activity log: entries from message data, session calls, and plug-in kinds', () => {
     const msg = { mes: 'x', extra: { worldscrawl_flag: { kind: 'discover', hint: 'cellar', source: 'tool' }, worldscrawl_npc: [{ type: 'npc_fact', id: 'hesk', text: 'hates rats' }],

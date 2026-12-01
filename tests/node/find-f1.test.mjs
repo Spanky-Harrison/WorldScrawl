@@ -22,7 +22,7 @@ const { NPC_KEY, FOUND_KEY, clockAtMinutes, framesOf, npcWhy, presentAt, schedul
 const PROMPTS = JSON.parse(fs.readFileSync(new URL('../../plugin/prompts/default.json', import.meta.url), 'utf8'));
 const BAR = TAVERN, RAT = 'riverton:drowned_rat', UP = `${RAT}/upstairs`, SQ = 'riverton:streets/square', STORE = 'riverton:general_store/shop';
 const H = (h, m = 0) => h * 60 + m;
-const card = (id, name, schedule) => ({ id, name, personality: { summary: `${name}, a local.` }, disposition: { player: { value: 'indifferent' } }, schedule });
+const card = (id, name, schedule) => ({ schema: 2, id, name, identity: { gist: `${name}, a local.` }, relations: { player: { attitude: 'indifferent' } }, schedule });
 
 // Rolls are seeded (person, entry, block start), so on the Riverton start date each of these lands where its test needs it;
 // every test asserts that precondition first, so a changed seed fails loudly instead of testing the wrong case.

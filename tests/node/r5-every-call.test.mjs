@@ -12,6 +12,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { RIVERTON, TAVERN, SQUARE, YARD, copytree, tmpPath, write, clientDir, MARK, markerPrompts, useLiveCalls, callKind } from './helpers.mjs';
+import { person } from './fixtures/hesk.v2.mjs';
 
 class Chan {
     static all = [];
@@ -40,16 +41,17 @@ const DEF = JSON.parse(fs.readFileSync(new URL('../../plugin/prompts/default.jso
 const DUMP = !!process.env.R5_DUMP;
 
 // ---- the world: Riverton, the common room's back door locked, the courtyard's kitchen door a plain door to open and close.
-const HESK = {
-    id: 'hesk', name: 'Zqxhesk', unknownAs: 'the landlady',
-    personality: { summary: 'Stern, watchful, sharp-tongued.', manner: 'Watches the room.', speech: 'Low and quick.' },
-    appearance: { summary: 'a big woman with copper braids', body: 'Tall and raw-boned.', outfit: 'Widow\'s black and an apron.' },
-    deep: { history: 'Came to Riverton as a bargeman\'s daughter.', secrets: ['owes the brewer money'], relationships: { Bryn: 'an old friend' } }, memory: ['Threw a drunk out last week.'], facts: ['keeps the keys'],
-    disposition: { player: { value: 'wary', reason: 'a broken mug' } },
+const HESK = person({
+    id: 'hesk', name: 'Zqxhesk', unknownAs: 'the landlady', pronouns: 'she', role: 'landlady',
+    gist: 'Stern, watchful, sharp-tongued.', manner: 'Watches the room.', speech: 'Low and quick.', says: '"Two coppers."',
+    features: { hair: 'copper braids' },
+    looks: 'a big woman with copper braids', notes: 'Tall and raw-boned.', outfit: 'Widow\'s black and an apron.',
+    secrets: ['owes the brewer money'], relations: { Bryn: { bond: 'an old friend' } },
+    facts: ['keeps the keys', 'Came to Riverton as a bargeman\'s daughter.'], historical: ['Threw a drunk out last week.'],
     schedule: [{ place: TAVERN, activity: 'pouring drinks', from: '06:00', to: '20:00', importance: 'high' }, { place: SQUARE, activity: 'walking the square', from: '20:00', to: '22:00' }, { activity: 'asleep', where: 'her own room', near: 'riverton:drowned_rat', from: '22:00', to: '06:00' }],
-};
+});
 const LANE = 'riverton:streets/market_lane', BOOTH = 'riverton:streets/stall';
-const BRYN = { id: 'bryn', name: 'Bryn', personality: { summary: 'Bryn, a carter.' }, disposition: { player: { value: 'indifferent' } },
+const BRYN = { schema: 2, id: 'bryn', name: 'Bryn', kind: 'half-orc', identity: { role: 'a carter', gist: 'Bryn, a carter.' }, relations: { player: { attitude: 'indifferent' } },
     schedule: [{ might: [YARD, TAVERN], activity: 'loading a cart', from: '06:00', to: '09:00' }, { place: TAVERN, activity: 'drinking', from: '09:00', to: '23:00' },
         { might: [SQUARE, LANE], activity: 'wandering home', from: '23:00', to: '06:00' }] };
 let world = null;
@@ -283,7 +285,7 @@ async function pass(prompts) {
     await run({}, async env => {
         const { c } = env;
         const at = reply(c, 'Maren, the knife-grinder, works the wheel by the fire.');
-        const REM = JSON.stringify({ name: 'Maren', personality: { summary: 'A knife-grinder.', manner: 'Watches hands.', speech: 'Quick.' }, appearance: { summary: 'wiry woman', body: 'Wiry.', outfit: 'A smock.' }, history: '', facts: ['sharpens knives'], memory: [] });
+        const REM = JSON.stringify({ name: 'Maren', identity: { gist: 'A knife-grinder.' }, personality: { manner: 'Watches hands.', speech: 'Quick.' }, appearance: { gist: 'wiry woman', notes: 'Wiry.' }, outfit: { note: 'A smock.' }, history: '', facts: ['sharpens knives'], memory: [] });
         Object.assign(env.rec.answers, { remember: REM, 'remember (prefetch)': REM,
             schedule: '{"pattern": "day_job", "job": "common_room", "home": "common_room"}' });
         await scene.offerRemember(c.chat[at], 'Maren');
@@ -323,7 +325,7 @@ async function pass(prompts) {
     });
     // The tool mode's rules line; people who follow, wait, came along and are overdue; arrivals and departures in a wait.
     await run({ mode: 'tools' }, async env => { await turn(env, 'I look around.'); });
-    const stamps = list => ({ worldscrawl_npc: list });
+    const stamps = list => ({ worldscrawl_npc: list.map(s => ({ v: 2, ...s })) });
     await run({ chat: [user('Come with me, and you wait here.', stamps([{ type: 'npc_follow', id: 'hesk', who: 'player' }, { type: 'npc_stay', id: 'bryn', place: TAVERN }]))] }, async env => {
         await turn(env, 'I look around.');
         await turn(env, '[move] out');
@@ -364,7 +366,7 @@ async function pass(prompts) {
     });
     await run({ time: '19:30' }, async env => { await turn(env, 'I sip my ale.'); await turn(env, '[wait] 1h'); await turn(env, 'I look around.'); });
     for (const here of [TAVERN, YARD]) await run({ time: '07:00', here }, async env => { await turn(env, '[find] Bryn'); });
-    await run({}, async env => { await turn(env, 'I look around.', { story: 'Zqxhesk polishes a glass. [ws_flag: lore | Zqxhesk]' }); await turn(env, 'I talk to Zqxhesk.'); });
+    await run({}, async env => { await turn(env, 'I look around.', { story: 'Zqxhesk polishes a glass. [ws_flag: lore | Zqxhesk]' }); await turn(env, 'I look around.'); await turn(env, 'I talk to Zqxhesk.'); });
     await run({ time: '21:00' }, async env => { await turn(env, '[lore] The Drowned Rat'); await turn(env, '[find] the landlady'); });
     await run({ time: '23:30' }, async env => { await turn(env, '[lore] The Drowned Rat'); await turn(env, '[find] the landlady'); await turn(env, '[find] Bryn'); await turn(env, '[find] Zqxhesk'); });
     await run({ chat: [user('She knows my name.', stamps([{ type: 'npc_rel', id: 'hesk', who: 'player', state: 'named' }]))] }, async env => {

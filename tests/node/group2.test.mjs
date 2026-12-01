@@ -93,7 +93,7 @@ const type = (el, v) => { el.value = v; el.dispatchEvent({ type: 'input' }); };
 
 const isRemember = p => /Remember this person/.test(p);
 const isPick = p => /^Choose a daily pattern for /.test(p);
-const MAREN = { name: 'Maren', personality: { summary: 'A knife-grinder who works for Hesk.', manner: 'Brisk.', speech: 'Clipped.' }, appearance: { summary: 'wiry woman with a whetstone' }, facts: [], invented: [] };
+const MAREN = { name: 'Maren', identity: { gist: 'A knife-grinder who works for Hesk.' }, personality: { manner: 'Brisk.', speech: 'Clipped.' }, appearance: { gist: 'wiry woman with a whetstone' }, facts: [], invented: [] };
 const PICK = { pattern: 'day shift', job: BAR, job_activity: 'grinding knives', home: 'offmap: a lodging-house by the river', favorites: [SQ, LANE] };
 const SMITH_PICK = { pattern: 'day shift', job: SMITHY, job_activity: 'working the forge', home: 'offmap: a room over the smithy', favorites: [SQ, LANE] };
 /** The fake model: the Remember answer, the pattern answers (`pick(n, prompt)`; a string is sent as is, an Error is thrown), an empty tracker read otherwise. */
@@ -275,7 +275,7 @@ test('expandPattern: an area job writes the work blocks as might [area(100)], wa
     ]);
     assert.deepEqual(night.map(e => [e.from, e.to]), [['03:00', '14:30'], ['14:30', '16:00'], ['16:00', '18:00'], ['18:00', '22:00'], ['22:00', '23:00'], ['23:00', '03:00']]);
     for (const [name, sched] of [['day', day], ['night', night]]) {
-        const v = validateRecord({ id: 'x', name: 'X', line: 'Someone.', schedule: sched }, { file: 'x.json', places: new Set([...NEAR.rooms]), nearIndex: NEAR });
+        const v = validateRecord({ schema: 2, id: 'x', name: 'X', identity: { gist: 'Someone.' }, schedule: sched }, { file: 'x.json', places: new Set([...NEAR.rooms]), nearIndex: NEAR });
         assert.deepEqual([v.ok, v.problems, v.warnings], [true, [], []], `${name}: no overlap, no place note`);
     }
     // The work blocks are wandering and high; the room job is untouched (is-at entries, as before S2).
@@ -293,7 +293,7 @@ test('expandPattern: an area job writes the work blocks as might [area(100)], wa
 test('an area job schedule saves through /cast/save with no warnings, and the cast list reads it back', () => {
     const { server, dir } = boot({ cards: [] });
     const pick = { pattern: 'night shift', job: SMITHY, job_area: true, job_activity: 'banking the forge', home: FORGE, favorites: [SQ] };
-    const npc = { id: 'brask', name: 'Brask', personality: { summary: 'A smith.' }, schedule: expandPattern(pick, { room: FORGE, minutes: H(19) }) };
+    const npc = { schema: 2, id: 'brask', name: 'Brask', identity: { gist: 'A smith.' }, schedule: expandPattern(pick, { room: FORGE, minutes: H(19) }) };
     const r = server.post('/cast/save?world=riverton', { json: { npc } });
     assert.equal(r.status_code, 200, JSON.stringify(r.json()));
     assert.deepEqual(r.json().warnings ?? [], []);
@@ -394,7 +394,7 @@ test('3b: a typed all-private area job saves with a warning (not an error); befo
     // The cast-file editor: a hand-written entry with anywhere saves with no warning; without the flag it saves too and is away at runtime.
     const { server, dir } = boot({ cards: [] });
     const entry = flag => ({ might: [TUNNEL_AREA], activity: 'digging', from: '09:00', to: '12:00', ...(flag ? { anywhere: true } : {}) });
-    const save = (id2, flag) => server.post('/cast/save?world=riverton', { json: { npc: { id: id2, name: id2, personality: { summary: 'Digs.' }, schedule: [entry(flag)] } } });
+    const save = (id2, flag) => server.post('/cast/save?world=riverton', { json: { npc: { schema: 2, id: id2, name: id2, identity: { gist: 'Digs.' }, schedule: [entry(flag)] } } });
     const withFlag = save('digwith', true), without = save('digwithout', false);
     assert.equal(withFlag.status_code, 200, JSON.stringify(withFlag.json()));
     assert.deepEqual(withFlag.json().warnings ?? [], [], 'saves with no warning');
@@ -409,7 +409,7 @@ test('3b: a typed all-private area job saves with a warning (not an error); befo
 import { formFromPlay } from '../../plugin/ui/castdata.mjs';
 
 test('runtime: an area job in a one-room area is the same room every segment (no conversion to is-at), segments 15-60 minutes, never away; rooms made in play join the pool (the public one, never the private one)', async () => {
-    const BRASK = { id: 'brask', name: 'Brask', personality: { summary: 'The smith, a broad man.' }, disposition: { player: { value: 'indifferent' } },
+    const BRASK = { schema: 2, id: 'brask', name: 'Brask', identity: { gist: 'The smith, a broad man.' }, relations: { player: { attitude: 'indifferent' } },
         schedule: expandPattern({ pattern: 'day shift', job: SMITHY, job_area: true, job_activity: 'working the forge', home: null, favorites: [SQ] }, { room: FORGE, minutes: H(10) }) };
     assert.equal(BRASK.schedule[0].might[0], `${SMITHY}(100)`);
     const { c } = boot({ time: '10:00', cards: [BRASK] });
@@ -444,8 +444,8 @@ test('runtime: an area job in a one-room area is the same room every segment (no
 
 test('presence: in the forge at 09:00 Brask is stamped and present, the narrator facts carry no engine words; a [wait] across 07:00-13:00 gives one arrival per work block and one departure at lunch (the one-room merge), no per-segment lines; [find] works from a room of a bigger area job and stamps the whole block', async () => {
     const day = expandPattern({ pattern: 'day shift', job: SMITHY, job_area: true, job_activity: 'working the forge', home: null, favorites: [SQ] }, { room: FORGE, minutes: H(10) });
-    const BRASK = { id: 'brask', name: 'Brask', personality: { summary: 'The smith, a broad man.' }, disposition: { player: { value: 'indifferent' } }, schedule: day };
-    const INNER = { id: 'odo', name: 'Odo', personality: { summary: 'The ostler.' }, disposition: { player: { value: 'indifferent' } },
+    const BRASK = { schema: 2, id: 'brask', name: 'Brask', identity: { gist: 'The smith, a broad man.' }, relations: { player: { attitude: 'indifferent' } }, schedule: day };
+    const INNER = { schema: 2, id: 'odo', name: 'Odo', identity: { gist: 'The ostler.' }, relations: { player: { attitude: 'indifferent' } },
         schedule: expandPattern({ pattern: 'day shift', job: RAT, job_area: true, job_activity: 'minding the inn', home: null, favorites: [SQ] }, { room: BAR, minutes: H(10) }) };
     {
         const { c, blocks } = boot({ time: '09:00', here: FORGE, cards: [BRASK, INNER] });
@@ -537,7 +537,7 @@ test('the pattern prompts: same ids, titles, group, locked text and piece flag; 
 });
 
 // ---- 2. The anywhere flag
-const card = (id, name, schedule) => ({ id, name, personality: { summary: `${name}, a local.` }, disposition: { player: { value: 'indifferent' } }, schedule });
+const card = (id, name, schedule) => ({ schema: 2, id, name, identity: { gist: `${name}, a local.` }, relations: { player: { attitude: 'indifferent' } }, schedule });
 const INN = (extra = {}) => ({ might: [`${RAT}(100)`], activity: 'seeing to the inn', from: '13:00', to: '15:00', wandering: true, ...extra });
 const ANY_CARDS = [
     card('wren', 'Wren', [INN({ anywhere: true })]),
@@ -564,7 +564,7 @@ test('schema: anywhere is a boolean on a might entry (true/false read, "yes" bre
     assert.equal(bad.entry.broken, true);
     assert.match(bad.entry.problem, /anywhere must be true or false/);
     // A hand-written file: the broken entry blocks only that entry, with the load note.
-    const v = validateRecord({ id: 'x', name: 'X', line: 'x', schedule: [INN({ anywhere: 'yes' }), { place: BAR, activity: 'drinking', from: '16:00', to: '18:00' }] }, { file: 'x.json', places: NEAR.rooms, nearIndex: NEAR });
+    const v = validateRecord({ schema: 2, id: 'x', name: 'X', identity: { gist: 'x' }, schedule: [INN({ anywhere: 'yes' }), { place: BAR, activity: 'drinking', from: '16:00', to: '18:00' }] }, { file: 'x.json', places: NEAR.rooms, nearIndex: NEAR });
     assert.match([...v.problems, ...v.warnings].join('\n'), /schedule\[0\]: anywhere must be true or false/);
     assert.equal(v.schedule[0].broken, true);
     assert.ok(!v.schedule[1].broken);
@@ -577,7 +577,7 @@ test('schema: anywhere is a boolean on a might entry (true/false read, "yes" bre
     assert.notEqual(mightKey({ ...base, anywhere: true }), today);
     assert.equal(mightKey({ ...base, anywhere: true }), JSON.stringify([base.might, base.from, base.to, true, base.activity, 'anywhere']));
     // tidyRecord keeps a boolean, drops anything else.
-    const kept = tidyRecord({ id: 'x', name: 'X', personality: { summary: 'x' }, schedule: [INN({ anywhere: true }), INN({ anywhere: 'yes' })] });
+    const kept = tidyRecord({ schema: 2, id: 'x', name: 'X', identity: { gist: 'x' }, schedule: [INN({ anywhere: true }), INN({ anywhere: 'yes' })] });
     assert.equal(kept.schedule[0].anywhere, true);
     assert.ok(!('anywhere' in kept.schedule[1]));
     // /cast/save and the cast list keep it; the file carries it only when true.
@@ -585,7 +585,7 @@ test('schema: anywhere is a boolean on a might entry (true/false read, "yes" bre
     const list = server.get('/cast').json().npcs;
     assert.equal(list.find(n => n.id === 'wren').schedule[0].anywhere, true);
     assert.notEqual(list.find(n => n.id === 'wick').schedule[0].anywhere, true);
-    const saved = server.post('/cast/save?world=riverton', { json: { npc: { id: 'wren2', name: 'Wren Two', personality: { summary: 'x' }, schedule: [INN({ anywhere: true })] } } });
+    const saved = server.post('/cast/save?world=riverton', { json: { npc: { schema: 2, id: 'wren2', name: 'Wren Two', identity: { gist: 'x' }, schedule: [INN({ anywhere: true })] } } });
     assert.equal(saved.status_code, 200, JSON.stringify(saved.json()));
     assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'cast', 'wren2.json'), 'utf8')).schedule[0].anywhere, true);
     fs.rmSync(path.join(dir, 'cast', 'wren2.json'));
@@ -596,14 +596,14 @@ test('schema: anywhere is a boolean on a might entry (true/false read, "yes" bre
     assert.equal(fallback.schedule[0].anywhere, true);
     assert.ok(!('anywhere' in exportRecord({ id: 'z', name: 'Z', line: 'x', schedule: [{ might: [RAT], options: [], activity: 'x', from: '09:00', to: '10:00' }] }).schedule[0]));
     // A flagged entry with no area option loads with a warning (not broken, saves still allowed).
-    const noArea = validateRecord({ id: 'x', name: 'X', line: 'x', schedule: [{ might: [SQ, `${BAR}(10)`], activity: 'x', from: '09:00', to: '10:00', anywhere: true }] }, { file: 'x.json', places: NEAR.rooms, nearIndex: NEAR });
+    const noArea = validateRecord({ schema: 2, id: 'x', name: 'X', identity: { gist: 'x' }, schedule: [{ might: [SQ, `${BAR}(10)`], activity: 'x', from: '09:00', to: '10:00', anywhere: true }] }, { file: 'x.json', places: NEAR.rooms, nearIndex: NEAR });
     assert.ok(noArea.warnings.includes('x.json schedule[0]: "anywhere" has no effect: no option is an area'), noArea.warnings.join('|'));
     assert.equal(noArea.ok, true);
     assert.deepEqual(noArea.problems, noArea.warnings, 'only the note');
     assert.ok(!noArea.schedule[0].broken);
-    const withArea = validateRecord({ id: 'x', name: 'X', line: 'x', schedule: [INN({ anywhere: true })] }, { file: 'x.json', places: NEAR.rooms, nearIndex: NEAR });
+    const withArea = validateRecord({ schema: 2, id: 'x', name: 'X', identity: { gist: 'x' }, schedule: [INN({ anywhere: true })] }, { file: 'x.json', places: NEAR.rooms, nearIndex: NEAR });
     assert.deepEqual([withArea.problems, withArea.warnings], [[], []]);
-    const viaServer = server.post('/cast/save?world=riverton', { json: { npc: { id: 'noarea', name: 'Noarea', personality: { summary: 'x' }, schedule: [{ might: [SQ], activity: 'x', from: '09:00', to: '10:00', anywhere: true }] } } });
+    const viaServer = server.post('/cast/save?world=riverton', { json: { npc: { schema: 2, id: 'noarea', name: 'Noarea', identity: { gist: 'x' }, schedule: [{ might: [SQ], activity: 'x', from: '09:00', to: '10:00', anywhere: true }] } } });
     assert.equal(viaServer.status_code, 200);
     assert.match((viaServer.json().warnings ?? []).join('\n'), /"anywhere" has no effect: no option is an area/);
     fs.rmSync(path.join(dir, 'cast', 'noarea.json'));

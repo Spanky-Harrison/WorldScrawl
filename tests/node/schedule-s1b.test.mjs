@@ -31,10 +31,10 @@ const H = (h, m = 0) => h * 60 + m;
 
 // Tam: a wandering block 09:00-12:00 that, on the Riverton start date, goes square 09:00, away 09:30, the common room
 // 10:00-10:30 (a short segment), then the square 10:30-11:30 (fixed by the seed: the person, the entry, the segment start).
-const TAM = { id: 'tam', name: 'Tam', personality: { summary: 'An old net-mender with tar on his hands.' }, disposition: { player: { value: 'indifferent' } },
+const TAM = { schema: 2, id: 'tam', name: 'Tam', identity: { gist: 'An old net-mender with tar on his hands.' }, relations: { player: { attitude: 'indifferent' } },
     schedule: [{ might: [`${BAR}(30)`, `${SQ}(30)`, 'nowhere'], activity: 'mending nets', from: '09:00', to: '12:00', wandering: true }] };
 // Bryn: a normal block 09:00-12:00, always the common room; the rest of the day nowhere.
-const BRYN = { id: 'bryn', name: 'Bryn', personality: { summary: 'A ferryman waiting for the tide.' }, disposition: { player: { value: 'indifferent' } },
+const BRYN = { schema: 2, id: 'bryn', name: 'Bryn', identity: { gist: 'A ferryman waiting for the tide.' }, relations: { player: { attitude: 'indifferent' } },
     schedule: [{ might: [BAR], activity: 'waiting for the tide', from: '09:00', to: '12:00' }] };
 
 const servers = new Map();
@@ -97,8 +97,8 @@ import { formWarnings, placeResolver, mightFormRow, toggleRowKind, MIGHT_HELP } 
 const KITCH = 'riverton:drowned_rat/kitchens', YARD = 'riverton:drowned_rat/courtyard', STABLE = 'riverton:drowned_rat/stable';
 const GOOSE_UP = 'riverton:gilded_goose/upstairs', CATA = 'riverton:temple/catacombs', TUNNEL = 'riverton:secret_tunnel/tunnel';
 const isRemember = p => /Remember this person/.test(p);
-const ELARA = { name: 'Elara', personality: { summary: 'A traveller with a lute.', manner: 'Easy.', speech: 'Soft.' }, appearance: { summary: 'tall woman with a lute' }, facts: [], invented: [] };
-const PIP = { ...ELARA, name: 'Pip', personality: { summary: 'A potgirl hiding from work.' }, disposition: { value: 'friendly', reason: 'You kept her secret.' } };
+const ELARA = { name: 'Elara', identity: { gist: 'A traveller with a lute.' }, personality: { manner: 'Easy.', speech: 'Soft.' }, appearance: { gist: 'tall woman with a lute' }, facts: [], invented: [] };
+const PIP = { ...ELARA, name: 'Pip', identity: { gist: 'A potgirl hiding from work.' }, disposition: { value: 'friendly', reason: 'You kept her secret.' } };
 /** The fake model: the Remember answer for `card`, and an empty tracker read for everything else. */
 const fakeModel = (c, card) => { c.generateRaw = async args => { const p = String(args?.prompt ?? ''); return isRemember(p) ? JSON.stringify(card) : '{"place": null, "people": [], "wait": null}'; }; };
 const stampsOf = (m, type) => (m.extra?.[NPC_KEY] ?? []).filter(s => s.type === type);
@@ -204,9 +204,9 @@ test('the change model cannot set private: not in its op list; a set_private op 
 });
 
 // ---- 2. Area picks skip private rooms.
-const GUS = { id: 'gus', name: 'Gus', personality: { summary: 'A loafer.' }, schedule: [{ might: [RAT], activity: 'loafing', from: '09:00', to: '12:00' }] };
-const MOLE = { id: 'mole', name: 'Mole', personality: { summary: 'A rat-catcher.' }, schedule: [{ might: [CELLAR], activity: 'catching rats', from: '09:00', to: '12:00' }] };
-const DIGGER = { id: 'digger', name: 'Digger', personality: { summary: 'A smuggler.' }, schedule: [{ might: ['riverton:secret_tunnel'], activity: 'smuggling', from: '09:00', to: '12:00' }] };
+const GUS = { schema: 2, id: 'gus', name: 'Gus', identity: { gist: 'A loafer.' }, schedule: [{ might: [RAT], activity: 'loafing', from: '09:00', to: '12:00' }] };
+const MOLE = { schema: 2, id: 'mole', name: 'Mole', identity: { gist: 'A rat-catcher.' }, schedule: [{ might: [CELLAR], activity: 'catching rats', from: '09:00', to: '12:00' }] };
+const DIGGER = { schema: 2, id: 'digger', name: 'Digger', identity: { gist: 'A smuggler.' }, schedule: [{ might: ['riverton:secret_tunnel'], activity: 'smuggling', from: '09:00', to: '12:00' }] };
 
 test('area picks: never a private room; making the winning room private before they appear moves the pick; a named private room still works; an area with no public room is away with a note', async () => {
     const { c } = boot({ time: '10:00', cards: [GUS, MOLE, DIGGER] });
@@ -242,7 +242,7 @@ test('passingThrough: a 50% block an hour either side, home 20:00-07:00 outside 
         assert.deepEqual(s[0], { might: [`${BAR}(50)`], activity: 'out and about', from: block[0], to: block[1] });
         assert.deepEqual(s.slice(1, -1).map(e => [e.where, e.from, e.to]), home.map(([a, b]) => ['home', a, b]));
         assert.deepEqual(s.at(-1), { activity: 'about their own business' });
-        const v = validateRecord({ id: 'x', name: 'X', line: 'Someone.', schedule: s }, { file: 'x.json', places: new Set([BAR]) });
+        const v = validateRecord({ schema: 2, id: 'x', name: 'X', identity: { gist: 'Someone.' }, schedule: s }, { file: 'x.json', places: new Set([BAR]) });
         assert.deepEqual([v.ok, v.problems, v.warnings], [true, [], []], `no overlap note at ${min}`);
     };
     one(H(16, 17), ['15:00', '17:00'], [['20:00', '07:00']]);
@@ -417,7 +417,7 @@ test('cast panel: Is at / Might be at per row with Wandering and options; an ove
 
 test('saving: warnings (overlap, single-word off-map, not on the map yet) never block /cast/save; real errors still do', () => {
     const { server, dir } = boot({ time: '09:00', cards: [] });
-    const npc = { id: 'wanda', name: 'Wanda', personality: { summary: 'A washerwoman.' }, schedule: [
+    const npc = { schema: 2, id: 'wanda', name: 'Wanda', identity: { gist: 'A washerwoman.' }, schedule: [
         { place: BAR, activity: 'washing', from: '09:00', to: '12:00' },
         { might: [`${SQ}(30)`, NOOK, 'Wikerton'], activity: 'wandering', from: '10:00', to: '11:00' },
     ] };

@@ -442,7 +442,7 @@ test('duplicates: Add place… excludes the listed ids, a stub that returns one 
     await confirmSave(panel);
     assert.deepEqual(p.saved[0].schedule[MIGHT_ROW].might, [LANE, LANE]);
     assert.deepEqual(savedAsNew(dir).schedule[MIGHT_ROW].might, [LANE, LANE]);
-    const v = validateRecord({ id: 'x', name: 'X', line: 'x', schedule: [{ might: [LANE, LANE], activity: 'x', from: '09:00', to: '10:00' }, { might: ['nowhere', 'nowhere(20)'], activity: 'y', from: '10:00', to: '11:00' }, { might: [LANE, SQ], activity: 'z', from: '11:00', to: '12:00' }] }, { file: 'x.json', places: new Set([LANE, SQ]) });
+    const v = validateRecord({ schema: 2, id: 'x', name: 'X', identity: { gist: 'x' }, schedule: [{ might: [LANE, LANE], activity: 'x', from: '09:00', to: '10:00' }, { might: ['nowhere', 'nowhere(20)'], activity: 'y', from: '10:00', to: '11:00' }, { might: [LANE, SQ], activity: 'z', from: '11:00', to: '12:00' }] }, { file: 'x.json', places: new Set([LANE, SQ]) });
     assert.equal(v.ok, true, 'a duplicate never breaks the file');
     assert.deepEqual(v.warnings.filter(w => /listed twice/.test(w)), [`x.json schedule[0]: "${LANE}" is listed twice; their shares add up. Remove one`, 'x.json schedule[1]: "nowhere(20)" is listed twice; their shares add up. Remove one'.replace('nowhere(20)', 'nowhere')]);
 });
@@ -584,7 +584,7 @@ test('a room made in play: in the chat form it is a plain room chip with no warn
 // ---- 7. the Remember card path (no code change to it)
 const isRemember = p => /Remember this person/.test(p);
 const isPick = p => /^Choose a daily pattern for /.test(p);
-const MAREN = { name: 'Maren', personality: { summary: 'A knife-grinder who works for Hesk.', manner: 'Brisk.', speech: 'Clipped.' }, appearance: { summary: 'wiry woman with a whetstone' }, facts: [], invented: [] };
+const MAREN = { name: 'Maren', pronouns: 'she', identity: { role: 'knife-grinder', gist: 'A knife-grinder who works for Hesk.' }, personality: { manner: 'Brisk.', speech: 'Clipped.' }, appearance: { gist: 'wiry woman with a whetstone' }, facts: [], unconfirmed: [] };
 const SMITH_PICK = { pattern: 'day shift', job: SMITHY, job_activity: 'working the forge', home: null, favorites: [] };
 const reply = (c, text, extra = {}) => { const m = { is_user: false, mes: text, swipe_id: 0, swipes: [text], swipe_info: [{ extra: {} }], extra }; c.chat.push(m); return m; };
 const btn = (root, t) => root.querySelectorAll('.worldscrawl_card_btn').find(b => b.textContent === t);
@@ -606,7 +606,8 @@ test('Remember with an area job -> Approve -> the chat editor shows the work blo
     btn(card(), 'Approve').click(); await flush(80);
     const id = stampsOf(c.chat[1], 'npc_create')[0].id;
     const sch = stampsOf(c.chat[1], 'npc_schedule')[0];
-    assert.equal(sch.pick.job_area, true);
+    assert.equal(sch.pick, undefined, 'the kept stamp carries the expanded entries only (no pick)');
+    assert.ok(sch.schedule.some(e => e.importance === 'high' && e.wandering && (e.might ?? []).includes(`${SMITHY}(100)`)), 'the area job is in the entries');
     const p = chatPanel({ c, server, outline: outlineOf(server) });
     // The panel's chat form for the new person.
     c.chat[1].extra.worldscrawl_location = FORGE;

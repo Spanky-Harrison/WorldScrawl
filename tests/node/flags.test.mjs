@@ -171,8 +171,8 @@ const def = JSON.parse(fs.readFileSync(new URL('../../plugin/prompts/default.jso
 ext.setPrompts(def);
 const src = extSource();
 const hesk = validateRecord({
-    id: 'hesk', name: 'Hesk', personality: { summary: 'The landlady.' },
-    appearance: { summary: 'copper braids', body: 'sturdy', outfit: 'wool dress' },
+    id: 'hesk', name: 'Hesk', identity: { gist: 'The landlady.' },
+    appearance: { gist: 'copper braids', notes: 'sturdy' }, outfit: { note: 'wool dress' },
 }, { file: 'hesk.json' });
 const loc = { address: 'r', name: 'Common Room', description: 'Smoky.', exits: [], views: [] };
 const people = { npcs_present: 'Hesk [hesk]: landlady. Looks: copper braids.', npc_focus: '' };
@@ -525,10 +525,10 @@ test('the tracker scrap is one pass over the live place and every field a person
     const BAR = 'riverton:drowned_rat/common_room';
     const card = validateRecord({
         id: 'hesk', name: 'Hesk', line: 'The landlady.',
-        appearance: { summary: 'copper braids', body: 'Tall.', outfit: 'An apron.' },
+        appearance: { gist: 'copper braids', notes: 'Tall.' }, outfit: { note: 'An apron.' },
         facts: ['one', 'two', 'three', 'four', 'five', 'six', 'seven'],
         memory: ['Joe lied about the coin.'],
-        disposition: { player: { value: 'friendly', reason: 'they paid' } },
+        relations: { player: { attitude: 'friendly', reason: 'they paid' } },
         schedule: [{ place: BAR, activity: 'pouring drinks' }],
     }, { file: 'hesk.json', places: new Set([BAR]) });
     rememberWorlds({ default: 'riverton', worlds: [{ id: 'riverton', name: 'Riverton', cast: [card], places: [BAR], subs: [], regions: ['riverton'], elsewhere: [] }] });

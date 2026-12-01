@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { NPC_KEY, framesOf, parseNpcTag, lastsMinutes, lastsText, expiryOf, npcPlayState } from '../../extension/npc.mjs';
 import { findPerson } from '../../extension/names.mjs';
 import { expiryText, stampRows } from '../../plugin/ui/castdata.mjs';
+import { createStamp } from './fixtures/hesk.v2.mjs';
 
-const bot = (stamps = []) => ({ mes: 'x', is_user: false, swipe_id: 0, extra: stamps.length ? { [NPC_KEY]: stamps.map(s => ({ swipe: 0, ...s })) } : {} });
-const MAREN = { type: 'npc_create', id: 'maren', name: 'Maren', line: 'a grinder' };
+const bot = (stamps = []) => ({ mes: 'x', is_user: false, swipe_id: 0, extra: stamps.length ? { [NPC_KEY]: stamps.map(s => ({ swipe: 0, v: 2, ...s })) } : {} });
+const MAREN = createStamp('maren', { name: 'Maren', gist: 'a grinder' });
 // one game hour passes per message
 const clock = i => ({ elapsed: i * 3600, day: 1, hour: 8 + i, minute: 0 });
 const env = { clock, timeAt: s => ({ day: 1, hour: 8 + Math.floor(s / 3600), minute: Math.floor(s / 60) % 60 }), names: new Map(), index: new Map() };

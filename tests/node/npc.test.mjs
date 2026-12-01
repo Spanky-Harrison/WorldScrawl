@@ -11,6 +11,7 @@ import { castNameWarnings, loadCast, writeCastNpc, saveCastNpc, tidyRecord } fro
 import { client, copytree, RIVERTON, TAVERN, tmpPath, makeWorld } from './helpers.mjs';
 import { chatStamps, formFromPlay, formFromRecord, recordFromForm, liveSchedule, permanentProblem, CHAT_ONLY_ROOM } from '../../plugin/ui/castdata.mjs';
 import { load_world } from '../../plugin/world.mjs';
+import { createStamp } from './fixtures/hesk.v2.mjs';
 
 // ---- from npc.test.mjs
 {
@@ -30,7 +31,7 @@ const names = a => ({ [BAR]: 'Common Room', [UP]: 'Upstairs Rooms', [FORGE]: 'th
 
 const hesk = (over = {}) => validateRecord({
     id: 'hesk', name: 'Hesk', line: 'The landlady.',
-    disposition: { player: { value: 'indifferent', reason: 'Customers.' } },
+    relations: { player: { attitude: 'indifferent', reason: 'Customers.' } },
     schedule: [
         { place: BAR, activity: 'pouring drinks', from: '16:00', to: '02:00', importance: 'high' },
         { place: UP, activity: 'asleep' },
@@ -48,7 +49,7 @@ const envOf = (playerAt, clockAt, relocate = {}) => ({
 });
 
 test('a one-sentence cast record validates, and a bad file is marked instead of thrown', () => {
-    const ok = validateRecord({ id: 'old-tom', name: 'Old Tom', line: 'A stooped farmer.' }, { file: 'old-tom.json' });
+    const ok = validateRecord({ schema: 2, id: 'old-tom', name: 'Old Tom', identity: { gist: 'A stooped farmer.' } }, { file: 'old-tom.json' });
     assert.equal(ok.ok, true);
     assert.equal(ok.schedule.length, 0);
     const bad = validateRecord({ id: 'Nope', name: '', schedule: [{ activity: 'loitering' }, { place: 'nope/where', activity: 'gone', from: '25:00', importance: 'urgent' }] }, { file: 'other.json' });
@@ -65,7 +66,7 @@ test('a one-sentence cast record validates, and a bad file is marked instead of 
     assert.equal(loaded.npcs.length, 1);
     assert.equal(loaded.npcs[0].ok, true);
     assert.ok(loaded.problems.some(p => /hesk\.json/.test(p)));
-    const missing = validateRecord({ id: 'ghost', name: 'Ghost', line: 'Nowhere.', schedule: [{ place: 'other:world/room', activity: 'waiting' }] }, { file: 'ghost.json', places });
+    const missing = validateRecord({ schema: 2, id: 'ghost', name: 'Ghost', identity: { gist: 'Nowhere.' }, schedule: [{ place: 'other:world/room', activity: 'waiting' }] }, { file: 'ghost.json', places });
     assert.equal(missing.ok, true, missing.problems.join('; '));
     assert.equal(missing.schedule[0].broken, true);
     assert.match(missing.schedule[0].problem, /not in this world/);
@@ -188,7 +189,7 @@ test('told to stay holds this place until the next entry, a return, or follow', 
     assert.equal(again[0].place, BAR);
     assert.equal(again[0].overdue, '');
     // A might block (16:00-17:00, always the bar): she turned up, came along, was told to stay; the hold ends with the block.
-    const maren = validateRecord({ id: 'maren', name: 'Maren', line: 'A knife-grinder.', schedule: [{ might: [BAR], activity: 'grinding knives', from: '16:00', to: '17:00' }] }, { file: 'maren.json', places });
+    const maren = validateRecord({ schema: 2, id: 'maren', name: 'Maren', identity: { gist: 'A knife-grinder.' }, schedule: [{ might: [BAR], activity: 'grinding knives', from: '16:00', to: '17:00' }] }, { file: 'maren.json', places });
     const day = 3;
     const sight = [
         msg('She is here.', npc([{ type: 'npc_appear', id: 'maren', place: BAR, blockStart: day * 1440 + 16 * 60 }, { type: 'npc_follow', id: 'maren' }])),
@@ -263,12 +264,12 @@ test('slices, suggestions, read-back and tags', () => {
     assert.equal(tags.text, 'She smiles.');
     assert.equal(parseNpcTag('disposition | hesk | very friendly | paid the tab').value, 'friendly');
     assert.equal(parseNpcTag('disposition | hesk | devoted'), null);
-    assert.deepEqual(readRememberAnswer({ name: 'Maren', personality: { summary: 'A knife-grinder.', manner: '', speech: 'Squeak.' } }), { name: 'Maren', line: 'A knife-grinder.', manner: '', voice: 'Squeak.', looks: '', body: '', outfit: '', history: '', unknownAs: '', facts: [], memory: [], invented: [] });
+    assert.deepEqual(readRememberAnswer({ name: 'Maren', identity: { gist: 'A knife-grinder.' }, personality: { manner: '', speech: 'Squeak.' } }), { name: 'Maren', line: 'A knife-grinder.', manner: '', voice: 'Squeak.', looks: '', body: '', outfit: '', history: '', unknownAs: '', facts: [], memory: [], invented: [] });
     assert.equal(readRememberAnswer({ name: 'Maren' }), null);
 });
 
 test('keeping pulls a record, and export writes a new file instead of overwriting', () => {
-    const chat = [msg('A woman introduces herself as Maren, a knife-grinder with a squeaky cart.', npc([{ type: 'npc_create', id: 'maren', name: 'Maren', line: 'A knife-grinder with a squeaky cart.' }, { type: 'npc_fact', id: 'maren', field: 'fact', text: 'Her cart squeaks.' }, { type: 'npc_follow', id: 'maren' }]))];
+    const chat = [msg('A woman introduces herself as Maren, a knife-grinder with a squeaky cart.', npc([createStamp('maren', { name: 'Maren', gist: 'A knife-grinder with a squeaky cart.' }), { type: 'npc_fact', id: 'maren', field: 'fact', text: 'Her cart squeaks.' }, { type: 'npc_follow', id: 'maren' }]))];
     const made = framesOf(chat, 0, [])[0].get('maren');
     const rec = exportRecord({ ...made, facts: made.facts, disposition: made.disposition, fromCast: [] });
     assert.equal(rec.following, undefined);
@@ -288,7 +289,7 @@ test('keeping pulls a record, and export writes a new file instead of overwritin
     assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'cast', 'maren.json'), 'utf8')).name, 'Maren');
     const bad = c.post('/cast/export', { json: { npc: { id: 'nope' } } });
     assert.equal(bad.status_code, 422);
-    const direct = writeCastNpc(dir, { id: 'old-tom', name: 'Old Tom', personality: { summary: 'A stooped farmer.' } });
+    const direct = writeCastNpc(dir, { schema: 2, id: 'old-tom', name: 'Old Tom', identity: { gist: 'A stooped farmer.' } });
     assert.equal(direct.id, 'old-tom');
     const heskFile = JSON.parse(fs.readFileSync(path.join(dir, 'cast', 'hesk.json'), 'utf8'));
     const played = exportRecord({ ...validateRecord(heskFile, { file: 'hesk.json' }), facts: ['a knife under the bar'] });
@@ -303,7 +304,7 @@ test('keeping pulls a record, and export writes a new file instead of overwritin
     assert.equal(updated.json().renamed, false);
     assert.equal(fs.existsSync(path.join(dir, 'cast', 'hesk-2.json')), false);
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'cast', 'hesk.json'), 'utf8')).facts, ['a knife under the bar']);
-    const clash = writeCastNpc(dir, { id: 'hesk', name: 'Someone Else', personality: { summary: 'Not the landlady.' } });
+    const clash = writeCastNpc(dir, { schema: 2, id: 'hesk', name: 'Someone Else', identity: { gist: 'Not the landlady.' } });
     assert.equal(clash.id, 'hesk-2');
     assert.equal(clash.updated, false);
     assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'cast', 'hesk.json'), 'utf8')).name, 'Hesk');
@@ -317,7 +318,7 @@ test('absent note: Hesk off-shift in the common room is named as not here, from 
     const evening = absentAt(chat, 0, cast, envOf(BAR, clock(18)), { present: presentAt(chat, 0, cast, envOf(BAR, clock(18))) });
     assert.deepEqual(evening, []);
     assert.deepEqual(absentAt(chat, 0, cast, envOf(FORGE, clock(8)), { present: [] }), [], 'not her place, not in the notes');
-    const tom = [validateRecord({ id: 'tom', name: 'Tom', line: 'A smith.' }, { file: 'tom.json', places })];
+    const tom = [validateRecord({ schema: 2, id: 'tom', name: 'Tom', identity: { gist: 'A smith.' } }, { file: 'tom.json', places })];
     const named = absentAt(chat, 0, tom, envOf(FORGE, clock(8)), { lore: 'The forge is run by {{npc:tom}}.', present: [] });
     assert.deepEqual(named, ['Tom is elsewhere right now.'], 'no schedule: no place invented');
     assert.deepEqual(absentAt(chat, 0, tom, envOf(FORGE, clock(8)), { lore: 'Tom works here.', present: [] }), [], 'a plain name is not a token: no presence line');
@@ -327,7 +328,7 @@ test('absent note at 08:00: a fallback entry names where; a timed-only schedule 
     const chat = [msg('I sit at the bar.')];
     assert.deepEqual(absentAt(chat, 0, [hesk()], envOf(BAR, clock(8)), { present: [] }),
         ['Hesk is elsewhere right now (asleep, Upstairs Rooms).'], 'Hesk: her fallback entry (asleep upstairs) is in force');
-    const pell = validateRecord({ id: 'pell', name: 'Pell', line: 'The evening fiddler.', schedule: [{ place: BAR, activity: 'fiddling', from: '18:00', to: '23:00' }] }, { file: 'pell.json', places });
+    const pell = validateRecord({ schema: 2, id: 'pell', name: 'Pell', identity: { gist: 'The evening fiddler.' }, schedule: [{ place: BAR, activity: 'fiddling', from: '18:00', to: '23:00' }] }, { file: 'pell.json', places });
     assert.equal(pell.ok, true);
     assert.deepEqual(absentAt(chat, 0, [pell], envOf(BAR, clock(8)), { present: [] }),
         ['Pell is elsewhere right now.'], 'timed entry only, out of hours: no location invented');
@@ -370,13 +371,13 @@ const BAR = 'riverton:drowned_rat/common_room';
 const places = new Set([BAR]);
 const CARD = {
     id: 'hesk', name: 'Hesk', unknownAs: 'the landlady',
-    personality: { summary: 'stern, watchful', manner: 'Brisk.', speech: 'Low and flat.' },
-    appearance: { summary: 'big woman, copper braids', body: 'Tall, raw-boned.', outfit: 'Widow\'s black, leather apron.' },
+    identity: { gist: 'stern, watchful' }, personality: { manner: 'Brisk.', speech: 'Low and flat.' },
+    appearance: { gist: 'big woman, copper braids', notes: 'Tall, raw-boned.' }, outfit: { note: 'Widow\'s black, leather apron.' },
     history: 'Widowed young; runs the inn alone.',
     schedule: [{ place: BAR, activity: 'pouring drinks' }],
 };
 const rec = (over = {}) => validateRecord({ ...CARD, ...over }, { file: 'hesk.json', places });
-const tam = validateRecord({ id: 'tam', name: 'Old Tam', personality: { summary: 'a drunk' }, appearance: { summary: 'red-nosed', body: 'Stooped.' }, schedule: [{ place: BAR, activity: 'drinking' }] }, { file: 'tam.json', places });
+const tam = validateRecord({ schema: 2, id: 'tam', name: 'Old Tam', identity: { gist: 'a drunk' }, appearance: { gist: 'red-nosed', notes: 'Stooped.' }, schedule: [{ place: BAR, activity: 'drinking' }] }, { file: 'tam.json', places });
 const env = { exists: a => places.has(a), relocate: {}, names: a => a, playerAt: () => BAR, clock: () => ({ day: 1, hour: 18, minute: 0, minutes: 1080, elapsed: 0 }) };
 const user = (mes, extra = {}) => ({ mes, is_user: true, extra });
 const bot = (mes, extra = {}) => ({ mes, is_user: false, swipe_id: 0, extra });
@@ -387,11 +388,11 @@ test('schema: nested personality / appearance, history, unknownAs load, tidy and
     assert.deepEqual([r.line, r.manner, r.voice, r.looks, r.body, r.outfit, r.unknownAs, r.deep.history],
         ['stern, watchful', 'Brisk.', 'Low and flat.', 'big woman, copper braids', 'Tall, raw-boned.', 'Widow\'s black, leather apron.', 'the landlady', 'Widowed young; runs the inn alone.']);
     assert.equal(validateRecord({ id: 'x', name: 'X' }, { file: 'x.json' }).ok, false);
-    assert.equal(validateRecord({ id: 'x', name: 'X', personality: { summary: 'y' }, appearance: 5 }, { file: 'x.json' }).ok, false);
+    assert.equal(validateRecord({ schema: 2, id: 'x', name: 'X', identity: { gist: 'y' }, appearance: 5 }, { file: 'x.json' }).ok, false);
     const out = exportRecord({ ...r, disposition: {} });
     for (const k of ['id', 'name', 'unknownAs', 'personality', 'appearance', 'history']) assert.deepEqual(out[k], CARD[k], k);
     assert.equal(out.deep?.history, undefined);
-    assert.deepEqual(tidyRecord({ ...CARD, personality: { summary: ' s ', manner: '' }, appearance: { body: '' } }).personality, { summary: 's' });
+    assert.deepEqual(tidyRecord({ ...CARD, identity: { gist: ' s ' }, personality: { manner: '' }, appearance: { body: '' } }).personality, { summary: 's' });
     assert.equal('appearance' in tidyRecord({ ...CARD, appearance: { body: '' } }), false);
     const dir = tmpPath();
     copytree(RIVERTON, dir);
@@ -401,7 +402,7 @@ test('schema: nested personality / appearance, history, unknownAs load, tidy and
     assert.match(hesk.looks, /copper braids/);
     assert.match(hesk.outfit, /apron/);
     assert.match(hesk.deep.history, /Drowned Rat/);
-    const d = recordDiff({ ...CARD, appearance: { summary: 'x' } }, out);
+    const d = recordDiff({ ...CARD, appearance: { gist: 'x' } }, out);
     assert.ok(d.lines.some(l => l.field === 'appearance.body'));
 });
 
@@ -450,7 +451,7 @@ test('name knowledge: per actor, from stamps only, never from chat text', () => 
     const folded = framesOf(named, 0, [rec()])[0].get('hesk');
     assert.deepEqual(knows(folded), { known: true, reason: 'known: name flag' });
     assert.equal(knows(folded, 'tam').known, false);
-    const made = framesOf([bot('x', { [NPC_KEY]: [{ type: 'npc_create', id: 'maren', name: 'Maren', line: 'a grinder', unknownAs: 'the grinder', swipe: 0 }] })], 0, [])[0].get('maren');
+    const made = framesOf([bot('x', { [NPC_KEY]: [createStamp('maren', { name: 'Maren', gist: 'a grinder', unknownAs: 'the grinder', swipe: 0 })] })], 0, [])[0].get('maren');
     assert.equal(knows(made).reason, 'known: remembered');
     const t = takeNameFlags('She nods. [ws_flag: name | Hesk]');
     assert.deepEqual(t, { names: ['Hesk'], text: 'She nods.' });
@@ -470,8 +471,8 @@ test('inspector: each listed person shows tier, reason and name state', () => {
 test('remember: every field parses, invented details stay on the card and out of the file', () => {
     const answer = {
         name: 'Maren', unknownAs: 'the knife-grinder',
-        personality: { summary: 'cheerful, shrewd', manner: 'Watches hands.', speech: 'Squeaky, quick.' },
-        appearance: { summary: 'wiry woman with a grinding cart', body: 'Small and wiry, grey eyes, a scar on the chin.', outfit: 'A patched leather smock.' },
+        identity: { gist: 'cheerful, shrewd' }, personality: { manner: 'Watches hands.', speech: 'Squeaky, quick.' },
+        appearance: { gist: 'wiry woman with a grinding cart', notes: 'Small and wiry, grey eyes, a scar on the chin.' }, outfit: { note: 'A patched leather smock.' },
         history: 'Came up the river as a girl.', disposition: { value: 'friendly', reason: 'You paid without haggling.' },
         facts: ['Sharpens knives in the square'], invented: ['grey eyes', 'scar on the chin'],
     };
@@ -480,9 +481,9 @@ test('remember: every field parses, invented details stay on the card and out of
         body: 'Small and wiry, grey eyes, a scar on the chin.', outfit: 'A patched leather smock.', history: 'Came up the river as a girl.', unknownAs: 'the knife-grinder',
         facts: ['Sharpens knives in the square'], memory: [], invented: ['grey eyes', 'scar on the chin'], disposition: { value: 'friendly', reason: 'You paid without haggling.' } });
     assert.equal(readRememberAnswer({ name: 'M', line: 'old shape' }), null);
-    assert.equal(readRememberAnswer({ name: 'M', personality: { summary: 'L' }, disposition: 'Warm and kind' }).disposition, undefined);
+    assert.equal(readRememberAnswer({ name: 'M', identity: { gist: 'L' }, disposition: 'Warm and kind' }).disposition, undefined);
     const { name, line, manner, voice, looks, body, outfit, history, unknownAs, invented } = got;
-    const chat = [bot('x', { [NPC_KEY]: [{ type: 'npc_create', id: 'maren', name, line, manner, voice, looks, body, outfit, history, unknownAs, invented, swipe: 0 }] })];
+    const chat = [bot('x', { [NPC_KEY]: [createStamp('maren', { name, line, manner, voice, looks, body, outfit, history, unknownAs, invented, swipe: 0 })] })];
     const n = framesOf(chat, 0, [])[0].get('maren');
     assert.deepEqual([n.looks, n.body, n.outfit, n.deep.history, n.unknownAs], [looks, body, outfit, history, unknownAs]);
     const out = exportRecord(n);
@@ -490,7 +491,7 @@ test('remember: every field parses, invented details stay on the card and out of
     assert.deepEqual(out.personality, answer.personality);
     assert.deepEqual(out.appearance, answer.appearance);
     assert.equal(out.history, answer.history);
-    const diff = recordDiff({ id: 'maren', name: 'Maren', personality: { summary: line } }, n);
+    const diff = recordDiff({ schema: 2, id: 'maren', name: 'Maren', identity: { gist: line } }, n);
     assert.match(diff.text, /Made up when remembered[\s\S]*- grey eyes/);
 });
 
@@ -593,7 +594,7 @@ test('live places include a room discovered in this chat; found, presence and th
     assert.equal(live.places.includes(NEW), true);
     assert.equal(live.place_labels[NEW], "Hesk's Room");
     const env = envFrom(live, NEW), baseEnv = envFrom(base, NEW);
-    const n = validateRecord({ id: 'hesk', name: 'Hesk', line: 'The landlady.', schedule: [{ activity: 'resting', where: 'her own room', near: RAT }] }, { file: 'hesk.json', places: new Set(live.places), nearIndex: env.index });
+    const n = validateRecord({ schema: 2, id: 'hesk', name: 'Hesk', identity: { gist: 'The landlady.' }, schedule: [{ activity: 'resting', where: 'her own room', near: RAT }] }, { file: 'hesk.json', places: new Set(live.places), nearIndex: env.index });
     const j = judgeFound(n, { minutes: 480 }, NEW, env, { player: false }); // the tracker's found (the player's [find] treats off the map as nowhere)
     assert.equal(j.ok, true, j.reason);
     assert.equal(judgeFound(n, { minutes: 480 }, NEW, env).ok, false, 'the player\'s [find] never reaches an off-map entry');
@@ -700,7 +701,7 @@ test("level '' requests keep the exact-room rule", () => {
     assert.deepEqual(activeLore(chat, 2, ratChain, playerAt), []);
 });
 test('a claimed person field that is not on the card is a warning', () => {
-    const npc = { id: 'hesk', name: 'Hesk', line: 'stern', facts: ['hates rats'], memory: ['owes a favor'], disposition: { player: { value: 'indifferent', reason: '' } }, effects: [], deep: { history: 'She runs the inn.' } };
+    const npc = { id: 'hesk', name: 'Hesk', line: 'stern', facts: ['hates rats'], memory: ['owes a favor'], relations: { player: { attitude: 'indifferent', reason: '' } }, effects: [], deep: { history: 'She runs the inn.' } };
     assert.equal(claimResult(npc, { type: 'npc_fact', field: 'fact', text: 'hates rats' }), 'landed');
     assert.equal(claimResult(npc, { type: 'npc_fact', field: 'fact', text: 'soaked' }), 'missed', 'facts are the only fact list (no temporary facts)');
     assert.equal(claimResult(npc, { type: 'npc_fact', field: 'personality.summary', text: 'kinder' }), 'missed');

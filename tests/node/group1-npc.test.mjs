@@ -75,7 +75,7 @@ function boot({ time = '17:00', tracker = { place: null, people: [], wait: null 
         const prompt = String(args?.prompt ?? ''), sys = String(args?.systemPrompt ?? '');
         rec.calls.push({ prompt, sys });
         if (isTrackerCall(args)) return typeof tracker === 'function' ? tracker(prompt) : JSON.stringify(tracker);
-        if (sys.includes(MEMORY_RULES) && /"memory"/.test(sys)) return JSON.stringify(remember ?? { name: 'Maren', personality: { summary: 'A knife-grinder.' }, facts: [], memory: [], invented: [] });
+        if (sys.includes(MEMORY_RULES) && /"memory"/.test(sys)) return JSON.stringify(remember ?? { name: 'Maren', identity: { gist: 'A knife-grinder.' }, facts: [], memory: [], invented: [] });
         if (/Looks line/.test(prompt)) return '{"looks":"a big woman with copper braids"}';
         if (rewrite) return JSON.stringify(rewrite);
         return '{}';
@@ -171,7 +171,7 @@ test('a moment intent whose rewrite leaves the fields as they are: no card, a sk
 
 // ---------------------------------------------------------------- 1b: the memory list
 test('readRememberAnswer: memory capped at 8 (the first 8), lines cut to 240, empty and duplicate lines dropped, non-array is []; invented loses memory lines', () => {
-    const base = { name: 'Maren', personality: { summary: 'A knife-grinder.' } };
+    const base = { name: 'Maren', identity: { gist: 'A knife-grinder.' } };
     const twelve = Array.from({ length: 12 }, (_, i) => `memory ${i + 1}`);
     assert.deepEqual(readRememberAnswer({ ...base, memory: twelve }).memory, twelve.slice(0, 8));
     assert.equal(readRememberAnswer({ ...base, memory: ['x'.repeat(400)] }).memory[0].length, 240);
@@ -182,7 +182,7 @@ test('readRememberAnswer: memory capped at 8 (the first 8), lines cut to 240, em
 });
 test('Approve: 12 memory lines write 8 npc_memory stamps after npc_create on the same message; replay holds 8; Cast pane state lists them', async () => {
     const memory = Array.from({ length: 12 }, (_, i) => `Saw the player do thing ${i + 1}.`);
-    const { c } = boot({ remember: { name: 'Maren', personality: { summary: 'A knife-grinder.' }, facts: [], memory, invented: [] } });
+    const { c } = boot({ remember: { name: 'Maren', identity: { gist: 'A knife-grinder.' }, facts: [], memory, invented: [] } });
     const at = await rememberAndApprove(c);
     const stamps = c.chat[at].extra[NPC_KEY];
     const made = stamps.find(s => s.type === 'npc_create');
@@ -200,7 +200,7 @@ test('Approve: 12 memory lines write 8 npc_memory stamps after npc_create on the
     assert.equal(framesOf(c.chat, c.chat.length - 1, scene.castPack().npcs).at(-1).get(made.id), undefined);
 });
 test('a story with no memorable moment: an empty memory list and no npc_memory stamps', async () => {
-    const { c } = boot({ remember: { name: 'Maren', personality: { summary: 'A knife-grinder.' }, facts: [], memory: [], invented: [] } });
+    const { c } = boot({ remember: { name: 'Maren', identity: { gist: 'A knife-grinder.' }, facts: [], memory: [], invented: [] } });
     const at = await rememberAndApprove(c);
     assert.equal(c.chat[at].extra[NPC_KEY].filter(s => s.type === 'npc_memory').length, 0);
 });
@@ -208,7 +208,7 @@ test('the Remember card: Memory is a list field after Facts; the editor value ro
     const i = C.REMEMBER_FIELDS.findIndex(([k]) => k === 'memory');
     assert.deepEqual(C.REMEMBER_FIELDS[i], ['memory', 'Memory', 'list']);
     assert.equal(C.REMEMBER_FIELDS[i - 1][0], 'facts');
-    const got = readRememberAnswer({ name: 'Maren', personality: { summary: 'A knife-grinder.' }, memory: ['one', 'two'] });
+    const got = readRememberAnswer({ name: 'Maren', identity: { gist: 'A knife-grinder.' }, memory: ['one', 'two'] });
     assert.equal(C.rememberValues(got).memory, 'one\ntwo');
     const typed = Array.from({ length: 10 }, (_, k) => `edited ${k}`).join('\n');
     const r = scene.rememberWith(got, { memory: typed }, ['memory']);

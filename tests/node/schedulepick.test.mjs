@@ -86,7 +86,7 @@ const scheduleNotes = m => callNotes(m).filter(n => n.kind === 'schedule');
 
 const isRemember = p => /Remember this person/.test(p);
 const isPick = p => /^Choose a daily pattern for /.test(p);
-const MAREN = { name: 'Maren', personality: { summary: 'A knife-grinder who works for Hesk.', manner: 'Brisk.', speech: 'Clipped.' }, appearance: { summary: 'wiry woman with a whetstone' }, facts: [], invented: [] };
+const MAREN = { name: 'Maren', identity: { gist: 'A knife-grinder who works for Hesk.' }, personality: { manner: 'Brisk.', speech: 'Clipped.' }, appearance: { gist: 'wiry woman with a whetstone' }, facts: [], invented: [] };
 const PICK = { pattern: 'day shift', job: BAR, job_activity: 'grinding knives', home: 'offmap: a lodging-house by the river', favorites: [SQ, LANE] };
 /**
  * The fake model: the Remember answer, the pattern answers (`pick(n, prompt)`: the nth pattern call; a string is sent as
@@ -132,7 +132,7 @@ test('day shift expands exactly to the plan: job 08-12 and 13-17 (high), home 17
         { might: [`${SQ}(20)`, `${LANE}(20)`], activity: 'out and about', from: '18:30', to: '20:00', wandering: true },
         { activity: 'at home', where: 'home', near: 'a lodging-house by the river', from: '20:00', to: '08:00' },
     ]);
-    const v = validateRecord({ id: 'x', name: 'X', line: 'Someone.', schedule: s }, { file: 'x.json', places: new Set([BAR, SQ, LANE]) });
+    const v = validateRecord({ schema: 2, id: 'x', name: 'X', identity: { gist: 'Someone.' }, schedule: s }, { file: 'x.json', places: new Set([BAR, SQ, LANE]) });
     assert.deepEqual([v.ok, v.problems, v.warnings], [true, [], []], 'engine-made: no overlap note, no warning');
 });
 
@@ -147,7 +147,7 @@ test('night shift expands exactly to the plan: job 18-22 and 23-03 (high), home 
         { might: [`${RAT}(30)`], activity: 'out and about', from: '22:00', to: '23:00' },
         { place: BAR, activity: 'working', from: '23:00', to: '03:00', importance: 'high' },
     ], 'no favorites: the spots are the area of the job room (the Drowned Rat), not of the met room');
-    const v = validateRecord({ id: 'x', name: 'X', line: 'Someone.', schedule: s }, { file: 'x.json', places: new Set([BAR, UP, RAT]) });
+    const v = validateRecord({ schema: 2, id: 'x', name: 'X', identity: { gist: 'Someone.' }, schedule: s }, { file: 'x.json', places: new Set([BAR, UP, RAT]) });
     assert.deepEqual([v.ok, v.problems, v.warnings], [true, [], []]);
     // The free-time blocks are the only wandering ones; the job and break are not.
     assert.deepEqual(s.filter(e => e.wandering).map(e => e.from), ['14:30']);
@@ -211,7 +211,7 @@ test('met-place guard: met inside a free-time block in a room the spots do not c
     assert.equal(metSpotBlock({ pattern: 'passing through', favorites: [SQ] }, { room: STORE, minutes: H(12, 30) }), null);
     assert.deepEqual(expandPattern({ pattern: 'passing through', favorites: [SQ] }, { room: STORE, minutes: H(12, 30) }), passingThrough(STORE, H(12, 30)));
     // Engine-made still: no overlap notes; and the summary names the met room too.
-    const v = validateRecord({ id: 'x', name: 'X', line: 'Someone.', schedule: expandPattern(PICK, { room: STORE, minutes: H(19) }) }, { file: 'x.json', places: new Set([BAR, SQ, LANE, STORE]) });
+    const v = validateRecord({ schema: 2, id: 'x', name: 'X', identity: { gist: 'Someone.' }, schedule: expandPattern(PICK, { room: STORE, minutes: H(19) }) }, { file: 'x.json', places: new Set([BAR, SQ, LANE, STORE]) });
     assert.deepEqual([v.problems, v.warnings], [[], []]);
     const names = { [BAR]: 'Common Room', [SQ]: 'Village Square', [LANE]: 'Market Lane', [STORE]: "Marlow's General Store" };
     assert.match(pickSummary(PICK, { nameOf: a => names[a], room: STORE, minutes: H(19) }), /free time around Village Square, Market Lane, Marlow's General Store$/);

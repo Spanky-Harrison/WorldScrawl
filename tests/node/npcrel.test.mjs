@@ -5,7 +5,7 @@ import { NPC_KEY, NPC_FLAG_KEY, framesOf, npcSlices, relOf, relLine, parseRelArg
 import { knows } from '../../extension/names.mjs';
 import { relText, playSummary, whyRows } from '../../plugin/ui/castdata.mjs';
 
-const bot = (stamps = [], extra = {}) => ({ mes: 'x', is_user: false, swipe_id: 0, extra: { ...(stamps.length ? { [NPC_KEY]: stamps.map(s => ({ swipe: 0, ...s })) } : {}), ...extra } });
+const bot = (stamps = [], extra = {}) => ({ mes: 'x', is_user: false, swipe_id: 0, extra: { ...(stamps.length ? { [NPC_KEY]: stamps.map(s => ({ swipe: 0, v: 2, ...s })) } : {}), ...extra } });
 const HESK = { id: 'hesk', name: 'Hesk', line: 'The landlady.', unknownAs: 'the landlady', ok: true, schedule: [] };
 const fold = chat => framesOf(chat, chat.length - 1, [HESK]).at(-1).get('hesk');
 

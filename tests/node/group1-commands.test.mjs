@@ -48,7 +48,7 @@ const REMEMBER_KEY = scene.REMEMBER_KEY;
 
 const PROMPTS = JSON.parse(fs.readFileSync(new URL('../../plugin/prompts/default.json', import.meta.url), 'utf8'));
 const BAR = TAVERN, SQ = 'riverton:streets/square';
-const card = (id, name, schedule, more = {}) => ({ id, name, personality: { summary: `${name}, a local.` }, disposition: { player: { value: 'indifferent' } }, schedule, ...more });
+const card = (id, name, schedule, more = {}) => ({ schema: 2, id, name, identity: { gist: `${name}, a local.` }, relations: { player: { attitude: 'indifferent' } }, schedule, ...more });
 const CARDS = [
     card('bryn', 'Bryn', [{ might: [BAR], activity: 'waiting for the tide', from: '09:00', to: '12:00' }]),
     card('nell', 'Nell', [{ might: [`${BAR}(1)`], activity: 'drinking', from: '09:00', to: '12:00' }]),
@@ -70,7 +70,7 @@ function worldOnce() {
     return world;
 }
 
-const REMEMBER_ANSWER = { name: 'Maren', personality: { summary: 'A knife-grinder.', manner: 'Watches hands.', speech: 'Quick.' }, appearance: { summary: 'wiry woman', body: 'Wiry.', outfit: 'A smock.' }, history: '', facts: ['sharpens knives in the square'], memory: ['The player paid her without haggling.'], invented: [] };
+const REMEMBER_ANSWER = { name: 'Maren', identity: { gist: 'A knife-grinder.' }, personality: { manner: 'Watches hands.', speech: 'Quick.' }, appearance: { gist: 'wiry woman', notes: 'Wiry.' }, outfit: { note: 'A smock.' }, history: '', facts: ['sharpens knives in the square'], memory: ['The player paid her without haggling.'], invented: [] };
 let n = 0;
 /** A fresh chat at `time` in `here`. Every model call, save, toast, /hide and notice is recorded. */
 function boot({ time = '10:00', here = BAR, mode = 'buttons', hide = 'slash', doc = null, intent = '' } = {}) {

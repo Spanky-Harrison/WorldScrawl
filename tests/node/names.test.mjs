@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { RIVERTON, TAVERN, copytree, tmpPath, write, clientDir, isTrackerCall } from './helpers.mjs';
+import { person } from './fixtures/hesk.v2.mjs';
 
 const ext = await import('../../extension/index.js');
 const N = await import('../../extension/names.mjs');
@@ -21,14 +22,15 @@ const PROMPTS = JSON.parse(fs.readFileSync(new URL('../../plugin/prompts/default
 
 // ---- The canary: Hesk's card with a name that cannot occur by chance, in the common room all day.
 export const CANARY = 'Zqxhesk', CANARY_ALIAS = 'Zqxie';
-const CANARY_CARD = {
-    id: 'hesk', name: CANARY, aliases: [CANARY_ALIAS], unknownAs: 'the landlady',
-    personality: { summary: `${CANARY}'s inn: stern, watchful, sharp-tongued.`, manner: 'Watches the room.', speech: 'Low and quick.' },
-    appearance: { summary: 'a big woman with copper braids', body: 'Tall and raw-boned.', outfit: 'Widow\'s black and an apron.' },
-    history: `${CANARY} came to Riverton as a bargeman's daughter; ${CANARY_ALIAS} to her friends.`,
-    memory: [`${CANARY} threw a drunk out last week.`],
+const CANARY_CARD = person({
+    id: 'hesk', name: CANARY, aliases: [CANARY_ALIAS], unknownAs: 'the landlady', pronouns: 'she',
+    gist: `${CANARY}'s inn: stern, watchful, sharp-tongued.`, manner: 'Watches the room.', speech: 'Low and quick.',
+    looks: 'a big woman with copper braids', notes: 'Tall and raw-boned.', outfit: 'Widow\'s black and an apron.',
+    // The old history is a non-core fact now: fed when a lore request names her (D6).
+    facts: [`${CANARY} came to Riverton as a bargeman's daughter; ${CANARY_ALIAS} to her friends.`],
+    historical: [`${CANARY} threw a drunk out last week.`],
     schedule: [{ place: TAVERN, activity: 'pouring drinks', from: '00:00', to: '23:59', importance: 'high' }],
-};
+});
 // The same card asleep off the map near the Drowned Rat all day: the "Hesk remains asleep" leak path (absentAt).
 const ASLEEP_CARD = { ...CANARY_CARD, schedule: [{ activity: 'asleep', where: 'her own room', near: 'riverton:drowned_rat' }] };
 const servers = new Map();

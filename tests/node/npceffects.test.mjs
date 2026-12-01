@@ -9,8 +9,9 @@ import {
 } from '../../extension/npc.mjs';
 import { fieldUnchanged } from '../../extension/npceffects.mjs';
 import { validateRecord } from '../../plugin/npc.mjs';
+import { createStamp, person } from './fixtures/hesk.v2.mjs';
 
-const bot = (stamps = []) => ({ mes: 'x', is_user: false, swipe_id: 0, extra: stamps.length ? { [NPC_KEY]: stamps.map(s => ({ swipe: 0, ...s })) } : {} });
+const bot = (stamps = []) => ({ mes: 'x', is_user: false, swipe_id: 0, extra: stamps.length ? { [NPC_KEY]: stamps.map(s => ({ swipe: 0, v: 2, ...s })) } : {} });
 const user = mes => ({ mes, is_user: true, extra: {} });
 const clock = i => ({ elapsed: i * 3600, day: 1, hour: 8 + i, minute: 0, minutes: (8 + i) * 60 });
 const envClock = {
@@ -19,14 +20,14 @@ const envClock = {
     names: new Map(),
     index: new Map(),
 };
-const MAREN = { type: 'npc_create', id: 'maren', name: 'Maren', line: 'a grinder', looks: 'dark braids', body: 'stocky', outfit: 'leather apron' };
+const MAREN = createStamp('maren', { name: 'Maren', gist: 'a grinder', looks: 'dark braids', body: 'stocky', outfit: 'leather apron' });
 const BAR = 'riverton:drowned_rat/common_room';
 const places = new Set([BAR]);
-const heskRec = validateRecord({
-    id: 'hesk', name: 'Hesk', line: 'The landlady.',
+const heskRec = validateRecord(person({
+    id: 'hesk', name: 'Hesk', gist: 'The landlady.',
     looks: 'copper braids', body: 'sturdy', outfit: 'wool dress',
     schedule: [{ place: BAR, activity: 'pouring drinks', from: '00:00', to: '23:59', importance: 'high' }],
-}, { file: 'hesk.json', places });
+}), { file: 'hesk.json', places });
 const at = (h, m = 0) => ({ day: 1, hour: Math.floor(h) % 24, minute: m, minutes: (h * 60 + m) % 1440, elapsed: 86400 + h * 3600 + m * 60 });
 const envOf = (where, clocks) => ({
     exists: a => places.has(a), relocate: {}, names: a => a,
@@ -271,7 +272,7 @@ test('full path: appearance tag → mocked rewrite → cache + Looks → expiry 
     // Tag (no rewritten body text) → needsModel → accept mocked rewrite → Looks change → +1h restores base.
     const tag = committedAppearance({ id: 'hesk', intent: 'magically young', fields: 'body', layer: {}, lasts: 60 });
     const chat = [
-        bot([{ type: 'npc_create', id: 'hesk', name: 'Hesk', line: 'landlady', looks: 'copper braids', body: 'sturdy', outfit: 'wool' }, tag]),
+        bot([createStamp('hesk', { name: 'Hesk', gist: 'landlady', looks: 'copper braids', body: 'sturdy', outfit: 'wool' }), tag]),
     ];
     const before = framesOf(chat, 0, [], clock).at(-1).get('hesk');
     assert.equal(before.appearanceHow, 'pending');
@@ -299,7 +300,7 @@ test('full path via takeNpcTags: strip tag, stamp, rebuild, Looks change', () =>
     assert.ok(!/ws_npc/.test(text));
 
     const owned = committedAppearance({ id: 'hesk', intent: stamps[0].intent, fields: 'body', layer: { body: 'young Hesk' }, lasts: 60 });
-    const chat = [bot([{ type: 'npc_create', id: 'hesk', name: 'Hesk', line: 'x', looks: 'copper braids', body: 'sturdy', outfit: 'wool' }, owned])];
+    const chat = [bot([createStamp('hesk', { name: 'Hesk', gist: 'x', looks: 'copper braids', body: 'sturdy', outfit: 'wool' }), owned])];
     const got = framesOf(chat, 0, [], clock).at(-1).get('hesk');
     assert.equal(got.body, 'young Hesk');
     assert.equal(got.looks, '');
@@ -311,7 +312,7 @@ test('layered body effects: the combined text is not reused after one layer expi
     const gnoll = committedAppearance({ id: 'hesk', intent: 'gnoll', fields: 'body', layer: {}, lasts: 120 });
     const centaur = committedAppearance({ id: 'hesk', intent: 'centaur', fields: 'body', layer: {}, lasts: 60 });
     const chat = [bot([
-        { type: 'npc_create', id: 'hesk', name: 'Hesk', line: 'x', looks: 'copper braids', body: 'sturdy', outfit: 'wool' },
+        createStamp('hesk', { name: 'Hesk', gist: 'x', looks: 'copper braids', body: 'sturdy', outfit: 'wool' }),
         gnoll, centaur,
     ])];
     const both = framesOf(chat, 0, [], clock).at(-1).get('hesk');
