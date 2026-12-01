@@ -3,6 +3,7 @@
 // line after a failed [find], the R7 scope anchors) now reads the entries through workPlaceOf, and must say what master
 // said. The MASTER values below were produced by master (1e19f39) itself: scratch/ld7-m1/master-identity.mjs, run in a
 // copy of that tree with identityRole exported, over the same Riverton world and the same pick shapes.
+// The 'unknownAs at' value came from the same master tree (scratch/ld7-m1: zz-n1.mjs in /tmp/m1master-n1).
 import './ststub.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -39,6 +40,8 @@ const MASTER = {
         'passing through|room|nohome': "the porter of Marlow's General Store", 'passing through|room|home': "the porter of Marlow's General Store",
         'passing through|area|nohome': "the porter of Brask's Smithy", 'passing through|area|home': "the porter of Brask's Smithy",
         'passing through|offmap|nohome': 'the porter of the docks', 'passing through|offmap|home': 'the porter of the docks',
+        // An unknownAs that already says where (" at "/" of ") got the work place appended anyway.
+        'day shift|bar|unknownAs at': 'the woman at the bar of the Drowned Rat',
     },
     anchors: {
         room: ['riverton:general_store', 'riverton:general_store/shop'],
@@ -97,6 +100,19 @@ test('passing through with a named job: the pick drops the job, and the identity
         assert.equal(got, NEW[hk], `${key}: the bare unknownAs, or "of <home building>" with an on-map home`);
         assert.notEqual(got, MASTER.picks[key], `${key}: master named the job the entries never visit`);
     }
+});
+
+test('the no-suffix rule covers the unknownAs fallback: "the woman at the bar" with a work place stays bare (master appended "of the Drowned Rat")', () => {
+    const key = 'day shift|bar|unknownAs at';
+    const pick = { pattern: 'day shift', job: 'riverton:drowned_rat/common_room', job_activity: 'pouring drinks', home: null, favorites: [] };
+    const n = remembered(pick, { unknownAs: 'the woman at the bar' });
+    assert.equal(n.role ?? '', '', 'no role: the line falls back to unknownAs');
+    assert.equal(workPlaceOf(n.schedule)?.value, 'riverton:drowned_rat/common_room', 'the entries do name a work place');
+    const who = scene.identityRole(known(n));
+    assert.deepEqual(who, { role: 'the woman at the bar', the: false });
+    assert.notEqual(who.role, MASTER.picks[key], 'a visible change from master, pinned');
+    // Control: a plain unknownAs with the same work place still gets the suffix.
+    assert.equal(scene.identityRole(known(remembered(pick, { unknownAs: 'the porter' }))).role, 'the porter of the Drowned Rat');
 });
 
 test('R7 scope vs master: the anchors for a room job and an area job are master\'s, from the entries alone', () => {
