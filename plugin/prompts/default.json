@@ -132,9 +132,6 @@
     "lore": "the lore asked for, one place per line",
     "line": "One sentence about a person: who they are, as already said in the story or the cast file.",
     "base": "The base text of each field asked, one \"- field: text\" line each, before the active changes are applied.",
-    "fields": "The appearance field this call writes (body or outfit; one field for a one-field card), the field an active change touches (the intent line), or the field the player wrote (the player's text piece).",
-    "other": "The other appearance field (body or outfit) shown for reference in a one-field question.",
-    "other_text": "That other field's text as it is now (reference only).",
     "intents": "The active appearance changes for the asked field, oldest first, one line each (People: one active change in the appearance question).",
     "rewrite": "How deeply a map change rewrites existing descriptions, notes and exit texts: the 'Map changes: light touch' or 'Map changes: full rewrite' piece (filled in by the game), or empty.",
     "targets": "The existing texts a map change rewrites, numbered, each with the op shape to answer with, its text before the change and as proposed now (made by the game).",
@@ -154,11 +151,7 @@
     "role": "who a saved person is, from their card: what a stranger calls them and their place, e.g. \"the landlady of the Drowned Rat\"",
     "timeless": "the shared line that keeps descriptions timeless (Places: timeless descriptions), filled in by the game",
     "rules": "the shared People: how appearance is written text (npc.appearance_rules), filled in by the game",
-    "n": "the change's number, oldest first",
     "intent": "what changed, in the tracker's or the player's words (e.g. braids tied back)",
-    "how": "light touch or full rewrite",
-    "written": "the player's own text for this change (People: the player's text for an appearance change), or empty",
-    "written_text": "the text the player wrote for that field",
     "exit_list": "the exits from here, comma-separated, each with where it leads when known (e.g. out (Village Square)), or \"none\" (narrator) / \"(none)\" (tracker)",
     "far": "empty, or the Narration: a view that carries far piece when the sight is clear",
     "date": "the game date and time, in words (e.g. Saturday morning, 12th of April, year 1247 (08:00))",
@@ -3545,73 +3538,6 @@
       "text": "Edit the notes for {{name}}: replace only the phrase each intent affects and copy every other sentence as written.\nBase notes:\n{{base}}\nActive intents (oldest first):\n{{intents}}\nReply with JSON: {\"notes\":\"...\"}."
     },
     {
-      "id": "npc.appearance_intent_line",
-      "title": "People: one active change in the appearance question",
-      "description": "Piece: one line per active appearance change in {{intents}} of the appearance questions: its number, what changed, the field it touches and light touch or full rewrite. {{written}} is the player's own text for it (npc.appearance_intent_written), or empty.",
-      "group": "npc",
-      "piece": true,
-      "locked": "The game numbers these lines and applies the changes in this order.",
-      "placeholders": [
-        {
-          "name": "n",
-          "generated": true
-        },
-        {
-          "name": "intent"
-        },
-        {
-          "name": "fields"
-        },
-        {
-          "name": "how",
-          "generated": true
-        },
-        {
-          "name": "written",
-          "generated": true
-        }
-      ],
-      "text": "{{n}}. {{intent}} [{{fields}}] ({{how}}){{written}}"
-    },
-    {
-      "id": "npc.appearance_intent_written",
-      "title": "People: the player's text for an appearance change",
-      "description": "Piece: added to an appearance change's line (npc.appearance_intent_line) when the player edited that change's text on its card: added once per edited field, naming that field ({{fields}}), so the model uses it as written.",
-      "group": "npc",
-      "piece": true,
-      "locked": "The game adds this to the active change's line when the player edited its text.",
-      "placeholders": [
-        {
-          "name": "fields"
-        },
-        {
-          "name": "written_text"
-        }
-      ],
-      "text": "The player wrote {{fields}} for it, use as written: \"{{written_text}}\""
-    },
-    {
-      "id": "npc.appearance_intent_replace",
-      "title": "People: a field the player replaced, in the appearance question",
-      "description": "Piece: the line in {{intents}} for a change where the player replaced a whole field with their own text (a baseline). The game keeps that text as written.",
-      "group": "npc",
-      "piece": true,
-      "locked": "The game numbers these lines and applies the changes in this order.",
-      "placeholders": [
-        {
-          "name": "n",
-          "generated": true
-        },
-        {
-          "name": "fields"
-        },
-        {
-          "name": "written_text"
-        }
-      ],
-      "text": "{{n}}. replace {{fields}} with the player's text: {{written_text}}"
-    },
-    {
       "id": "npc.appearance_edit_light_retry",
       "title": "People: light-touch retry line",
       "description": "Alongside the light-touch edit question: added to it once when the first answer kept less than half of a base field.",
@@ -3619,22 +3545,6 @@
       "locked": "The game adds this line to the light-touch edit question as it is.",
       "placeholders": [],
       "text": "Your last answer changed most of the base notes. Copy the base notes word for word, in the same order, and replace only the phrase each intent affects."
-    },
-    {
-      "id": "npc.appearance_other_field",
-      "title": "People: the other field, for reference",
-      "description": "Alongside the appearance question for a one-field card (one card per person per field): added once with the person's other field as it is now, so an Outfit rewrite after a Body change fits the new body. Reference only: the answer never writes it, and it is not part of what makes the card stale.",
-      "group": "npc",
-      "locked": "The game adds this line to the one-field question as it is.",
-      "placeholders": [
-        {
-          "name": "other"
-        },
-        {
-          "name": "other_text"
-        }
-      ],
-      "text": "Their {{other}} as it is now (for reference only; do not write it): {{other_text}}"
     },
     {
       "id": "npc.who",

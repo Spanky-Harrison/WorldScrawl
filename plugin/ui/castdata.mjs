@@ -438,6 +438,7 @@ function factLabels(play, fields) {
 const stampTarget = s => s.committed?.target || s.target || '';
 function targetTouchesField(target, field) {
     const t = String(target ?? '');
+    if (t === 'appearance' || t === 'full') return true; // a full-scope rewrite touches every folded field
     if (field === 'looks') return t === 'appearance.gist' || t.startsWith('appearance.features.') || t === 'appearance.age' || t === 'appearance.build';
     if (field === 'body') return t === 'appearance.notes' || t.startsWith('appearance.');
     if (field === 'outfit') return t === 'outfit.note' || t.startsWith('outfit.');
@@ -826,17 +827,19 @@ export function stampCard(x, { who = '', editing = false, play = null } = {}) {
         const rows = Array.isArray(x.diffs) ? x.diffs : [];
         const fields = editing && x.candidate === 'review' ? rows.filter(r => r.changed).map(r => ({ key: `${r.part}.${r.field}`, label: r.label, value: r.after ?? '', cls: 'worldscrawl_npc_text', data: { part: r.part, field: r.field } })) : [];
         const scoped = !!x.scopeLevel;
-        return { type: 'person', ref, seen, desc: C.personReview({ key, who, phase: x.candidate, field: scoped ? C.personField(x.fields) : '', summary: x.candidate === 'review' ? [text] : [], panelRows: rows,
+        return { type: 'person', ref, seen, desc: C.personReview({ key, who, phase: x.candidate, field: scoped ? C.personField(x.fields, x.target || x.committed?.target) : '', summary: x.candidate === 'review' ? [text] : [], panelRows: rows,
             scoped, heavy: x.scopeLevel === 'heavy', why: String(x.scope ?? '').replace(/^(full rewrite|light touch):? ?/, ''), editing, intent: x.intent ?? '', fields }) };
     }
     if (APPEARANCE.has(x.type)) {
         if (!x.identity) return null;
         const base = !!x.baseField;
-        const label = f => (f === 'outfit' ? 'Outfit' : 'Body');
-        const fs = base ? [x.baseField] : String(x.fields || 'body,outfit').split(',').map(f => f.trim()).filter(f => f === 'body' || f === 'outfit');
+        const label = f => (f === 'outfit' ? 'Outfit' : f === 'notes' || f === 'body' ? 'Notes' : f === 'looks' ? 'Looks' : 'Notes');
+        const fold = f => (f === 'outfit' ? 'outfit' : f === 'looks' ? 'looks' : 'body');
+        const tag = C.personField(base ? [x.baseField] : x.fields, base ? (x.baseField === 'outfit' ? 'outfit.note' : x.baseField === 'looks' ? 'appearance.gist' : 'appearance.notes') : x.target);
+        const keys = tag ? [fold(tag)] : ['body', 'outfit'];
         const seed = f => (base || x.lasting ? lastingRec[f] : play?.[f]) ?? '';
-        const fields = editing ? (fs.length ? fs : ['body', 'outfit']).map(f => ({ key: f, label: label(f), value: seed(f), cls: 'worldscrawl_npc_text', data: { part: x.lasting || base ? 'lasting' : 'live', field: f } })) : [];
-        return { type: 'person', ref, seen, desc: C.personKept({ key, state: x.off ? 'off' : 'kept', text: x.off ? `Character change turned off: ${text}` : `Character changed here: ${text}`, editing, field: C.personField(fs), intent: x.intent ?? '', hasIntent: !base, fields }) };
+        const fields = editing ? keys.map(f => ({ key: f, label: label(f), value: seed(f), cls: 'worldscrawl_npc_text', data: { part: x.lasting || base ? 'lasting' : 'live', field: f } })) : [];
+        return { type: 'person', ref, seen, desc: C.personKept({ key, state: x.off ? 'off' : 'kept', text: x.off ? `Character change turned off: ${text}` : `Character changed here: ${text}`, editing, field: tag, intent: x.intent ?? '', hasIntent: !base, fields }) };
     }
     if (x.type === 'npc_found') {
         const title = `${x.where ? `${who}'s "${x.where}" is now ${x.placeName || x.place}` : `${who} is now placed in ${x.placeName || x.place}`}, for the rest of this chat.`;

@@ -5,9 +5,9 @@
 import { npc, render as P } from './shared.mjs';
 import { capFirst, knows, shownName } from './names.mjs';
 import { durationWords } from './words.mjs';
-import { APPEARANCE_FIELDS, alreadyShown, appearanceFieldsChanged, appearanceIntent, effectFields, effectSetKey, judgeAppearance, junkAppearanceIntent, noopAppearance, resolveAppearance, rebuildInputs, readAppearanceAnswer, sameAppearanceBase, planAppearanceRebuild, acceptAppearanceRebuild, classifyAppearanceReply, planLooksSummary, acceptLooksSummary, looksInputKey, featureText, renderValue, firstClause, suggestGistFrom } from './npceffects.mjs';
+import { APPEARANCE_FIELDS, alreadyShown, appearanceFieldsChanged, appearanceIntent, judgeAppearance, junkAppearanceIntent, noopAppearance, readAppearanceAnswer, sameAppearanceBase, classifyAppearanceReply, featureText, renderValue, firstClause, suggestGistFrom } from './npceffects.mjs';
 import { composeRecords, isOwnerStamp, pinBaseline, projectAppearance, readBaselineMap, reviewFields } from './replay.mjs';
-export { APPEARANCE_FIELDS, alreadyShown, appearanceFieldsChanged, appearanceIntent, effectFields, effectSetKey, judgeAppearance, junkAppearanceIntent, noopAppearance, resolveAppearance, rebuildInputs, readAppearanceAnswer, sameAppearanceBase, planAppearanceRebuild, acceptAppearanceRebuild, classifyAppearanceReply, planLooksSummary, acceptLooksSummary, looksInputKey };
+export { APPEARANCE_FIELDS, alreadyShown, appearanceFieldsChanged, appearanceIntent, judgeAppearance, junkAppearanceIntent, noopAppearance, readAppearanceAnswer, sameAppearanceBase, classifyAppearanceReply, featureText, renderValue, firstClause, suggestGistFrom };
 
 const { APPEARANCE_MAX, CAPS, DISPOSITIONS, MEMORY_CAP, NPC_ID, NOWHERE, exportRecord, authorRecord, readRecordFields, scheduleLine, areaPick, blockSpan, blockStartOf, isMight, isNowhere, isObj, matchEnum, mightKey, nameIn, normName, npcTokenIds, parseHm, pickFromTable, readMightEntry, resolveNear, resolveSchedulePlace, str, wanderChain } = npc;
 
@@ -363,8 +363,7 @@ const cloneList = v => (Array.isArray(v) ? JSON.parse(JSON.stringify(v)) : []);
 /** A folded person from a validated record (a cast file, or a remembered person's npc_create): one field-name set (v2). */
 function blankFrom(rec) {
     const looks = rec.looks ?? '', body = rec.body ?? '', outfit = rec.outfit ?? '';
-    const base = rec.base ? { looks: rec.base.looks ?? looks, body: rec.base.body ?? body, outfit: rec.base.outfit ?? outfit, ...(rec.base.looksPair ? { looksPair: rec.base.looksPair } : {}) } : { looks, body, outfit };
-    if (!base.looksPair) base.looksPair = looksInputKey(base.body ?? '', base.outfit ?? '');
+    const base = rec.base ? { looks: rec.base.looks ?? looks, body: rec.base.body ?? body, outfit: rec.base.outfit ?? outfit } : { looks, body, outfit };
     return {
         id: rec.id, name: rec.name, pronouns: rec.pronouns ?? '', npcKind: rec.npcKind ?? '', role: rec.role ?? '', gist: rec.gist ?? '',
         manner: rec.manner ?? '', speech: rec.speech ?? '', says: rec.says ?? '', wants: rec.wants ?? '',
@@ -941,7 +940,8 @@ export function npcPlayState(chat, cast, env) {
             if (s.type === 'npc_fact') { extra.field = s.field ?? 'fact'; extra.text = typeof s.text === 'string' ? s.text : ''; }
             else if (s.type === 'npc_appearance' || s.type === 'npc_baseline') {
                 extra.intent = s.committed?.intent || s.candidate?.intent || s.intent || '';
-                extra.fields = effectFields(s.committed?.fields || s.candidate?.fields || s.fields);
+                extra.op = s.committed?.op || s.candidate?.op || s.op || '';
+                extra.target = s.committed?.target || s.candidate?.target || s.target || '';
                 extra.lasting = !(s.lasts > 0);
                 extra.identity = s.identity;
                 extra.decisionRev = s.decisionRev ?? 1;

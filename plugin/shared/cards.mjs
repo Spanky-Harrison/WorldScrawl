@@ -63,9 +63,20 @@ export function placeReview(v) {
  * heavy, why, clockError, failReason, editing, intent, fields: [{key, label, value, data}]}.
  */
 /** 4-G: the one field a person change card is about ('body' or 'outfit'), or '' for a change to both. */
-export function personField(fields) {
-    const own = [...new Set((fields ?? []).map(f => String(f ?? '').trim().toLowerCase()).filter(f => f === 'body' || f === 'outfit'))];
-    return own.length === 1 ? own[0] : '';
+/** A short card label for an appearance change: a target key, or a leftover body/outfit field. */
+export function personField(fields, target = '') {
+    const t = String(target ?? '').trim();
+    if (t === 'appearance' || t === 'full') return 'appearance';
+    if (t === 'appearance.notes' || t === 'notes' || t === 'body') return 'notes';
+    if (t === 'outfit.note' || t === 'outfit' || t === 'note') return 'outfit';
+    if (t === 'appearance.gist' || t === 'looks' || t === 'gist') return 'looks';
+    if (t.startsWith('appearance.features.')) return t.slice('appearance.features.'.length).replace(/_/g, ' ');
+    if (t.startsWith('outfit.worn')) return 'worn';
+    if (t.startsWith('outfit.carried')) return 'carried';
+    if (t.startsWith('appearance.marks')) return 'marks';
+    const own = [...new Set((Array.isArray(fields) ? fields : String(fields ?? '').split(/[+,|/]/)).map(f => String(f ?? '').trim().toLowerCase()).filter(f => f === 'body' || f === 'outfit' || f === 'notes'))];
+    if (own.length === 1) return own[0] === 'body' ? 'notes' : own[0];
+    return '';
 }
 export function personReview(v) {
     const phase = v.phase || 'working';
@@ -74,10 +85,10 @@ export function personReview(v) {
     // Its rewrite failed: the reason here, not on a second (job) card.
     if (phase === 'failed' && v.failReason) notes.push({ text: `⚠ ${v.failReason}`, tone: 'error', cls: 'worldscrawl_remember_failed' });
     if (v.scoped) notes.push({ text: `${v.heavy ? 'Full rewrite' : 'Light touch'}${v.why ? `: ${v.why}` : ''}`, tone: 'scope', cls: 'worldscrawl_scope' });
-    // 4-G: a one-field card (v.field 'body' or 'outfit') says which field it changes.
-    const what = v.field === 'body' || v.field === 'outfit' ? v.field : 'body and outfit';
-    const head = v.field === 'body' ? 'Body: ' : v.field === 'outfit' ? 'Outfit: ' : '';
-    const summary = phase === 'review' ? (v.summary?.length ? v.summary : [`${v.who}: no change to ${v.field ? what : 'body or outfit'}`]) : [];
+    const labelOf = f => f === 'notes' || f === 'body' ? 'Notes' : f === 'outfit' ? 'Outfit' : f === 'looks' ? 'Looks' : f === 'appearance' ? 'Appearance' : f ? f[0].toUpperCase() + f.slice(1) : '';
+    const what = labelOf(v.field).toLowerCase() || 'appearance';
+    const head = labelOf(v.field) ? `${labelOf(v.field)}: ` : '';
+    const summary = phase === 'review' ? (v.summary?.length ? v.summary : [`${v.who}: no change to ${v.field ? what : 'appearance'}`]) : [];
     const actions = [act('again', `Ask again for this ${what}`, true)];
     if (phase !== 'working') actions.push(v.editing ? act('close', 'Forget the edits and keep the suggestion as it was') : act('edit', 'Change what this does before approving it'));
     if (v.scoped && phase !== 'working') actions.push(act('scope', v.heavy ? 'Rewrite again, changing only what this names' : 'Rewrite again, reworking anything this change affects', true, { to: v.heavy ? 'light' : 'heavy' }));

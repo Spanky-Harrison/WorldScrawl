@@ -245,7 +245,7 @@ function readPerson(p) {
     if (action === 'disposition' && !DISPOSITIONS.includes(String(p.value ?? '').toLowerCase())) return null;
     const item = { action, id: id || name };
     if (name) item.name = name;
-    for (const k of ['intent', 'fields', 'lasts', 'text', 'value', 'reason', 'looks', 'body', 'outfit', 'scope', 'why']) {
+    for (const k of ['intent', 'fields', 'lasts', 'text', 'value', 'reason', 'looks', 'body', 'outfit', 'scope', 'why', 'op', 'target', 'where']) {
         if (p[k] != null && String(p[k]).trim()) item[k] = String(p[k]).trim();
     }
     if (item.value) item.value = item.value.toLowerCase();

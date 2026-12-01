@@ -125,36 +125,6 @@ function exhausted(chat, npc, key, part) {
     return false;
 }
 
-const BODY_OUTFIT = ['body', 'outfit'];
-/** The fields an op writes: a baseline replaces its one field; an appearance op the body/outfit it names. */
-function opFields(op) {
-    const c = op?.committed ?? {};
-    if (c.kind === 'baseline') return BODY_OUTFIT.includes(c.field) ? [c.field] : [];
-    return effectFields(c.fields || 'body,outfit').filter(f => BODY_OUTFIT.includes(f));
-}
-/**
- * What one compose call asks for: only the fields the ops name (a field no op touches stays the base), and the
- * light-only edit prompts ("Edit ...") when no appearance op is a full rewrite. Any full rewrite keeps the mixed rewrite
- * prompts ("Rewrite ..."). `replaced`: fields a baseline op replaces with the player's text (no keep check on them).
- */
-export function composePlan(ops) {
-    const list = ops ?? [];
-    const named = new Set(list.flatMap(opFields));
-    const fields = BODY_OUTFIT.filter(f => named.has(f));
-    const heavy = list.some(o => (o.committed?.kind ?? 'appearance') !== 'baseline' && appearanceScope(o.committed?.scope) === 'heavy');
-    const replaced = BODY_OUTFIT.filter(f => list.some(o => o.committed?.kind === 'baseline' && o.committed.field === f));
-    return { fields: fields.length ? fields : BODY_OUTFIT.slice(), system: heavy ? 'npc.appearance_rebuild_system' : 'npc.appearance_edit_light_system',
-        prompt: heavy ? 'npc.appearance_rebuild' : 'npc.appearance_edit_light', light: !heavy, replaced };
-}
-/**
- * A light compose answer that kept less than half of a field's base (the shared keep check, plugin/shared/text.mjs):
- * that field's name, or '' when every asked field kept enough.
- */
-export function lightDropped(plan, baseline, answer) {
-    if (!plan?.light) return '';
-    return plan.fields.find(f => !plan.replaced?.includes(f) && textLib.keepShare(baseline?.[f] ?? '', answer?.[f] ?? '') < textLib.KEEP_MIN) ?? '';
-}
-
 /**
  * One model side call with the appearance tries and timeout (shared with the place revert rebuild, placerevert.mjs).
  * read(raw) -> {ok: true, ...} or {kind, reason}; returns the first ok read, else {ok: false, kind, reason} of the last try.
@@ -177,50 +147,12 @@ export async function askTried(kind, args, { timeout = FILL_TIMEOUT_MS, timeoutR
     return { ok: false, ...last };
 }
 
-/**
- * R3 A2: one active change in the compose question, from its prompt pieces. A baseline is the player's replacement text
- * (npc.appearance_intent_replace); an appearance change names its field and light/full (npc.appearance_intent_line),
- * plus the player's own text for that field when they edited it on the card (npc.appearance_intent_written), once per edited field, naming it.
- */
-export function intentLine(c, n) {
-    if (c.kind === 'baseline') return P('npc.appearance_intent_replace', { n, fields: c.field, written_text: c.text ?? '' });
-    const written = BODY_OUTFIT.filter(f => c.layer?.[f]).map(f => ` ${P('npc.appearance_intent_written', { fields: f, written_text: c.layer[f] })}`).join('');
-    return P('npc.appearance_intent_line', { n, intent: c.intent || 'change', fields: c.fields || 'body,outfit', how: appearanceScope(c.scope) === 'heavy' ? 'full rewrite' : 'light touch', written });
-}
-async function askFields(name, baseline, ops, timeout, other = null) {
-    const plan = composePlan(ops);
-    const intents = (ops ?? []).map((o, i) => intentLine(o.committed ?? {}, i + 1)).join('\n') || '(none)';
-    const base = plan.fields.map(f => `- ${f}: ${baseline[f] || '(empty)'}`).join('\n');
-    const { baseReply } = await model();
-    // 5A (R3 per field): a one-field card's question shows the other field as it is now, for reference only (`other`).
-    const ref = other?.field && plan.fields.length === 1 && !plan.fields.includes(other.field) ? `\n${P('npc.appearance_other_field', { other: other.field, other_text: other.text || '(empty)' })}` : '';
-    const ask = retry => askTried('appearance compose', {
-        prompt: maskForModel(P(plan.prompt, { name: name || 'them', fields: plan.fields.join(', '), base, intents }) + ref + (retry ? `\n${P('npc.appearance_edit_light_retry')}` : '')),
-        systemPrompt: P(plan.system, { reply: baseReply('json'), fields: plan.fields.join(', '), rules: P('npc.appearance_rules') }),
-        responseLength: 500,
-    }, { timeout, read: raw => {
-        const classified = classifyAppearanceReply(raw, plan.fields);
-        if (classified.kind !== 'ok') return classified;
-        // A field that was not asked for stays the base, whatever the answer says.
-        const out = {};
-        for (const f of BODY_OUTFIT) out[f] = plan.fields.includes(f) ? classified.answer?.[f] : (baseline[f] ?? '');
-        if (plan.fields.some(f => !out[f])) return { kind: 'partial', reason: 'the answer did not cover every field' };
-        return { ok: true, body: out.body, outfit: out.outfit };
-    } });
-    const first = await ask(false);
-    // A light touch must keep at least half of the base: once more with a stricter line, then a visible failure.
-    const dropped = first.ok ? lightDropped(plan, baseline, first) : '';
-    if (!dropped) return first;
-    const again = await ask(true);
-    if (!again.ok) return again;
-    const still = lightDropped(plan, baseline, again);
-    return still ? { ok: false, kind: 'dropped', reason: `the light touch changed more than half of the ${still}` } : again;
-}
-
 /** A set on appearance.notes with no explicit text: one light-edit call, notes-only, with the keep check. */
 async function askLightNotes(name, baseline, ops, timeout) {
     const baseObj = appearanceBaseOf(baseline);
-    const baseNotes = baseObj.appearance?.notes ?? baseObj.body ?? '';
+    const mapped = (ops ?? []).map(o => ownerToOp(o) || o).filter(Boolean);
+    const prior = mapped.filter(o => !(o.op === 'set' && (o.target === 'appearance.notes' || o.target === 'body') && !String(o.text ?? '').trim()));
+    const baseNotes = composeAppearance(baseObj, prior, {}).appearance?.notes ?? baseObj.appearance?.notes ?? baseObj.body ?? '';
     const intents = (ops ?? []).map((o, i) => {
         const c = o.committed ?? o;
         const mapped = ownerToOp(o) || o;
@@ -248,19 +180,6 @@ async function askLightNotes(name, baseline, ops, timeout) {
     return again;
 }
 
-async function askLooks(name, body, outfit, timeout) {
-    const { baseReply } = await model();
-    return askTried('looks summary', {
-        prompt: maskForModel(P('npc.looks_summary', { name: name || 'them', body: body || '(empty)', outfit: outfit || '(empty)', reply: baseReply('json') })),
-        systemPrompt: P('npc.looks_summary_system', { reply: baseReply('json') }),
-        responseLength: 120,
-    }, { timeout, timeoutReason: 'the summary did not answer in time', read: raw => {
-        const classified = classifyAppearanceReply(raw, ['looks']);
-        if (classified.kind !== 'ok' || !classified.answer?.looks) return classified.kind === 'ok' ? { kind: 'partial', reason: 'no looks line' } : classified;
-        return { ok: true, looks: classified.answer.looks };
-    } });
-}
-
 function textOf(baseline, ops, records, elapsed = null) {
     const base = appearanceBaseOf(baseline);
     const key = fieldKeyOf(base, ops);
@@ -274,54 +193,6 @@ function textOf(baseline, ops, records, elapsed = null) {
     const composed = composeAppearance(base, mapped, { elapsed, caches });
     if (composed.needsModel) return { body: '', outfit: '', looks: '', appearance: composed.appearance, unresolved: true, needsModel: true, key };
     return { body: composed.appearance?.notes ?? '', outfit: composed.outfitNote ?? '', looks: composed.looks, appearance: composed.appearance, worn: composed.worn, carried: composed.carried, staleGist: composed.staleGist, fallback: composed.fallback, modifiers: composed.modifiers, unresolved: false, key };
-}
-
-/**
- * 4-G: what a pending card's compose call is asked. An appearance change to one field (one card per person per field)
- * is asked on top of the text without it: the base is the other changes' result (already composed, through textOf),
- * the only change is this card's, so the call asks for this card's field alone, with its own light/full scope, and the
- * other field stays as it is. When that text is not known yet (a combination never composed), the whole replay is
- * asked as before. Returns [baseline, ops, other] for askFields; `other` (5A) is the other field as it is now, shown to
- * the one-field call for reference only (not part of any key, so it never makes the card stale).
- */
-function ownFieldAsk(stamp, base, ops, records) {
-    const cand = stamp.candidate;
-    if (!cand || (cand.kind ?? 'appearance') !== 'appearance' || stamp.kind === 'baseline') return [base, ops];
-    const own = effectFields(cand.fields || 'body,outfit').filter(f => BODY_OUTFIT.includes(f));
-    if (own.length !== 1) return [base, ops];
-    const mine = ops.filter(o => (o.owner || o.identity?.owner) === stamp.owner);
-    const prior = textOf(base, ops.filter(o => (o.owner || o.identity?.owner) !== stamp.owner), records);
-    if (mine.length !== 1 || prior.unresolved) return [base, ops];
-    const otherField = BODY_OUTFIT.find(f => f !== own[0]);
-    return [{ body: prior.body, outfit: prior.outfit }, mine, { field: otherField, text: prior[otherField] ?? '' }];
-}
-
-/**
- * 4-G review round 1: a one-field card goes stale only when its own field's input changed. When other changes moved
- * since it was composed (keeping the person's other card, say), but the text its own field was composed on is the same,
- * the reviewed own-field text still holds: the previews take the other field's current text and the current keys, with
- * no compose call. Returns the rebased candidate (also stored on the stamp), or null when it is really stale.
- */
-function ownFieldRebase(chat, stamp, c, elapsed) {
-    if (!c || (c.kind ?? 'appearance') !== 'appearance' || stamp.kind === 'baseline') return null;
-    // M2 cards are keyed by target, not body/outfit fields; the 4-G rebase does not apply.
-    if (c.op || c.target) return null;
-    const own = effectFields(c.fields || 'body,outfit').filter(f => BODY_OUTFIT.includes(f));
-    if (own.length !== 1) return null;
-    const f = own[0];
-    const { lastingWith, liveWith } = previewOps(personOps(chat, stamp.id), c, stamp.owner, stamp.start, elapsed);
-    const base = readBaselineMap(chat)[stamp.id] ?? c.baseline ?? { body: '', outfit: '' };
-    const records = composeRecords(chat);
-    const part = (ops, before, preview) => {
-        const prior = textOf(base, ops.filter(o => (o.owner || o.identity?.owner) !== stamp.owner), records);
-        if (prior.unresolved || !before || before.unresolved || (before[f] ?? '') !== (prior[f] ?? '')) return null;
-        const mine = ops.some(o => (o.owner || o.identity?.owner) === stamp.owner);
-        return { key: fieldKeyOf(base, ops), before: { body: prior.body, outfit: prior.outfit, unresolved: false }, preview: { body: prior.body, outfit: prior.outfit, [f]: mine ? preview?.[f] ?? '' : prior[f] } };
-    };
-    const lasting = part(lastingWith, c.lastingBefore, c.lastingPreview), live = part(liveWith, c.liveBefore, c.livePreview);
-    if (!lasting || !live) return null;
-    stamp.candidate = { ...c, lastingKey: lasting.key, liveKey: live.key, lastingPreview: lasting.preview, livePreview: live.preview, lastingBefore: lasting.before, liveBefore: live.before };
-    return stamp.candidate;
 }
 
 /**
@@ -453,13 +324,11 @@ export function refreshSiblings(chat, identity, elapsedAt) {
             if (!c || c.phase !== 'review' || !c.lastingKey || !c.liveKey) continue;
             const elapsed = elapsedAt(index);
             if (!Number.isFinite(elapsed)) continue;
-            let now = replayKeys(chat, s, c, elapsed);
+            const now = replayKeys(chat, s, c, elapsed);
             if (now.lasting === c.lastingKey && now.live === c.liveKey) continue;
             s.decisionRev += 1;
             touched.add(m);
-            const rebased = ownFieldRebase(chat, s, c, elapsed);
-            if (rebased) { now = replayKeys(chat, s, rebased, elapsed); if (now.lasting === rebased.lastingKey && now.live === rebased.liveKey) continue; }
-            s.candidate = { ...(rebased ?? c), phase: 'working', lastingPreview: null, livePreview: null, lastingKey: '', liveKey: '' };
+            s.candidate = { ...c, phase: 'working', lastingPreview: null, livePreview: null, lastingKey: '', liveKey: '' };
             refill.push({ identity: s.identity ?? { owner: s.owner, npc: s.id, message: messageKey(m), swipe: s.swipe ?? 0, domain: 'appearance' }, index, elapsed });
         }
     }
@@ -497,7 +366,6 @@ export function decideNpc(chat, identity, decisionRev, action, payload = {}) {
             return { ok: false, error: 'expired' };
         }
         const now = replayKeys(chat, stamp, c, payload.elapsed);
-        if (now.lasting !== c.lastingKey || now.live !== c.liveKey) c = ownFieldRebase(chat, stamp, c, payload.elapsed) ?? c;
         if (now.lasting !== c.lastingKey || now.live !== c.liveKey) {
             stamp.decisionRev += 1;
             stamp.candidate = { ...c, phase: 'working', lastingPreview: null, livePreview: null, lastingKey: '', liveKey: '' };
@@ -750,4 +618,4 @@ export async function askSplitFeatures({ name = '', notes = '', features = {} } 
 async function ensureLooks() {}
 
 
-export { personOps, askFields, askLooks, writeCompose, setJob, clearJob, exhausted };
+export { personOps, writeCompose, setJob, clearJob, exhausted };
