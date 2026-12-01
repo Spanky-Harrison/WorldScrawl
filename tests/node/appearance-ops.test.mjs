@@ -146,3 +146,28 @@ test('opActive: a lasts window is closed on the end second (exact expiry)', () =
     assert.equal(opActive(o, 100 + 60 * 60), false);
     assert.equal(opActive({ lasts: null, start: 0 }, 1e9), true);
 });
+
+test('stale gist: a later lasting set on the gist itself (Rewrite gist) clears the badge and uses the new line', () => {
+    const ops = [
+        set('hair', 'cropped close, the copper gone', 0, null),
+        set('appearance.gist', 'big woman, hair cropped close', 10, null),
+    ];
+    const r = composeAppearance(HESK, ops, { elapsed: 20, person: HESK });
+    assert.equal(r.staleGist, false);
+    assert.equal(r.fallback, false);
+    assert.equal(r.looks, 'big woman, hair cropped close');
+    assert.equal(r.appearance.gist, 'big woman, hair cropped close');
+});
+
+test('modifierRows: a winning set and each add carry identity for Cast-pane Undo', () => {
+    const ident = { owner: 'o1', message: 'm', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' };
+    const ops = [
+        { op: 'set', target: 'hair', text: 'cropped close', start: 0, lasts: null, owner: 'o1', identity: ident, decisionRev: 1, intent: 'a haircut' },
+        { op: 'add', target: 'hair', text: 'soaked', start: 5, lasts: 120, owner: 'o2', identity: { ...ident, owner: 'o2' }, decisionRev: 1, intent: 'rain' },
+    ];
+    const r = composeAppearance(HESK, ops, { elapsed: 10, person: HESK });
+    const rows = r.modifierRows;
+    assert.ok(rows.some(m => m.op === 'set' && m.target === 'appearance.features.hair' && m.owner === 'o1' && m.identity.owner === 'o1' && m.text === 'cropped close'));
+    assert.ok(rows.some(m => m.op === 'add' && m.text === 'soaked' && m.owner === 'o2'));
+    assert.ok(r.modifiers.some(m => m.text === 'soaked' && m.owner === 'o2'), 'Looks phrases stay adds-only, with identity');
+});
