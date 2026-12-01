@@ -1149,7 +1149,17 @@ async function editKeptAppearance(chat, identity, rev, { intent = '', typed = nu
     const end = Math.max(0, chat.length - 1);
     const elapsed = npcClock(chat, end).elapsed;
     if (!Number.isFinite(elapsed)) return { ok: false, error: 'The game clock is not available yet. Try again once it has loaded.' };
-    if (!typed) return settleNpc(chat, identity, rev, 'edit', { intent, layer: {}, elapsed });
+    // Intent-only: the Change line is a label. A set/add with text is already composed; do not start a rewrite.
+    if (!typed) {
+        if (!intent) return { ok: false, error: 'Nothing changed. Type in a box, or press Close editor.' };
+        const found = (chat ?? []).flatMap(m => (m?.extra?.[NPC_KEY] ?? []).map(s => ({ m, s }))).find(x => x.s && (x.s.owner === identity.owner || x.s.identity?.owner === identity.owner));
+        const stamp = found?.s;
+        if (!stamp?.committed) return { ok: false, error: 'That change is no longer there.' };
+        stamp.intent = intent;
+        stamp.committed = { ...stamp.committed, intent };
+        stamp.decisionRev = (stamp.decisionRev ?? 1) + 1;
+        return { ok: true, rev: stamp.decisionRev };
+    }
     const ed = decideNpc(chat, identity, rev, 'edit', { ...(intent ? { intent } : {}) });
     if (!ed?.ok) return ed;
     const back = () => decideNpc(chat, identity, ed.rev, 'discard', {});

@@ -9,7 +9,7 @@ import { withWork } from './work.mjs';
 async function model() {
     return import('./dig.mjs');
 }
-import { COMPOSE_KEY, appearanceBaseOf, composeRecords, contentIdOf, explicitResult, fieldKeyOf, findCompose, isOwnerStamp, liveOps, messageKey, ownerToOp, pinBaseline, previewOps, readBaselineMap } from './replay.mjs';
+import { COMPOSE_KEY, appearanceBaseOf, composeRecords, contentIdOf, explicitResult, fieldKeyOf, findCompose, isOwnerStamp, liveOps, messageKey, ownerToOp, previewOps, readBaselineMap } from './replay.mjs';
 
 const APPEARANCE_TRIES = 2;
 const FILL_TIMEOUT_MS = 45000;
@@ -211,9 +211,6 @@ export async function fillCandidate(chat, identity, { baseline, name, elapsed = 
     const mine = ordered.filter(s => s.committed && s.owner !== stamp.owner);
     const { lastingWith, liveWith } = previewOps(ordered, stamp.candidate, stamp.owner, start, elapsed);
     const base = baseline ?? readBaselineMap(chat)[identity.npc] ?? { body: '', outfit: '' };
-    // Pin the baseline this fill keyed against, so a later first view (framesOf) cannot write a
-    // differently shaped pin and make Approve look stale.
-    if (!readBaselineMap(chat)[identity.npc]) pinBaseline(chat, identity.npc, appearanceBaseOf(base));
     const records = composeRecords(chat);
     const lasting = textOf(base, lastingWith, records, elapsed);
     const live = textOf(base, liveWith, records, elapsed);
