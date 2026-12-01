@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { NPC_KEY, acceptAppearanceRebuild, acceptLooksSummary, fileDiff, npcPlayState, planAppearanceRebuild, planLooksSummary } from '../../extension/npc.mjs';
+import { NPC_KEY, fileDiff, npcPlayState } from '../../extension/npc.mjs';
 import { deleteCastNpc, loadCast, saveCastNpc } from '../../plugin/cast.mjs';
 import { cardAppearance, castRows, filterRows, formFromRecord, formProblems, markersAt, markersByPlace, recordFromForm, slugFor, stampRows, playSummary, within } from '../../plugin/ui/castdata.mjs';
 import { client, copytree, RIVERTON, tmpPath } from './helpers.mjs';

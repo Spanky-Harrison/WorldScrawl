@@ -173,6 +173,11 @@ test('a valid empty answer still ends tracked, and readTrackerAnswer tells unrea
     assert.equal(T.readTrackerAnswer('{"place": null, "people": [], "wait": null}').unreadable, undefined);
     assert.equal(T.readTrackerAnswer('{"place": null, "people": [{"id":').unreadable, true);
     assert.equal(T.readTrackerAnswer('').unreadable, true);
+    const kept = T.readTrackerAnswer('{"people":[{"id":"hesk","action":"appearance","op":"set","target":"appearance.notes","where":"arms","text":"flour to the elbows"}]}').people[0];
+    assert.equal(kept.op, 'set');
+    assert.equal(kept.target, 'appearance.notes');
+    assert.equal(kept.where, 'arms');
+    assert.equal(kept.text, 'flour to the elbows');
 });
 
 // ---------------------------------------------------------------- T4 / T4c: facts are permanent-only

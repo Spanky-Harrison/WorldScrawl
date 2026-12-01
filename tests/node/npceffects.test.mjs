@@ -2,8 +2,7 @@ import './useprompts.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    APPEARANCE_FIELDS, effectFields, effectSetKey, resolveAppearance, rebuildInputs,
-    alreadyShown, junkAppearanceIntent, judgeAppearance, planAppearanceRebuild, acceptAppearanceRebuild, classifyAppearanceReply, looksInputKey, planLooksSummary, acceptLooksSummary,
+    alreadyShown, junkAppearanceIntent, judgeAppearance, classifyAppearanceReply,
     readAppearanceAnswer, sameAppearanceBase, NPC_KEY, framesOf, parseNpcTag, takeNpcTags,
     stampSummary, comingsAndGoings, npcAt, expiryOf,
 } from '../../extension/npc.mjs';
@@ -33,83 +32,6 @@ const envOf = (where, clocks) => ({
     exists: a => places.has(a), relocate: {}, names: a => a,
     playerAt: i => (Array.isArray(where) ? where[i] : where),
     clock: i => clocks[i],
-});
-
-test('effectFields: omit, empty, unknown, or all → all three; aliases normalize', () => {
-    assert.deepEqual(effectFields(null), APPEARANCE_FIELDS);
-    assert.deepEqual(effectFields(''), APPEARANCE_FIELDS);
-    assert.deepEqual(effectFields('all'), APPEARANCE_FIELDS);
-    assert.deepEqual(effectFields('looks, body'), ['looks', 'body']);
-    assert.deepEqual(effectFields('summary|wearing'), ['looks', 'outfit']);
-    assert.deepEqual(effectFields(['appearance', 'outfit']), ['looks', 'outfit']);
-    assert.deepEqual(effectFields('nope'), APPEARANCE_FIELDS);
-});
-
-test('effectSetKey: stable ordered key of intent+fields', () => {
-    assert.equal(effectSetKey([{ intent: 'Blonde', fields: 'looks' }]), 'blonde|looks');
-    assert.equal(
-        effectSetKey([{ intent: 'blonde', fields: 'looks' }, { intent: 'Tall', fields: ['body'] }]),
-        'blonde|looks||tall|body',
-    );
-});
-
-test('resolveAppearance: no effects → base; reuse cache; non-overlap engine; overlap pending', () => {
-    const base = { looks: 'copper braids', body: 'sturdy', outfit: 'wool' };
-    assert.deepEqual(resolveAppearance(base, []).how, 'base');
-    assert.equal(resolveAppearance(base, []).looks, 'copper braids');
-
-    const blonde = { intent: 'blonde hair', fields: ['looks'], text: { looks: 'blonde braids' } };
-    const tall = { intent: 'tall', fields: ['body'], text: { body: 'towering' } };
-    const eng = resolveAppearance(base, [blonde, tall], {});
-    assert.equal(eng.how, 'engine');
-    assert.equal(eng.looks, '', 'body changed, so the old summary is not current');
-    assert.equal(eng.looksHow, 'pending');
-    assert.equal(eng.body, 'towering');
-    assert.equal(eng.outfit, 'wool');
-
-    const key = effectSetKey([blonde, tall]);
-    const lk = looksInputKey('cached B', 'cached O');
-    const reuse = resolveAppearance(base, [blonde, tall], {
-        [key]: { body: 'cached B', outfit: 'cached O' },
-        [lk]: { looks: 'cached L', body: 'cached B', outfit: 'cached O' },
-    });
-    assert.equal(reuse.how, 'reuse');
-    assert.equal(reuse.looks, 'cached L');
-    assert.equal(reuse.looksHow, 'reuse');
-
-    const gnoll = { intent: 'gnoll', fields: ['looks', 'body'] };
-    const hybrid = { intent: 'half-horse', fields: ['body', 'outfit'] };
-    const pend = resolveAppearance(base, [gnoll, hybrid], {});
-    assert.equal(pend.how, 'pending');
-    assert.ok(pend.needsModel);
-    assert.deepEqual(pend.modelFields, ['body']); // looks has one, body overlaps, outfit has one — only body overlaps >1
-});
-
-test('resolveAppearance: missing rewritten text on a field → pending for that field', () => {
-    const base = { looks: 'a', body: 'b', outfit: 'c' };
-    const e = { intent: 'blonde', fields: ['looks'] }; // looks is not a body/outfit rewrite
-    const r = resolveAppearance(base, [e], {});
-    assert.equal(r.needsModel, false);
-    assert.equal(r.looks, 'a');
-    const body = { intent: 'burned', fields: ['body'] };
-    const missing = resolveAppearance(base, [body], {});
-    assert.equal(missing.how, 'pending');
-    assert.deepEqual(missing.modelFields, ['body']);
-});
-
-test('rebuildInputs: base fields + still-active intents in start order; never prior combined text', () => {
-    const base = { looks: 'copper', body: 'sturdy', outfit: 'wool' };
-    const effects = [
-        { intent: 'gnoll form', fields: ['looks', 'body'] },
-        { intent: 'half-horse', fields: ['body', 'outfit'] },
-    ];
-    const r = rebuildInputs(base, effects, ['body']);
-    assert.deepEqual(r.fields, ['body']);
-    assert.equal(r.base.body, 'sturdy');
-    assert.deepEqual(r.intents, [
-        { intent: 'gnoll form', fields: ['body'] },
-        { intent: 'half-horse', fields: ['body'] },
-    ]);
 });
 
 test('alreadyShown: Known, Looks, active intent', () => {
@@ -248,29 +170,10 @@ test('npcAt / expiryOf: a committed body is live, and stored start expires', () 
 });
 
 
-test('plan/acceptAppearanceRebuild: needs model, covers fields, stale base/key, failed answer', () => {
-    const base = { looks: 'copper braids', body: 'sturdy', outfit: 'wool' };
-    const e = { intent: 'magically young', fields: ['body'] };
-    const npc = { id: 'hesk', name: 'Hesk', base, effects: [e], caches: {} };
-    const plan = planAppearanceRebuild(npc);
-    assert.ok(plan);
-    assert.equal(plan.key, 'magically young|body');
-    assert.deepEqual(plan.fields, ['body']);
-    assert.equal(plan.inputs.intents[0].intent, 'magically young');
-    assert.equal(planAppearanceRebuild({ ...npc, effects: [{ ...e, text: { body: 'young' } }] }), null);
-
-    assert.deepEqual(acceptAppearanceRebuild(plan, { looks: 'only looks' }, npc), { failed: true });
-    const ok = acceptAppearanceRebuild(plan, { looks: 'young copper braids', body: 'a young sturdy woman' }, npc);
-    assert.equal(ok.record?.kind, 'fields');
-    assert.equal(ok.record.body, 'a young sturdy woman');
-    assert.equal(ok.record.key, plan.key);
-    assert.equal(ok.stamp, undefined);
-
-    assert.deepEqual(acceptAppearanceRebuild(plan, { looks: 'x', body: 'x' }, { ...npc, base: { ...base, looks: 'changed' } }), { stale: true });
-    assert.deepEqual(acceptAppearanceRebuild(plan, { looks: 'only looks' }, npc), { failed: true });
-    assert.deepEqual(acceptAppearanceRebuild(plan, null, npc), { failed: true });
+test('readAppearanceAnswer and sameAppearanceBase still fold notes as body', () => {
     assert.equal(readAppearanceAnswer({ body: '  young  ', looks: '' }).body, 'young');
-    assert.equal(sameAppearanceBase(base, { looks: 'copper braids', body: 'sturdy', outfit: 'wool' }), true);
+    assert.equal(readAppearanceAnswer({ notes: 'tall and raw-boned' }).body, 'tall and raw-boned');
+    assert.equal(sameAppearanceBase({ looks: 'a', body: 'b', outfit: 'c' }, { looks: 'a', body: 'b', outfit: 'c' }), true);
 });
 
 test('full path: appearance tag → mocked rewrite → cache + assembled Looks → expiry restores base', async () => {

@@ -224,9 +224,11 @@ async function pass(prompts) {
         const { c, rec } = env;
         await turn(env, 'I hand the landlady a towel.', { story: 'The landlady wrings out her soaked braids and smashes a mug on the bar.', answers: {
             tracker: tracker({ place: { changed: true, kind: 'change', note: 'the bar is smashed', rewrite: 'light', why: 'a mug smashed on it' },
-                people: [{ id: H(), action: 'appearance', intent: 'braids soaked', fields: 'outfit', lasts: '1h', scope: 'light', why: 'rain' }, { id: H(), action: 'memory', text: 'The player gave her a towel.' },
+                people: [{ id: H(), action: 'appearance', intent: 'braids soaked', fields: 'outfit', lasts: '1h', scope: 'light', why: 'rain' },
+                    { id: H(), action: 'appearance', intent: 'turned into someone else', fields: 'body', scope: 'heavy', why: 'a spell' },
+                    { id: H(), action: 'memory', text: 'The player gave her a towel.' },
                     { id: H(), action: 'fact', text: 'She hates the rain.' }, { id: H(), action: 'disposition', value: 'friendly', reason: 'a towel' }] }),
-            'appearance compose': '{"outfit": "Widow\'s black, soaked through, and an apron."}', 'looks summary': '{"looks": "a big woman with soaked copper braids"}',
+            'appearance full': '{"appearance":{"gist":"a big woman with soaked copper braids","notes":"Tall and raw-boned, braids soaked."},"outfit":{"note":"Widow\'s black, soaked through, and an apron."}}',
             'map edit: which rooms': `{"rooms": ["${TAVERN}"], "areas": []}`, 'map edit: the change': JSON.stringify({ ops: [{ op: 'set_description', loc: TAVERN, text: BOARDS }] }),
             'map edit: rewrite (full)': JSON.stringify({ ops: [{ op: 'set_description', loc: TAVERN, text: BOARDS }] }) } });
         // The place card's scope switch (a rewrite call) and the person card's (a compose call), through the card handlers.
@@ -253,23 +255,21 @@ async function pass(prompts) {
         await scene.settleNpc(c.chat, base.identity, base.decisionRev, 'approve', { token: base.candidate.token, elapsed: 0 });
         await settle();
         await turn(env, 'I hand her a shawl.', { story: 'The landlady pulls a grey shawl over her apron.', answers: {
-            tracker: () => tracker({ people: [{ id: H(), action: 'appearance', intent: 'a grey shawl', fields: 'outfit', lasts: '1h', scope: 'light', why: 'cold' }] }),
-            'appearance compose': ['{"outfit": "A long red cloak and heavy riding boots."}', '{"outfit": "A clean white apron over widow\'s black, and a grey shawl."}'] } });
+            tracker: () => tracker({ people: [{ id: H(), action: 'appearance', intent: 'a grey shawl', fields: 'outfit', lasts: '1h', scope: 'light', why: 'cold' }] }) } });
         await turn(env, 'I watch her knead dough.', { story: 'The landlady kneads dough; flour streaks her arms.', answers: {
-            tracker: () => tracker({ people: [{ id: H(), action: 'appearance', intent: 'flour on her arms', fields: 'body', lasts: '1h', scope: 'light', why: 'kneading' }] }),
-            'appearance compose': ['{"body": "A slight young man with a shaved head and a fresh tattoo."}', '{"body": "Tall and raw-boned, flour to the elbows. A scar runs down one cheek."}'] } });
+            tracker: () => tracker({ people: [{ id: H(), action: 'appearance', op: 'set', target: 'appearance.notes' }] }),
+            'appearance notes light-edit': ['{"notes": "A slight young man with a shaved head and a fresh tattoo."}', '{"notes": "Tall and raw-boned, flour to the elbows. A scar runs down one cheek."}'] } });
         // Keep the shawl and the flour, then turn them off again: each field is rebuilt from the base with the changes
         // left, so the replaced base text (body) and her own written outfit (the edited apron) are listed again.
         const npcStamps = () => c.chat.flatMap(m => m.extra?.[NPC_KEY] ?? []);
-        for (const intent of ['a grey shawl', 'flour on her arms']) {
-            const st = npcStamps().find(x => x.identity?.owner && x.candidate?.intent === intent);
-            assert.ok(st?.candidate, intent);
-            await scene.settleNpc(c.chat, st.identity, st.decisionRev, 'approve', { token: st.candidate.token, elapsed: 0 });
-            await settle();
-            const now = npcStamps().find(x => x.identity?.owner === st.identity.owner);
-            await scene.settleNpc(c.chat, now.identity, now.decisionRev, 'off', { elapsed: 0 });
-            await settle();
-        }
+        assert.ok(env.rec.calls.some(c => c.kind === 'appearance notes light-edit'), 'a set on notes with no text asks the notes light-edit');
+        const st = npcStamps().find(x => x.identity?.owner && x.candidate?.intent === 'a grey shawl');
+        assert.ok(st?.candidate, 'a grey shawl');
+        await scene.settleNpc(c.chat, st.identity, st.decisionRev, 'approve', { token: st.candidate.token, elapsed: 0 });
+        await settle();
+        const now = npcStamps().find(x => x.identity?.owner === st.identity.owner);
+        await scene.settleNpc(c.chat, now.identity, now.decisionRev, 'off', { elapsed: 0 });
+        await settle();
         await turn(env, 'I look behind the bar.', { story: 'Behind the bar, a narrow door you had not noticed stands ajar.', answers: {
             tracker: tracker({ place: { changed: true, kind: 'discover', note: 'a narrow door behind the bar' } }),
             'map edit: discovery': '{"name": "Back Office", "description": "A cramped office.", "direction": "narrow door", "return_direction": "out"}' } });
@@ -422,14 +422,16 @@ const reachedIn = got => new Set([...got.calls.flatMap(c => [...markersIn(c.prom
 const ALLOW = {
     'narration.look_beyond_unseen': 'needs a peeked destination that is revealed but has no name, which the shipped worlds have none of; rendered in prompt-cases look.6',
     'narration.travel_cut_short': 'needs a multi-step [move] route that stops on the way (a closed door mid-path) in a world built for it; travel lines are in group1-commands',
-    'npc.appearance_intent_written': 'listed only when a change with the player\'s own written text is composed again with a later one; a kept edit bakes into the base here. Through intentLine and the compose call in r3-compose A2',
-    'npc.appearance_intent_replace': 'listed only when a replaced base text is composed again with a later change; kept baselines bake into the base here. Through intentLine in r3-compose A2',
+    'npc.gist_rewrite': 'Cast-pane Rewrite gist (one small model call, then Approve); covered in appearance-ui',
+    'npc.gist_rewrite_system': 'the Rewrite gist system prompt; covered in appearance-ui',
+    'npc.split_features': 'Cast-pane Split into features; covered in appearance-ui',
+    'npc.split_features_system': 'the Split into features system prompt; covered in appearance-ui',
 };
 // (a) sees only text outside every entry. Text inside placeholder values is R8 (c), below: since R8 the map-edit op list
 // (change.edit_types) and the pick-one option meanings are entries too, and the player's quoted message is pick.said (R6).
 // The group 4 side calls (R5.4): the tracker retry, the own-field compose and the scope-switch rewrite are model calls too.
-const KINDS_REQUIRED = ['intent', 'intent: travel yes/no', 'wait amount', 'tracker', 'schedule', 'map expand', 'map rebuild', 'appearance compose',
-    'looks summary', 'remember (prefetch)', 'discovery / dig', 'pick: look target', 'pick: closed door', 'pick: view', 'pick: door', 'pick: bracket target',
+const KINDS_REQUIRED = ['intent', 'intent: travel yes/no', 'wait amount', 'tracker', 'schedule', 'map expand', 'map rebuild', 'appearance full',
+    'appearance notes light-edit', 'remember (prefetch)', 'discovery / dig', 'pick: look target', 'pick: closed door', 'pick: view', 'pick: door', 'pick: bracket target',
     'pick: disposition', 'pick: who', 'pick: expiry', 'map edit: which rooms', 'map edit: the change', 'map edit: discovery', 'map edit: rewrite (full)'];
 
 let passes = null;
@@ -657,10 +659,10 @@ const QUEUED = {
     part_before: [['morning', 'evening', 'dawn', 'night'], 'calendar part-of-day names'],
     duration: [['an', 'hour', 'a', 'minute', 'hours', 'less', 'than'], 'durationWords (words.mjs, R5 N5)'],
     late: [['an', 'hour'], 'durationWords for an overdue person'],
-    weather: [['Weather', 'outside', 'Partly', 'cloudy', 'breezy', 'F', 'feels', 'like', 'humidity', 'Spring', 'Inside', 'the', 'wind', 'and', 'warm', 'Foggy', 'cool', 'Overcast', 'windy', 'freezing', 'it', 'is', 'damp'], 'the weather line (plugin/shared/weather.mjs)'],
+    weather: [['Weather', 'outside', 'Partly', 'cloudy', 'breezy', 'F', 'feels', 'like', 'humidity', 'Spring', 'Inside', 'the', 'wind', 'and', 'warm', 'Foggy', 'cool', 'Overcast', 'windy', 'freezing', 'it', 'is', 'damp', 'cold'], 'the weather line (plugin/shared/weather.mjs)'],
     disposition: [['just', 'met'], 'the tracker person line\'s "(just met)" reason'],
     reason: [['just', 'met'], 'the narrator attitude line\'s "(just met)" reason'],
-    how: [['touch'], 'the appearance compose scope words "light touch" / "full rewrite"'],
+    looks: [['now'], 'assembleLooks / renderValue modifier phrase " (now ...)"'],
     error: [['the', 'was', 'not'], 'the retry errors ("the answer was not JSON") of the change and discovery calls'],
     outline: [['blocked'], 'the map outline\'s "(blocked)" exit mark'],
     place_list: [['anywhere', 'public', 'inside', 'the'], 'the schedule pick\'s area lines ("anywhere public inside the ...")'],
