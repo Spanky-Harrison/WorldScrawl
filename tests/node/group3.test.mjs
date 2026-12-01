@@ -515,6 +515,39 @@ function chatPanel({ c, server, outline, picks = [] }) {
     });
     return { ...p, stamped };
 }
+test('LD-7 M1 grid edit (the only edit route for a kept schedule): the Cast pane grid writes one v2 full-entry npc_schedule through npcChatEdit; the identity work place follows the new high-importance entry; the kept card has no Edit and a computed line', async () => {
+    const { c, server } = boot({ time: '09:00' });
+    const known = n => ({ ...n, known: { known: true } });
+    const before = scene.identityRole({ ...known(folded(c, 'hesk')), role: '' });
+    assert.deepEqual(before, { role: 'the landlady of the Drowned Rat', the: false }, 'unknownAs + workPlaceOf (her authored role set aside)');
+    const p = chatPanel({ c, server, outline: outlineOf(server) });
+    await p.panel.refresh();
+    p.panel.selectId('hesk', 'resolved');
+    click(p.panel.el.querySelectorAll('.cast-edit')[0]);
+    p.picks.push(STORE);
+    click(rowsOf(p.panel)[0].querySelectorAll('.wspick-choose')[0]); await flush(10);
+    click(p.panel.el.querySelectorAll('.cast-save')[0]);
+    click(p.panel.el.querySelectorAll('.cast-confirm')[0]); await flush(80);
+    assert.deepEqual(p.stamped.map(s => s.type), ['npc_schedule']);
+    const kept = c.chat.flatMap(m => stampsOf(m, 'npc_schedule'));
+    assert.equal(kept.length, 1);
+    assert.equal(kept[0].v, 2, 'addNpcStamp writes v: 2');
+    assert.equal('pick' in kept[0] || 'about' in kept[0] || 'job' in kept[0], false, 'entries only: no pick, no stored about, no job');
+    assert.equal(kept[0].schedule[0].place, STORE);
+    assert.equal(kept[0].schedule[0].importance, 'high');
+    for (const e of kept[0].schedule) assert.ok(e.activity && ((e.from && e.to) || e.might), `a full entry: ${JSON.stringify(e)}`);
+    const h = folded(c, 'hesk');
+    assert.equal(h.job, undefined, 'the fold has no job');
+    assert.deepEqual(scene.identityRole({ ...known(h), role: '' }), { role: "the landlady of Marlow's General Store", the: false }, 'the identity work place follows the grid edit');
+    assert.deepEqual(scene.identityRole(known(h)), { role: 'landlady of the Drowned Rat', the: true }, 'an authored role that names its place is used as written');
+    const doc = makeDoc(c.chat.map((_, i) => i));
+    globalThis.document = doc;
+    renderPatchCards();
+    const cards = doc.querySelectorAll('.worldscrawl_card').filter(e => /works at/.test(e.textContent));
+    assert.equal(cards.length, 1, doc.querySelectorAll('.worldscrawl_card').map(e => e.textContent).join(' || '));
+    assert.match(cards[0].textContent, /works at Marlow's General Store 16:00–02:00 \(5 entries\)/);
+    assert.equal(cards[0].querySelectorAll('.worldscrawl_card_btn').map(b => b.textContent).includes('Edit'), false, 'a kept schedule card is not editable');
+});
 test('chat editor: an area chip, a second area and Nowhere in the chat form give one npc_schedule stamp; the sweep over a day picks only inside those areas, in this chat only; an untouched form says Nothing changed', async () => {
     const { c, server } = boot({ time: '09:00' });
     const p = chatPanel({ c, server, outline: outlineOf(server) });
