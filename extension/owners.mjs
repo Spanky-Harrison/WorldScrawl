@@ -225,21 +225,17 @@ export async function fillCandidate(chat, identity, { baseline, name, elapsed = 
         const notes = asked.notes ?? asked.body ?? '';
         return { body: notes, outfit: asked.outfit ?? appearanceBaseOf(base).outfit ?? '', looks: baseApp.gist ?? '', appearance: { ...baseApp, notes }, worn: appearanceBaseOf(base).worn, carried: appearanceBaseOf(base).carried, unresolved: false, key };
     };
-    const askOps = async (ops, key) => {
-        if (isFull(ops)) {
-            const asked = await askFull(name, appearanceBaseOf(base), timeout);
-            if (asked.ok && asked.appearance) {
-                const cacheKey = fullSetKey((ops ?? []).map(o => ownerToOp(o) || o).filter(Boolean)) || key;
-                writeCompose(found.msg, found.stamp.swipe ?? 0, { npc: identity.npc, kind: 'full', key: cacheKey, inputsKey: cacheKey, appearance: asked.appearance, result: asked.appearance, outfit: asked.outfit });
-            }
-            return asked;
-        }
-        return askLightNotes(name, base, ops, timeout);
+    const writeFull = (asked, ops, key) => {
+        if (!asked?.ok || !asked.appearance) return;
+        const cacheKey = fullSetKey((ops ?? []).map(o => ownerToOp(o) || o).filter(Boolean)) || key;
+        writeCompose(found.msg, found.stamp.swipe ?? 0, { npc: identity.npc, kind: 'full', key: cacheKey, inputsKey: cacheKey, appearance: asked.appearance, result: asked.appearance, outfit: asked.outfit });
     };
+    const askOps = async (ops, key) => isFull(ops) ? askFull(name, appearanceBaseOf(base), timeout) : askLightNotes(name, base, ops, timeout);
     if (lasting.unresolved) {
         const asked = await withWork(found.msg, working(lasting.key), () => askOps(lastingWith, lasting.key));
         if (!still(found, token, epoch, rev)) return { ok: false, stale: true };
         if (!asked.ok) return failCandidate(found, 'fields', lasting.key, asked, name);
+        writeFull(asked, lastingWith, lasting.key);
         lastingBody = packAsked(asked, lasting.key);
     }
     // Identical inputs (no lasts, nothing expiring): one call, the same text for both.
@@ -248,6 +244,7 @@ export async function fillCandidate(chat, identity, { baseline, name, elapsed = 
         const asked = await withWork(found.msg, working(live.key), () => askOps(liveWith, live.key));
         if (!still(found, token, epoch, rev)) return { ok: false, stale: true };
         if (!asked.ok) return failCandidate(found, 'fields', live.key, asked, name);
+        writeFull(asked, liveWith, live.key);
         liveBody = packAsked(asked, live.key);
     }
     if (!still(found, token, epoch, rev)) return { ok: false, stale: true };
