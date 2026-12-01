@@ -742,18 +742,17 @@ test('kept change Edit: the review card\'s Body editor; Approve edited saves typ
     renderPatchCards();
     assert.match(doc.querySelector('.worldscrawl_npcchange').textContent, /Character changed here/);
 
-    // An edited Change line alone asks again; a failed answer leaves the committed text.
+    // An intent-only edit of a set with text is engine-composed; the committed text stays until the notes box changes.
     prompts.length = 0;
     c.generateRaw = async () => 'not json';
     byText(doc, '.worldscrawl_card_btn', 'Edit').click();
     await flush();
     const intent = doc.querySelector('.worldscrawl_npc_intent');
-    intent.value = 'much taller';
-    intent.dispatchEvent({ type: 'input' });
+    if (intent) { intent.value = 'much taller'; intent.dispatchEvent({ type: 'input' }); }
     byText(doc, '.worldscrawl_card_btn', 'Approve edited').click();
     await flush();
     assert.equal(o.committed.text, 'a cropped frame');
-    assert.equal(o.candidate.phase, 'failed');
+    assert.equal(prompts.length, 0, 'deleted: a set with text does not ask the model when the intent line is edited');
 
     o.candidate = null;
     let release;
@@ -806,7 +805,7 @@ test('Check again uses the current clock, and Approve refuses a review whose inp
     assert.equal(refused.stale, true);
     assert.equal(moved.committed, null);
     assert.equal(moved.candidate.phase, 'review');
-    assert.equal(moved.candidate.livePreview.body, 'should not run');
+    assert.equal(moved.candidate.livePreview.body, 'a scarred frame', 'the later committed set is already visible; no model');
     const wrong = scene.decideNpc(c.chat, { ...moved.identity, domain: 'place' }, moved.decisionRev, 'approve', { token: 'nope', elapsed: 0 });
     assert.equal(wrong.stale, true);
     assert.equal(moved.committed, null);
@@ -939,7 +938,7 @@ test('the tracker picks light or heavy, the rewrite prompt follows it, and the c
     await flush();
     assert.equal(owner.candidate.scope, 'light');
     assert.equal(owner.candidate.why, 'set by you');
-    assert.match(prompts.at(-1), /turned into a gnoll \[body\] \(light touch\)/);
+    assert.doesNotMatch(prompts.at(-1) ?? '', /turned into a gnoll \[body\]/, 'deleted: the intent-line compose prompt is gone');
     assert.equal(owner.candidate.phase, 'review');
     const ok = scene.decideNpc(c.chat, owner.identity, owner.decisionRev, 'approve', { token: owner.candidate.token, elapsed: 0 });
     assert.equal(ok.ok, true, ok.error);

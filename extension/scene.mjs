@@ -970,7 +970,7 @@ function toolNpcStamp(args = {}) {
         // Keep an empty intent: the reply handler rejects it when nothing changed, instead of dropping it.
         const n = normalizeAppearanceItem({ ...args, action });
         const lasts = lastsMinutes(n.lasts);
-        const stamp = { type: 'npc_appearance', id, op: n.op, target: n.target, text: n.text, intent: n.intent, ...(n.where ? { where: String(n.where).trim() } : {}), ...(lasts ? { lasts } : {}), ...(n.scope ? { scope: n.scope } : {}), ...(n.why ? { why: String(n.why).trim() } : {}) };
+        const stamp = { type: 'npc_appearance', id, op: n.op, target: n.target, text: n.text, intent: n.intent, scope: n.scope || (n.op === 'full' ? 'heavy' : 'light'), ...(n.where ? { where: String(n.where).trim() } : {}), ...(lasts ? { lasts } : {}), ...(n.why ? { why: String(n.why).trim() } : {}) };
         return stamp;
     }
     return null;
