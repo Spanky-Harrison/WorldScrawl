@@ -285,7 +285,7 @@ async function pass(prompts) {
     await run({}, async env => {
         const { c } = env;
         const at = reply(c, 'Maren, the knife-grinder, works the wheel by the fire.');
-        const REM = JSON.stringify({ name: 'Maren', identity: { gist: 'A knife-grinder.' }, personality: { manner: 'Watches hands.', speech: 'Quick.' }, appearance: { gist: 'wiry woman', notes: 'Wiry.' }, outfit: { note: 'A smock.' }, history: '', facts: ['sharpens knives'], memory: [] });
+        const REM = JSON.stringify({ name: 'Maren', identity: { gist: 'A knife-grinder.' }, personality: { manner: 'Watches hands.', speech: 'Quick.' }, appearance: { gist: 'wiry woman', notes: 'Wiry.' }, outfit: { note: 'A smock.' }, facts: ['sharpens knives'], memory: [] });
         Object.assign(env.rec.answers, { remember: REM, 'remember (prefetch)': REM,
             schedule: '{"pattern": "day_job", "job": "common_room", "home": "common_room"}' });
         await scene.offerRemember(c.chat[at], 'Maren');

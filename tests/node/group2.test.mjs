@@ -93,7 +93,7 @@ const type = (el, v) => { el.value = v; el.dispatchEvent({ type: 'input' }); };
 
 const isRemember = p => /Remember this person/.test(p);
 const isPick = p => /^Choose a daily pattern for /.test(p);
-const MAREN = { name: 'Maren', identity: { gist: 'A knife-grinder who works for Hesk.' }, personality: { manner: 'Brisk.', speech: 'Clipped.' }, appearance: { gist: 'wiry woman with a whetstone' }, facts: [], invented: [] };
+const MAREN = { name: 'Maren', identity: { gist: 'A knife-grinder who works for Hesk.' }, personality: { manner: 'Brisk.', speech: 'Clipped.' }, appearance: { gist: 'wiry woman with a whetstone' }, facts: [], unconfirmed: [] };
 const PICK = { pattern: 'day shift', job: BAR, job_activity: 'grinding knives', home: 'offmap: a lodging-house by the river', favorites: [SQ, LANE] };
 const SMITH_PICK = { pattern: 'day shift', job: SMITHY, job_activity: 'working the forge', home: 'offmap: a room over the smithy', favorites: [SQ, LANE] };
 /** The fake model: the Remember answer, the pattern answers (`pick(n, prompt)`; a string is sent as is, an Error is thrown), an empty tracker read otherwise. */

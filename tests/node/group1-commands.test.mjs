@@ -72,7 +72,7 @@ function worldOnce() {
     return world;
 }
 
-const REMEMBER_ANSWER = { name: 'Maren', identity: { gist: 'A knife-grinder.' }, personality: { manner: 'Watches hands.', speech: 'Quick.' }, appearance: { gist: 'wiry woman', notes: 'Wiry.' }, outfit: { note: 'A smock.' }, history: '', facts: ['sharpens knives in the square'], memory: ['The player paid her without haggling.'], invented: [] };
+const REMEMBER_ANSWER = { name: 'Maren', pronouns: 'she', identity: { role: 'knife-grinder', gist: 'A knife-grinder.' }, personality: { manner: 'Watches hands.', speech: 'Quick.' }, appearance: { gist: 'wiry woman', notes: 'Wiry.' }, outfit: { note: 'A smock.' }, facts: ['sharpens knives in the square'], memory: ['The player paid her without haggling.'], unconfirmed: [] };
 let n = 0;
 /** A fresh chat at `time` in `here`. Every model call, save, toast, /hide and notice is recorded. */
 function boot({ time = '10:00', here = BAR, mode = 'buttons', hide = 'slash', doc = null, intent = '' } = {}) {
@@ -572,7 +572,8 @@ test('reload: the Remember card on a hidden command still works; Approve writes 
     await flushT(250);
     const stamps = c.chat[at].extra[NPC_KEY];
     const made = stamps.find(s => s.type === 'npc_create');
-    assert.equal(made.name, 'Maren');
+    assert.equal(made.record.name, 'Maren');
+    assert.equal(made.v, 2);
     assert.deepEqual(stamps.filter(s => s.type === 'npc_memory').map(s => s.note), ['The player paid her without haggling.']);
     assert.ok(stamps.findIndex(s => s.type === 'npc_memory') > stamps.findIndex(s => s.type === 'npc_create'));
     assert.ok(framesOf(c.chat, c.chat.length - 1, scene.castPack().npcs).at(-1).get(made.id), 'replay folds the hidden row');

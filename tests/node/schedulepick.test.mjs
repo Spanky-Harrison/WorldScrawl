@@ -86,7 +86,7 @@ const scheduleNotes = m => callNotes(m).filter(n => n.kind === 'schedule');
 
 const isRemember = p => /Remember this person/.test(p);
 const isPick = p => /^Choose a daily pattern for /.test(p);
-const MAREN = { name: 'Maren', identity: { gist: 'A knife-grinder who works for Hesk.' }, personality: { manner: 'Brisk.', speech: 'Clipped.' }, appearance: { gist: 'wiry woman with a whetstone' }, facts: [], invented: [] };
+const MAREN = { name: 'Maren', identity: { gist: 'A knife-grinder who works for Hesk.' }, personality: { manner: 'Brisk.', speech: 'Clipped.' }, appearance: { gist: 'wiry woman with a whetstone' }, facts: [], unconfirmed: [] };
 const PICK = { pattern: 'day shift', job: BAR, job_activity: 'grinding knives', home: 'offmap: a lodging-house by the river', favorites: [SQ, LANE] };
 /**
  * The fake model: the Remember answer, the pattern answers (`pick(n, prompt)`: the nth pattern call; a string is sent as

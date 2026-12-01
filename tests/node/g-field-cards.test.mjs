@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { RIVERTON, TAVERN, clientDir, isTrackerCall } from './helpers.mjs';
 import { makeDoc } from './fakedom.mjs';
+import { HESK_DRESSED, worldsWith } from './fixtures/hesk.v2.mjs';
 
 globalThis.getComputedStyle = () => ({ getPropertyValue: () => '' });
 const ext = await import('../../extension/index.js');
@@ -21,7 +22,8 @@ await loadCalendar();
 const { onReplyForFlags, mergeFieldItems } = D;
 
 const PROMPTS = JSON.parse(fs.readFileSync(new URL('../../plugin/prompts/default.json', import.meta.url), 'utf8'));
-const server = clientDir(path.dirname(RIVERTON));
+// Hesk with Body and Outfit texts: these cases rewrite them (interim D2 light edit, until M2).
+const server = clientDir(worldsWith({ 'hesk.json': HESK_DRESSED }));
 const NPC = 'worldscrawl_npc';
 const LIGHT_SYS = /^You make a small edit to a person's appearance text/;
 const FULL_SYS = /^You rewrite a person's appearance text/;

@@ -264,7 +264,7 @@ test('slices, suggestions, read-back and tags', () => {
     assert.equal(tags.text, 'She smiles.');
     assert.equal(parseNpcTag('disposition | hesk | very friendly | paid the tab').value, 'friendly');
     assert.equal(parseNpcTag('disposition | hesk | devoted'), null);
-    assert.deepEqual(readRememberAnswer({ name: 'Maren', identity: { gist: 'A knife-grinder.' }, personality: { manner: '', speech: 'Squeak.' } }), { name: 'Maren', line: 'A knife-grinder.', manner: '', voice: 'Squeak.', looks: '', body: '', outfit: '', history: '', unknownAs: '', facts: [], memory: [], invented: [] });
+    assert.deepEqual(readRememberAnswer({ name: 'Maren', identity: { gist: 'A knife-grinder.' }, personality: { manner: '', speech: 'Squeak.' } }), { name: 'Maren', line: 'A knife-grinder.', manner: '', voice: 'Squeak.', looks: '', body: '', outfit: '', history: '', unknownAs: '', facts: [], memory: [], unconfirmed: [] });
     assert.equal(readRememberAnswer({ name: 'Maren' }), null);
 });
 

@@ -7,7 +7,12 @@
 //                         secrets, schedule, unconfirmed, raw (extra top-level keys, written as given)}.
 //   createStamp(id, flat) an npc_create stamp as Remember writes it: {type, id, record (v2, no schedule), v: 2}.
 //   v2(stamp)             a person stamp as the extension writes it now (`v: 2`).
+//   HESK_DRESSED          Hesk's file with appearance.notes and outfit.note filled (her shipped file has neither): the
+//                         body/outfit texts the interim (D2, until M2) light-edit pipeline rewrites need a base.
+//   worldsWith(cast)      a temp copy of worlds/ with riverton cast files replaced or added ({file name: record}).
 import fs from 'node:fs';
+import path from 'node:path';
+import { REPO, tmpPath, copytree } from '../helpers.mjs';
 
 export const HESK_FILE = JSON.parse(fs.readFileSync(new URL('../../../worlds/riverton/cast/hesk.json', import.meta.url), 'utf8'));
 const clone = v => JSON.parse(JSON.stringify(v));
@@ -58,3 +63,11 @@ export function createStamp(id, flat = {}, extra = {}) {
     return { type: 'npc_create', id, record, v: 2, ...extra };
 }
 export const v2 = s => ({ ...s, v: 2 });
+
+export const HESK_DRESSED = hesk({ appearance: { notes: 'Tall and raw-boned, broad through the shoulders from years of hauling casks.' }, outfit: { note: "Widow's black wool with the sleeves rolled to the elbow, and a stained leather apron." } });
+export function worldsWith(cast = {}) {
+    const dir = path.join(tmpPath(), 'worlds');
+    copytree(path.join(REPO, 'worlds'), dir);
+    for (const [file, rec] of Object.entries(cast)) fs.writeFileSync(path.join(dir, 'riverton', 'cast', file), JSON.stringify(rec, null, 2));
+    return dir;
+}

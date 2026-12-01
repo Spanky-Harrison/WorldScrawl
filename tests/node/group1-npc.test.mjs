@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { RIVERTON, TAVERN, clientDir, isTrackerCall } from './helpers.mjs';
 import { makeDoc } from './fakedom.mjs';
+import { HESK_DRESSED, worldsWith } from './fixtures/hesk.v2.mjs';
 
 class Chan {
     static all = [];
@@ -40,12 +41,13 @@ const PROMPTS = JSON.parse(fs.readFileSync(new URL('../../plugin/prompts/default
 const entry = id => PROMPTS.prompts.find(e => e.id === id);
 const MEMORY_RULES = entry('npc.memory_rules').text;
 const FACT_RULES = entry('npc.fact_rules').text;
-const FACTS_PARA = `facts: ${FACT_RULES} Clothes and scent go in appearance`;
+const FACTS_PARA = `facts: ${FACT_RULES} Their role and who they are in one line go in identity, not in facts. Clothes and scent go in appearance`;
 const TRACKER_FACT = `Fact: {"id": "their-id", "action": "fact", "text": "..."}. ${FACT_RULES} Report a fact only when this exchange shows it for the first time.`;
 const TRACKER_LOOKS = 'Appearance is something a newcomer would still see if they walked in an hour from now';
 const MOMENT_GUARD = 'If an active change describes only a passing moment (holding, glancing, gesturing, posture, mood) and not a lasting change to how they look, leave that field exactly as the base.';
-const HESK = JSON.parse(fs.readFileSync(path.join(RIVERTON, 'cast', 'hesk.json'), 'utf8'));
-const server = clientDir(path.dirname(RIVERTON));
+const HESK = HESK_DRESSED;
+// Hesk with Body and Outfit texts: these cases rewrite them (interim D2 light edit, until M2).
+const server = clientDir(worldsWith({ 'hesk.json': HESK_DRESSED }));
 
 let n = 0;
 /** A fresh Riverton chat at `time` in the common room. `answers(prompt, sys)` may answer a model call; everything is recorded. */
@@ -75,7 +77,7 @@ function boot({ time = '17:00', tracker = { place: null, people: [], wait: null 
         const prompt = String(args?.prompt ?? ''), sys = String(args?.systemPrompt ?? '');
         rec.calls.push({ prompt, sys });
         if (isTrackerCall(args)) return typeof tracker === 'function' ? tracker(prompt) : JSON.stringify(tracker);
-        if (sys.includes(MEMORY_RULES) && /"memory"/.test(sys)) return JSON.stringify(remember ?? { name: 'Maren', identity: { gist: 'A knife-grinder.' }, facts: [], memory: [], invented: [] });
+        if (sys.includes(MEMORY_RULES) && /"memory"/.test(sys)) return JSON.stringify(remember ?? { name: 'Maren', identity: { gist: 'A knife-grinder.' }, facts: [], memory: [], unconfirmed: [] });
         if (/Looks line/.test(prompt)) return '{"looks":"a big woman with copper braids"}';
         if (rewrite) return JSON.stringify(rewrite);
         return '{}';
@@ -114,7 +116,7 @@ test('Remember: the system prompt sent to the model has the facts paragraph, the
     assert.ok(sys.includes(FACTS_PARA), 'the facts paragraph, with the shared npc.fact_rules text');
     assert.match(sys, /What happened in a scene goes in memory/);
     assert.match(sys, /\(memory is never filled in\)/);
-    assert.match(sys, /A memory is never made up: it is not part of filling the gaps, and nothing in memory goes in invented\./);
+    assert.match(sys, /A memory is never made up: it is not part of filling the gaps, and nothing in memory goes in unconfirmed\./);
     assert.ok(sys.includes(MEMORY_RULES), 'the shared npc.memory_rules text');
     assert.doesNotMatch(sys, /short facts the story established|\{\{memory_rules\}\}|\{\{fact_rules\}\}/);
 });
@@ -158,7 +160,7 @@ test('appearance rebuild and light-touch system prompts carry the passing-moment
 test('a moment intent whose rewrite leaves the fields as they are: no card, a skipped "no change" call note', async () => {
     const { c } = boot({
         tracker: () => JSON.stringify({ place: null, people: [{ id: N.handleOf('hesk'), action: 'appearance', intent: 'holding a list', fields: 'body,outfit', scope: 'light', why: 'she holds the list' }], wait: null }),
-        rewrite: { body: HESK.appearance.body, outfit: HESK.appearance.outfit },
+        rewrite: { body: HESK.appearance.notes, outfit: HESK.outfit.note },
     });
     say(c, 'I hand the landlady my list.');
     const at = reply(c, 'She holds the list up to the lamp for a moment, then hands it back.');
@@ -170,19 +172,19 @@ test('a moment intent whose rewrite leaves the fields as they are: no card, a sk
 });
 
 // ---------------------------------------------------------------- 1b: the memory list
-test('readRememberAnswer: memory capped at 8 (the first 8), lines cut to 240, empty and duplicate lines dropped, non-array is []; invented loses memory lines', () => {
+test('readRememberAnswer: memory capped at 8 (the first 8), lines cut to 240, empty and duplicate lines dropped, non-array is []; unconfirmed never lists memory', () => {
     const base = { name: 'Maren', identity: { gist: 'A knife-grinder.' } };
     const twelve = Array.from({ length: 12 }, (_, i) => `memory ${i + 1}`);
     assert.deepEqual(readRememberAnswer({ ...base, memory: twelve }).memory, twelve.slice(0, 8));
     assert.equal(readRememberAnswer({ ...base, memory: ['x'.repeat(400)] }).memory[0].length, 240);
     assert.deepEqual(readRememberAnswer({ ...base, memory: ['', '  ', 'a', 'a', ' b '] }).memory, ['a', 'b']);
     assert.deepEqual(readRememberAnswer({ ...base, memory: 'not a list' }).memory, []);
-    assert.deepEqual(readRememberAnswer({ ...base, memory: ['saw the fight'], invented: ['saw the fight', 'grey eyes'] }).invented, ['grey eyes']);
+    assert.deepEqual(readRememberAnswer({ ...base, memory: ['saw the fight'], unconfirmed: ['memory', 'memory[0]', 'appearance.features.eyes'] }).unconfirmed, ['appearance.features.eyes']);
     assert.ok(MEMORY_CAP === 8);
 });
 test('Approve: 12 memory lines write 8 npc_memory stamps after npc_create on the same message; replay holds 8; Cast pane state lists them', async () => {
     const memory = Array.from({ length: 12 }, (_, i) => `Saw the player do thing ${i + 1}.`);
-    const { c } = boot({ remember: { name: 'Maren', identity: { gist: 'A knife-grinder.' }, facts: [], memory, invented: [] } });
+    const { c } = boot({ remember: { name: 'Maren', identity: { gist: 'A knife-grinder.' }, facts: [], memory, unconfirmed: [] } });
     const at = await rememberAndApprove(c);
     const stamps = c.chat[at].extra[NPC_KEY];
     const made = stamps.find(s => s.type === 'npc_create');
@@ -200,7 +202,7 @@ test('Approve: 12 memory lines write 8 npc_memory stamps after npc_create on the
     assert.equal(framesOf(c.chat, c.chat.length - 1, scene.castPack().npcs).at(-1).get(made.id), undefined);
 });
 test('a story with no memorable moment: an empty memory list and no npc_memory stamps', async () => {
-    const { c } = boot({ remember: { name: 'Maren', identity: { gist: 'A knife-grinder.' }, facts: [], memory: [], invented: [] } });
+    const { c } = boot({ remember: { name: 'Maren', identity: { gist: 'A knife-grinder.' }, facts: [], memory: [], unconfirmed: [] } });
     const at = await rememberAndApprove(c);
     assert.equal(c.chat[at].extra[NPC_KEY].filter(s => s.type === 'npc_memory').length, 0);
 });

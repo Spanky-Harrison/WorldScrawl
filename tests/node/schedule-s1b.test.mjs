@@ -97,7 +97,7 @@ import { formWarnings, placeResolver, mightFormRow, toggleRowKind, MIGHT_HELP } 
 const KITCH = 'riverton:drowned_rat/kitchens', YARD = 'riverton:drowned_rat/courtyard', STABLE = 'riverton:drowned_rat/stable';
 const GOOSE_UP = 'riverton:gilded_goose/upstairs', CATA = 'riverton:temple/catacombs', TUNNEL = 'riverton:secret_tunnel/tunnel';
 const isRemember = p => /Remember this person/.test(p);
-const ELARA = { name: 'Elara', identity: { gist: 'A traveller with a lute.' }, personality: { manner: 'Easy.', speech: 'Soft.' }, appearance: { gist: 'tall woman with a lute' }, facts: [], invented: [] };
+const ELARA = { name: 'Elara', identity: { gist: 'A traveller with a lute.' }, personality: { manner: 'Easy.', speech: 'Soft.' }, appearance: { gist: 'tall woman with a lute' }, facts: [], unconfirmed: [] };
 const PIP = { ...ELARA, name: 'Pip', identity: { gist: 'A potgirl hiding from work.' }, disposition: { value: 'friendly', reason: 'You kept her secret.' } };
 /** The fake model: the Remember answer for `card`, and an empty tracker read for everything else. */
 const fakeModel = (c, card) => { c.generateRaw = async args => { const p = String(args?.prompt ?? ''); return isRemember(p) ? JSON.stringify(card) : '{"place": null, "people": [], "wait": null}'; }; };
