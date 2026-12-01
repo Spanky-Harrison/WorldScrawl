@@ -289,7 +289,11 @@ test('a no-op appearance is warned and not rebuilt; a soaked arrival still appli
     assert.equal(stamp?.intent, 'soaked from the rain');
     assert.equal(stamp?.id, 'hesk');
     assert.equal(stamp?.committed, null);
-    assert.equal(soaked.extra?.worldscrawl_appearance?.jobs?.[0]?.status, 'failed');
+    assert.equal(stamp?.candidate?.phase, 'review');
+    assert.equal(stamp?.candidate?.op, 'add');
+    assert.equal(stamp?.candidate?.target, 'outfit.note');
+    assert.equal(rebuilds, 0, 'a leftover fields+intent item is engine-composed; no model call');
+    assert.equal(soaked.extra?.worldscrawl_appearance, undefined);
     } finally {
         const s = ext.settings();
         Object.assign(s, saved);
@@ -369,8 +373,9 @@ test('tracker payloads use the person apply, including the no-op appearance reje
         assert.equal(both.extra.worldscrawl_flag?.source, 'tracker');
         assert.equal(both.extra.worldscrawl_waitcard?.source, 'tracker');
         assert.match(both.extra.worldscrawl_waitcard?.label ?? '', /45m/);
-        assert.equal(appearance?.committed, null, 'a bad preview is not approved');
-        assert.equal(rebuilds, 2, 'an intent with no layer text asks for a preview and does not keep a partial answer');
+        assert.equal(appearance?.committed, null, 'the soaked change is still a review card');
+        assert.equal(appearance?.candidate?.phase, 'review');
+        assert.equal(rebuilds, 0, 'a leftover fields+intent item is engine-composed; no model call');
     } finally {
         const s = ext.settings();
         Object.assign(s, saved);
@@ -564,10 +569,10 @@ test('appearance rebuild settles complete, bad, and late answers without a parti
     c.saveChat = async () => {};
     c.updateMessageBlock = () => {};
     document.querySelectorAll = () => [];
-    const good = '{"looks":"young braids","body":"years younger","outfit":"a bright dress"}';
+    const good = '{"appearance":{"gist":"young braids","notes":"years younger"},"outfit":{"note":"a bright dress"}}';
     const stamp = () => ({ mes: 'The beam hits Hesk.', is_user: false, swipe_id: 0, swipe_info: [{ extra: {} }], extra: { [NPC_KEY]: [
         createStamp('hesk', { name: 'Hesk', gist: 'landlady', looks: 'copper braids', body: 'sturdy', outfit: 'wool' }, { swipe: 0 }),
-        { swipe: 0, type: 'npc_appearance', v: 2, id: 'hesk', intent: 'magically young', owner: 'oy', start: 0, lasts: null, contentId: 'cy', candidate: null, identity: { owner: 'oy', message: 'm', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, committed: { kind: 'appearance', intent: 'magically young', fields: 'body,outfit', layer: {} } },
+        { swipe: 0, type: 'npc_appearance', v: 2, id: 'hesk', intent: 'magically young', op: 'full', target: 'appearance', owner: 'oy', start: 0, lasts: null, contentId: 'cy', candidate: null, identity: { owner: 'oy', message: 'm', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, committed: { kind: 'appearance', op: 'full', target: 'appearance', intent: 'magically young' } },
     ] } });
     const run = async (reply, { timeout = 200 } = {}) => {
         let calls = 0;
@@ -578,19 +583,19 @@ test('appearance rebuild settles complete, bad, and late answers without a parti
         return { calls, msg, play: npcAt(c.chat, 0, [], 'hesk') };
     };
     const landed = await run(good);
-    assert.equal(landed.calls, 2, 'body and outfit, then a separate Looks summary');
+    assert.equal(landed.calls, 1, 'one uncached full-scope rewrite, no Looks summary');
     assert.equal(landed.play.appearanceHow === 'pending', false);
     assert.equal(landed.play.body, 'years younger');
-    assert.equal((landed.msg.extra.worldscrawl_compose?.records ?? []).some(r => r.outfit === 'a bright dress'), true);
+    assert.equal(landed.play.outfit, 'a bright dress');
+    assert.equal((landed.msg.extra.worldscrawl_compose?.records ?? []).some(r => (r.outfit?.note ?? r.outfit) === 'a bright dress' || r.appearance?.notes === 'years younger'), true);
     assert.equal(landed.msg.extra[NPC_KEY].some(s => s.type === 'npc_appearance_cache'), false);
     assert.equal(landed.msg.extra.worldscrawl_appearance, undefined);
-    for (const [reply, kind] of [['{"body":"younger"}', 'partial'], ['', 'empty'], ['I cannot rewrite that.', 'refusal'], ['{"looks": "cut', 'truncated']]) {
+    for (const [reply, kind] of [['{"foo":1}', 'malformed'], ['', 'empty'], ['I cannot rewrite that.', 'refusal'], ['{"appearance": {"gist": "cut', 'truncated']]) {
         const bad = await run(reply);
-        assert.equal(bad.calls, 2, kind);
+        assert.ok(bad.calls >= 1, kind);
         assert.equal(bad.play.appearanceHow, 'pending', kind);
         assert.equal(bad.msg.extra[NPC_KEY].some(s => s.type === 'npc_appearance_cache'), false, kind);
-        assert.equal((bad.msg.extra.worldscrawl_compose?.records ?? []).some(r => r.body), false, kind);
-        assert.equal(bad.play.body, '', kind);
+        assert.equal((bad.msg.extra.worldscrawl_compose?.records ?? []).some(r => r.appearance || r.result), false, kind);
         const job = scene.appearJobs(bad.msg).find(j => j.id === 'hesk');
         assert.equal(job?.status, 'failed', kind);
         assert.equal(job?.kind, kind, kind);
@@ -602,20 +607,20 @@ test('appearance rebuild settles complete, bad, and late answers without a parti
     await scene.ensureAppearanceRebuilds(0, { ids: ['hesk'], timeout: 30 });
     late();
     await new Promise(r => setTimeout(r, 20));
-    assert.equal((hung.extra.worldscrawl_compose?.records ?? []).some(r => r.body === 'years younger'), false);
+    assert.equal((hung.extra.worldscrawl_compose?.records ?? []).some(r => r.appearance?.notes === 'years younger'), false);
     assert.equal(scene.appearJobs(hung).find(j => j.id === 'hesk')?.kind, 'timeout');
     let calls = 0;
     c.generateRaw = async () => { calls++; return good; };
     const dup = stamp();
     c.chat = [dup];
-    const first = scene.retryAppearance(0, 'hesk', 'magically young|body+outfit');
-    const second = await scene.retryAppearance(0, 'hesk', 'magically young|body+outfit');
+    const first = scene.retryAppearance(0, 'hesk', 'magically young');
+    const second = await scene.retryAppearance(0, 'hesk', 'magically young');
     await first;
     assert.equal(second.error, 'Already retrying.');
-    assert.equal(calls, 2);
+    assert.equal(calls, 1, 'one full rewrite while the first retry is in flight');
 });
 
-test('a failed Looks summary keeps the body rewrite, and an expired layer does not keep the combined text', async () => {
+test('a failed full rewrite does not cache a partial appearance', async () => {
     const scene = await import('../../extension/scene.mjs');
     const { npcAt, NPC_KEY } = await import('../../extension/npc.mjs');
     const ext = await import('../../extension/index.js');
@@ -625,32 +630,29 @@ test('a failed Looks summary keeps the body rewrite, and an expired layer does n
     c.chatMetadata = { worldscrawl_enabled: true };
     c.saveChat = async () => {};
     document.querySelectorAll = () => [];
-    let n = 0;
-    c.generateRaw = async () => { n++; return n === 1 ? '{"body":"a centaur barrel","outfit":"a harness"}' : 'I cannot rewrite that.'; };
+    c.generateRaw = async () => 'I cannot rewrite that.';
     const msg = { mes: 'The spell lands.', is_user: false, swipe_id: 0, swipe_info: [{ extra: {} }], extra: { [NPC_KEY]: [
         createStamp('hesk', { name: 'Hesk', gist: 'landlady', looks: 'copper braids', body: 'sturdy', outfit: 'wool' }, { swipe: 0 }),
-        { swipe: 0, type: 'npc_appearance', v: 2, id: 'hesk', intent: 'centaur', owner: 'oc', start: 0, lasts: null, contentId: 'cc', candidate: null, identity: { owner: 'oc', message: 'm', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, committed: { kind: 'appearance', intent: 'centaur', fields: 'body,outfit', layer: {} } },
+        { swipe: 0, type: 'npc_appearance', v: 2, id: 'hesk', intent: 'centaur', op: 'full', target: 'appearance', owner: 'oc', start: 0, lasts: null, contentId: 'cc', candidate: null, identity: { owner: 'oc', message: 'm', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, committed: { kind: 'appearance', op: 'full', target: 'appearance', intent: 'centaur' } },
     ] } };
     c.chat = [msg];
     await scene.ensureAppearanceRebuilds(0, { ids: ['hesk'], timeout: 200 });
     const play = npcAt(c.chat, 0, [], 'hesk');
-    assert.equal(play.body, 'a centaur barrel');
-    assert.equal(play.outfit, 'a harness');
-    assert.equal(play.looks, '');
-    assert.equal(play.looksHow, 'pending');
+    assert.equal(play.appearanceHow, 'pending');
     assert.equal(msg.extra[NPC_KEY].some(s => s.type === 'npc_appearance_cache'), false);
-    assert.equal((msg.extra.worldscrawl_compose?.records ?? []).some(r => r.kind === 'looks'), false);
-    const job = scene.appearJobs(msg).find(j => j.part === 'looks');
+    assert.equal((msg.extra.worldscrawl_compose?.records ?? []).some(r => r.appearance || r.result), false);
+    const job = scene.appearJobs(msg).find(j => j.id === 'hesk');
     assert.equal(job?.kind, 'refusal');
     const appearanceStamps = () => msg.extra[NPC_KEY].filter(s => s.type === 'npc_appearance').length;
     const before = appearanceStamps();
-    c.generateRaw = async () => '{"looks":"a harnessed centaur"}';
-    await scene.retryAppearance(0, 'hesk', job.key);
+    c.generateRaw = async () => JSON.stringify({ appearance: { gist: 'a harnessed centaur', notes: 'a centaur barrel' }, outfit: { note: 'a harness' } });
+    await scene.retryAppearance(0, 'hesk', job?.key);
     assert.equal(appearanceStamps(), before, 'a retry does not stamp the effect again');
     assert.equal(npcAt(c.chat, 0, [], 'hesk').body, 'a centaur barrel');
+    assert.equal(npcAt(c.chat, 0, [], 'hesk').outfit, 'a harness');
 });
 
-test('engine-resolved body text asks only for a Looks summary, and Retry does not rewrite the body', async () => {
+test('a committed set with explicit text needs no model; Looks is assembled', async () => {
     const scene = await import('../../extension/scene.mjs');
     const { npcAt, NPC_KEY } = await import('../../extension/npc.mjs');
     const { rememberWorlds } = await import('../../extension/clock.mjs');
@@ -666,29 +668,19 @@ test('engine-resolved body text asks only for a Looks summary, and Retry does no
     const prompts = [];
     const msg = { mes: 'Hesk is taller.', is_user: false, swipe_id: 0, swipe_info: [{ extra: {} }], extra: { [NPC_KEY]: [
         createStamp('hesk', { name: 'Hesk', gist: 'landlady', looks: 'copper braids', body: 'sturdy', outfit: 'wool' }, { swipe: 0 }),
-        { swipe: 0, type: 'npc_appearance', v: 2, id: 'hesk', intent: 'taller', owner: 'ot', start: 0, lasts: null, contentId: 'ct', candidate: null, identity: { owner: 'ot', message: 'm', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, committed: { kind: 'appearance', intent: 'taller', fields: 'body', layer: { body: 'a towering woman' } } },
+        { swipe: 0, type: 'npc_appearance', v: 2, id: 'hesk', intent: 'taller', op: 'set', target: 'appearance.notes', text: 'a towering woman', owner: 'ot', start: 0, lasts: null, contentId: 'ct', candidate: null, identity: { owner: 'ot', message: 'm', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, committed: { kind: 'appearance', op: 'set', target: 'appearance.notes', text: 'a towering woman', intent: 'taller' } },
     ] } };
     c.chat = [msg];
     c.generateRaw = async (args) => { prompts.push(args.prompt); return 'I cannot rewrite that.'; };
     await scene.ensureAppearanceRebuilds(0, { ids: ['hesk'], timeout: 200 });
-    assert.equal(prompts.length, 2);
-    assert.ok(prompts.every(p => /Write one short Looks line/.test(p)), prompts.join('\n---\n'));
-    assert.equal(npcAt(c.chat, 0, [hesk], 'hesk').body, 'a towering woman');
-    assert.equal(npcAt(c.chat, 0, [hesk], 'hesk').looksHow, 'pending');
-    const job = scene.appearJobs(msg).find(j => j.part === 'looks');
-    prompts.length = 0;
-    c.generateRaw = async (args) => { prompts.push(args.prompt); return '{"looks":"a towering woman with copper braids"}'; };
-    await scene.retryAppearance(0, 'hesk', job.key);
-    assert.equal(prompts.length, 1);
-    assert.match(prompts[0], /Write one short Looks line/);
-    assert.doesNotMatch(prompts[0], /(?:Rewrite|Edit) body/);
+    assert.equal(prompts.length, 0, 'deleted: Looks is no longer a model summary');
     const after = npcAt(c.chat, 0, [hesk], 'hesk');
     assert.equal(after.body, 'a towering woman');
-    assert.equal(after.looks, 'a towering woman with copper braids');
-    assert.equal(after.looksHow, 'reuse');
+    assert.ok(after.looks, 'Looks is assembled from the gist');
+    assert.notEqual(after.looksHow, 'pending');
 });
 
-test('expiry of one layered body keeps that layer text and asks only for Looks', async () => {
+test('expiry of a temporary set is engine-composed; no model call', async () => {
     const scene = await import('../../extension/scene.mjs');
     const { npcAt, NPC_KEY } = await import('../../extension/npc.mjs');
     const { loadCalendar, clockAt } = await import('../../extension/clock.mjs');
@@ -704,24 +696,21 @@ test('expiry of one layered body keeps that layer text and asks only for Looks',
     const chat = [
         { mes: 'Both forms.', is_user: false, swipe_id: 0, swipe_info: [{ extra: {} }], extra: { [NPC_KEY]: [
             createStamp('hesk', { name: 'Hesk', gist: 'x', looks: 'copper braids', body: 'sturdy', outfit: 'wool' }, { swipe: 0 }),
-            { swipe: 0, type: 'npc_appearance', v: 2, id: 'hesk', intent: 'gnoll', owner: 'og', start: 0, lasts: 120, contentId: 'cg', candidate: null, identity: { owner: 'og', message: 'm', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, committed: { kind: 'appearance', intent: 'gnoll', fields: 'body', layer: { body: 'a gnoll frame' } } },
-            { swipe: 0, type: 'npc_appearance', v: 2, id: 'hesk', intent: 'centaur', owner: 'oce', start: 0, lasts: 60, contentId: 'cce', candidate: null, identity: { owner: 'oce', message: 'm', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, committed: { kind: 'appearance', intent: 'centaur', fields: 'body', layer: { body: 'a centaur barrel' } } },
+            { swipe: 0, type: 'npc_appearance', v: 2, id: 'hesk', intent: 'gnoll', op: 'set', target: 'appearance.notes', text: 'a gnoll frame', owner: 'og', start: 0, lasts: 120, contentId: 'cg', candidate: null, identity: { owner: 'og', message: 'm', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, committed: { kind: 'appearance', op: 'set', target: 'appearance.notes', text: 'a gnoll frame', intent: 'gnoll' } },
+            { swipe: 0, type: 'npc_appearance', v: 2, id: 'hesk', intent: 'centaur', op: 'set', target: 'appearance.notes', text: 'a centaur barrel', owner: 'oce', start: 0, lasts: 60, contentId: 'cce', candidate: null, identity: { owner: 'oce', message: 'm', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, committed: { kind: 'appearance', op: 'set', target: 'appearance.notes', text: 'a centaur barrel', intent: 'centaur' } },
         ] } },
         { mes: 'An hour later.', is_user: false, swipe_id: 0, extra: { worldscrawl_wait: { seconds: 3600 } } },
     ];
     c.chat = chat;
     const prompts = [];
-    c.generateRaw = async (args) => { prompts.push(args.prompt); return '{"looks":"a gnoll with copper braids"}'; };
+    c.generateRaw = async (args) => { prompts.push(args.prompt); return '{"appearance":{"gist":"should not be used"}}'; };
     await scene.ensureAppearanceRebuilds(1, { ids: ['hesk'], timeout: 200 });
-    assert.equal(prompts.length, 1);
-    assert.match(prompts[0], /Write one short Looks line/);
-    assert.match(prompts[0], /a gnoll frame/);
+    assert.equal(prompts.length, 0, 'deleted: expiry does not ask for a Looks summary');
     const play = npcAt(c.chat, 1, [], 'hesk', clock);
     assert.equal(play.body, 'a gnoll frame');
-    assert.equal(play.looks, 'a gnoll with copper braids');
 });
 
-test('a stale Looks answer is dropped, and undo reuses the cached summary', async () => {
+test('undo of a set with text is engine-only; Looks follows the remaining ops', async () => {
     const scene = await import('../../extension/scene.mjs');
     const { npcAt, NPC_KEY } = await import('../../extension/npc.mjs');
     const ext = await import('../../extension/index.js');
@@ -733,34 +722,21 @@ test('a stale Looks answer is dropped, and undo reuses the cached summary', asyn
     document.querySelectorAll = () => [];
     const msg = { mes: 'She grows.', is_user: false, swipe_id: 0, swipe_info: [{ extra: {} }], extra: { [NPC_KEY]: [
         createStamp('hesk', { name: 'Hesk', gist: 'x', looks: 'copper braids', body: 'sturdy', outfit: 'wool' }, { swipe: 0 }),
-        { swipe: 0, type: 'npc_appearance', v: 2, id: 'hesk', intent: 'taller', owner: 'ot2', start: 0, lasts: null, contentId: 'ct2', candidate: null, identity: { owner: 'ot2', message: 'm', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, committed: { kind: 'appearance', intent: 'taller', fields: 'body', layer: { body: 'a towering woman' } } },
+        { swipe: 0, type: 'npc_appearance', v: 2, id: 'hesk', intent: 'taller', op: 'set', target: 'appearance.notes', text: 'a towering woman', owner: 'ot2', start: 0, lasts: null, contentId: 'ct2', candidate: null, identity: { owner: 'ot2', message: 'm', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, committed: { kind: 'appearance', op: 'set', target: 'appearance.notes', text: 'a towering woman', intent: 'taller' } },
     ] } };
     c.chat = [msg];
-    let release;
-    const started = new Promise(resolve => {
-        c.generateRaw = () => new Promise(done => { release = () => done('{"looks":"a stale line"}'); resolve(); });
-    });
-    const pending = scene.ensureAppearanceRebuilds(0, { ids: ['hesk'], timeout: 500 });
-    await started;
-    msg.extra[NPC_KEY][1].committed.layer.body = 'a different frame';
-    release();
-    await pending;
-    assert.equal((msg.extra.worldscrawl_compose?.records ?? []).some(r => r.looks === 'a stale line' && r.body === 'a different frame'), false);
-    msg.extra[NPC_KEY][1].committed.layer.body = 'a towering woman';
-    let calls = 0;
-    c.generateRaw = async () => { calls++; return '{"looks":"tall copper braids"}'; };
+    const calls = [];
+    c.generateRaw = async (args) => { calls.push(args.prompt); return '{"appearance":{"gist":"should not be used"}}'; };
     await scene.ensureAppearanceRebuilds(0, { ids: ['hesk'], timeout: 200 });
-    assert.equal(calls, 1);
-    assert.equal(npcAt(c.chat, 0, [], 'hesk').looks, 'tall copper braids');
+    assert.equal(calls.length, 0);
+    assert.equal(npcAt(c.chat, 0, [], 'hesk').body, 'a towering woman');
     msg.extra[NPC_KEY][1].off = true;
-    calls = 0;
     await scene.ensureAppearanceRebuilds(0, { ids: ['hesk'], timeout: 200 });
-    assert.equal(calls, 0, 'base body needs no new summary');
-    assert.equal(npcAt(c.chat, 0, [], 'hesk').looks, 'copper braids');
+    assert.equal(calls.length, 0, 'turning the set off is engine-composed');
+    assert.equal(npcAt(c.chat, 0, [], 'hesk').body, 'sturdy');
     msg.extra[NPC_KEY][1].off = false;
     await scene.ensureAppearanceRebuilds(0, { ids: ['hesk'], timeout: 200 });
-    assert.equal(calls, 0, 'the same body reuses the cached summary');
-    assert.equal(npcAt(c.chat, 0, [], 'hesk').looks, 'tall copper braids');
+    assert.equal(calls.length, 0);
     assert.equal(npcAt(c.chat, 0, [], 'hesk').body, 'a towering woman');
 });
 
