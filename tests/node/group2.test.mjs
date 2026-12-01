@@ -95,6 +95,7 @@ const isRemember = p => /Remember this person/.test(p);
 const isPick = p => /^Choose a daily pattern for /.test(p);
 const MAREN = { name: 'Maren', identity: { gist: 'A knife-grinder who works for Hesk.' }, personality: { manner: 'Brisk.', speech: 'Clipped.' }, appearance: { gist: 'wiry woman with a whetstone' }, facts: [], unconfirmed: [] };
 const PICK = { pattern: 'day shift', job: BAR, job_activity: 'grinding knives', home: 'offmap: a lodging-house by the river', favorites: [SQ, LANE] };
+const PN = { [STORE]: "Marlow's General Store", riverton: 'Riverton', 'riverton:streets': 'Streets' }; // place names for pickSummary
 const SMITH_PICK = { pattern: 'day shift', job: SMITHY, job_activity: 'working the forge', home: 'offmap: a room over the smithy', favorites: [SQ, LANE] };
 /** The fake model: the Remember answer, the pattern answers (`pick(n, prompt)`; a string is sent as is, an Error is thrown), an empty tracker read otherwise. */
 function fakeModel(c, { card = MAREN, pick = () => PICK } = {}) {
@@ -163,18 +164,21 @@ test('spotsCover through the real Remember card: a typed region favorite covers 
     assert.match(r.calls.pick[0], /met in Marlow's General Store at 19:00/);
     await editWith(r, { sched_favorites: 'riverton' });
     const [sch] = stampsOf(r.c.chat[1], 'npc_schedule');
-    assert.deepEqual(sch.pick.favorites, ['riverton']);
+    assert.equal(sch.pick, undefined, 'kept: entries only');
+    const typedPick = { ...PICK, favorites: ['riverton'] };
+    assert.deepEqual(sch.schedule, expandPattern(typedPick, { room: STORE, minutes: H(19) }));
     assert.deepEqual(sch.schedule.find(e => e.from === '18:30').might, ['riverton(40)'], 'one option: the region covers the store (before the fix: riverton(20) plus the store)');
     assert.deepEqual(sch.schedule.find(e => e.from === '12:00').might, ['riverton(30)']);
-    assert.doesNotMatch(sch.about, /Marlow/, 'and the card line has no extra spot');
-    assert.match(sch.about, /free time around Riverton$/);
-    assert.equal(metSpotBlock(sch.pick, { room: STORE, minutes: H(19) }), null);
+    const line = pickSummary(typedPick, { nameOf: a => PN[a] ?? a, room: STORE, minutes: H(19) });
+    assert.doesNotMatch(line, /Marlow/, 'and the card line has no extra spot');
+    assert.equal(sch.about, undefined);
+    assert.equal(metSpotBlock(typedPick, { room: STORE, minutes: H(19) }), null);
     // A subregion favorite that does not hold the room still adds it (the existing guard).
     const r2 = await rememberCard({ time: '19:00', here: STORE });
     await editWith(r2, { sched_favorites: 'riverton:streets' });
     const [s2] = stampsOf(r2.c.chat[1], 'npc_schedule');
     assert.deepEqual(s2.schedule.find(e => e.from === '18:30').might, ['riverton:streets(20)', `${STORE}(20)`]);
-    assert.match(s2.about, /free time around Streets, Marlow's General Store$|free time around Riverton Streets, Marlow's General Store$/);
+    assert.match(pickSummary({ ...PICK, favorites: ['riverton:streets'] }, { nameOf: a => PN[a] ?? a, room: STORE, minutes: H(19) }), /free time around .*Marlow's General Store$/);
 });
 
 // ---- 1. Area jobs: reading
@@ -315,13 +319,12 @@ test('the Brask case through the Remember card: the model names the building (an
     assert.equal(r.card().schedule.pick.job_area, true);
     await approveCard(r);
     const [sch] = stampsOf(r.c.chat[1], 'npc_schedule');
-    assert.equal(sch.pick.job, SMITHY);
-    assert.equal(sch.pick.job_area, true);
+    assert.equal(sch.pick, undefined, 'kept: entries only (the area job is in them)');
     assert.deepEqual(sch.schedule.filter(e => e.importance === 'high'), [
         { might: [`${SMITHY}(100)`], activity: 'working the forge', from: '08:00', to: '12:00', wandering: true, importance: 'high' },
         { might: [`${SMITHY}(100)`], activity: 'working the forge', from: '13:00', to: '17:00', wandering: true, importance: 'high' },
     ]);
-    assert.match(sch.about, /^Day shift around Brask's Smithy/);
+    assert.equal(sch.about, undefined);
     assert.equal(r.calls.pick.length, 1, 'Approve used the cached answer');
     assert.doesNotMatch(JSON.stringify(sch.schedule), /passingThrough|about their own business/);
     // Typed Job: by name and by key, no model call.
@@ -331,7 +334,7 @@ test('the Brask case through the Remember card: the model names the building (an
         await editWith(e, { sched_job: typed });
         const [s2] = stampsOf(e.c.chat[1], 'npc_schedule');
         assert.equal(e.calls.pick.length, 1, `typed ${typed}: no model call`);
-        assert.deepEqual([s2.pick.job, s2.pick.job_area], [SMITHY, true]);
+        assert.equal(s2.pick, undefined);
         assert.deepEqual(s2.schedule[0].might, [`${SMITHY}(100)`]);
         assert.equal(s2.schedule[0].wandering, true);
     }
@@ -356,7 +359,7 @@ test('3b: a typed all-private area job saves with a warning (not an error); befo
     const [sch] = stampsOf(r.c.chat[1], 'npc_schedule');
     assert.ok(sch, 'saved with the warning');
     assert.deepEqual(sch.schedule.filter(e => e.importance === 'high').map(e => e.might), [[`${TUNNEL_AREA}(100)`], [`${TUNNEL_AREA}(100)`]]);
-    assert.equal(sch.pick.job_area, true);
+    assert.equal(sch.pick, undefined);
     assert.ok(toasts.some(t => /Schedule: job "riverton:secret_tunnel" has no public room, so they are away at work until one is public or the block is set to Anywhere/.test(t)), toasts.join(' | '));
     assert.ok(!toasts.some(t => /error|could not|isn't|not in the list/i.test(t)), 'a warning, not an error');
     assert.equal(SP.scheduleWarnings.get(`1|remember`), 'job "riverton:secret_tunnel" has no public room, so they are away at work until one is public or the block is set to Anywhere');
