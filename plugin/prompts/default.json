@@ -41,7 +41,7 @@
     {
       "id": "npc",
       "title": "People",
-      "flow": "Runs when a saved person might be part of the turn. Step 1, only when the player's words do not already name one person who is here: a pick-one question asks who they are addressing or looking at (the keys are those people's ids, plus nobody). How deeply that person is described is decided from the words (a look or a talk is focused; a question about their past is deep), not a second question. The first time someone with no starting attitude is met, a separate pick-one assigns one, leaning toward indifferent; each answer's meaning is its own piece (People: first attitude, option ...), and so is the who question's nobody. Remembering someone is its own JSON question: it reads the story since they showed up and answers with a name and one line. When the remember answer arrives, one more small JSON question (People: pick a daily pattern) chooses their daily pattern (day shift, night shift or passing through), a job (a room or an area) and a home (a room) from the listed places or off the map, and up to three favorite public spots; the game checks it, asks once more with the error if it does not fit, and otherwise falls back to passing through. The game expands the pattern into their schedule; the narrator never sees the pattern. After a story reply, the tracker question (npc.tracker) lists person, place, and wait changes from that exchange alone. The scene it reads is put together from its own pieces, each an entry: the place (npc.tracker_place), the time (npc.tracker_time), the weather (npc.tracker_weather), the people here (npc.tracker_people, one npc.tracker_person line each, with npc.tracker_unnamed for someone not known by name), the people just left behind (npc.tracker_left_person), person changes that just ran out (npc.tracker_expired), and what the game already did (npc.tracker_done). On a reply to a move it also lists the people just left behind (npc.tracker_left_behind); the tracker may say one of them came along (came_along), and the game then keeps them with the player until the next move is judged on its own. Following someone is not a tracker action (the narrator's tag still is). Appearance: each card's change is written by one compose call for its own field (People: light-touch edit or rewrite appearance fields, both with the shared People: how appearance is written), listing the active changes one line each (People: one active change in the appearance question); Looks is then summed up in its own call. NPC flagging off means it proposes no person updates; a written tag is still read. Map flagging off means it proposes no place updates."
+      "flow": "Runs when a saved person might be part of the turn. Step 1, only when the player's words do not already name one person who is here: a pick-one question asks who they are addressing or looking at (the keys are those people's ids, plus nobody). How deeply that person is described is decided from the words (a look or a talk is focused; a question about their past is deep), not a second question. The first time someone with no starting attitude is met, a separate pick-one assigns one, leaning toward indifferent; each answer's meaning is its own piece (People: first attitude, option ...), and so is the who question's nobody. Remembering someone is its own JSON question: it reads the story since they showed up and answers with a name and one line. When the remember answer arrives, one more small JSON question (People: pick a daily pattern) chooses their daily pattern (day shift, night shift or passing through), a job (a room or an area) and a home (a room) from the listed places or off the map, and up to three favorite public spots; the game checks it, asks once more with the error if it does not fit, and otherwise falls back to passing through. The game expands the pattern into their schedule; the narrator never sees the pattern. After a story reply, the tracker question (npc.tracker) lists person, place, and wait changes from that exchange alone. The scene it reads is put together from its own pieces, each an entry: the place (npc.tracker_place), the time (npc.tracker_time), the weather (npc.tracker_weather), the people here (npc.tracker_people, one npc.tracker_person line each, with npc.tracker_unnamed for someone not known by name and npc.tracker_pronouns for their pronouns), the people just left behind (npc.tracker_left_person), person changes that just ran out (npc.tracker_expired), and what the game already did (npc.tracker_done). On a reply to a move it also lists the people just left behind (npc.tracker_left_behind); the tracker may say one of them came along (came_along), and the game then keeps them with the player until the next move is judged on its own. Following someone is not a tracker action (the narrator's tag still is). Appearance: each card's change is written by one compose call for its own field (People: light-touch edit or rewrite appearance fields, both with the shared People: how appearance is written), listing the active changes one line each (People: one active change in the appearance question); Looks is then summed up in its own call. NPC flagging off means it proposes no person updates; a written tag is still read. Map flagging off means it proposes no place updates."
     },
     {
       "id": "change",
@@ -80,7 +80,7 @@
     "field": "which text to write: the description or the notes (the Expand with AI pieces)",
     "from": "the room the party left (in the tracker: the room the people just left behind are in)",
     "scrap": "The short list the tracker sees: this place, the people here with the appearance already on the card, and the known weather.",
-    "kind": "what kind of place it is: \"region\", \"area\" or \"room\"",
+    "kind": "what kind of place it is: \"region\", \"area\" or \"room\"; for a saved person (People pieces), what they are when not human, from their card (\"half-orc\")",
     "label": "the name of a place the player already knows about",
     "found": "the saved people the player's [find] just brought to this room, as the narrator may call them (comma-separated), e.g. The landlady",
     "not_found": "a saved person the player's [find] looked for and did not find, as the narrator may call them, e.g. The landlady",
@@ -181,7 +181,6 @@
     "attitude": "how a person feels about the player character (e.g. indifferent, friendly)",
     "reason": "empty, or why they feel that way, in brackets",
     "memories": "a person's memories: the last few \"; \"-separated (Remembers), every one as a \"- \" line (Memory), or \"; \"-separated / (none) in the tracker",
-    "history": "a person's history, from the cast",
     "facts": "the facts about a person, \"; \"-separated ((none) in the tracker when empty)",
     "secrets": "a person's secrets, \"; \"-separated",
     "relationships": "a person's relationships, \"name: how\" pairs \"; \"-separated",
@@ -191,7 +190,11 @@
     "disposition": "their attitude toward the player, with the reason in brackets, or (none)",
     "mentioned": "the place the note names, as written",
     "message": "the player's latest message as they typed it (up to 1000 characters)",
-    "leads_to": "where an exit leads, as the footer names it (a room, or a building)"
+    "leads_to": "where an exit leads, as the footer names it (a room, or a building)",
+    "features": "A saved person's appearance features, one \"key: text\" each, joined (\"hair: copper braids; eyes: grey\").",
+    "gist": "Who a saved person is in one line, from their card's identity.gist.",
+    "pronouns": "A saved person's pronouns from their card (\"she\", \"he\", \"they\" or free text).",
+    "says": "A saved person's voice sample from their card (personality.says): a phrase they tend to say."
   },
   "prompts": [
     {
@@ -1913,6 +1916,22 @@
       "text": "{{shown}} is {{role}}."
     },
     {
+      "id": "narration.npc_identity_the",
+      "title": "Narration: who the missing person is (a bare role)",
+      "description": "Alongside, right after the not-found line, for a person whose card has a role with no article of its own (identity.role \"landlady of the Drowned Rat\"): one true line saying who that person is.",
+      "group": "narration",
+      "locked": "The game fills who they are from the saved card (their role and their place).",
+      "placeholders": [
+        {
+          "name": "shown"
+        },
+        {
+          "name": "role"
+        }
+      ],
+      "text": "{{shown}} is the {{role}}."
+    },
+    {
       "id": "narration.npcs",
       "title": "Narration: people here",
       "description": "Alongside (when a saved person is in the scene): who is here, and the detail for whoever is the focus.",
@@ -2828,16 +2847,58 @@
       ]
     },
     {
-      "id": "narration.npc_demeanor",
-      "title": "Narration: Demeanor label",
-      "description": "Piece: a person's one-sentence line in the people-here block.",
+      "id": "narration.npc_pronouns",
+      "title": "Narration: Pronouns label",
+      "description": "Piece: a person's pronouns in the people-here block (always fed).",
       "group": "narration",
       "piece": true,
       "locked": "A label in the people-here block; the game fills the text from the cast and the stamps.",
-      "text": "Demeanor: {{line}}",
+      "text": "Pronouns: {{pronouns}}.",
       "placeholders": [
         {
-          "name": "line"
+          "name": "pronouns"
+        }
+      ]
+    },
+    {
+      "id": "narration.npc_kind",
+      "title": "Narration: Kind label",
+      "description": "Piece: what a person is when not human (an elf, a ghost), in the people-here block (always fed).",
+      "group": "narration",
+      "piece": true,
+      "locked": "A label in the people-here block; the game fills the text from the cast and the stamps.",
+      "text": "Kind: {{kind}}.",
+      "placeholders": [
+        {
+          "name": "kind"
+        }
+      ]
+    },
+    {
+      "id": "narration.npc_role",
+      "title": "Narration: Role label",
+      "description": "Piece: a person's role or job title (identity.role) in the people-here block (always fed).",
+      "group": "narration",
+      "piece": true,
+      "locked": "A label in the people-here block; the game fills the text from the cast and the stamps.",
+      "text": "Role: {{role}}.",
+      "placeholders": [
+        {
+          "name": "role"
+        }
+      ]
+    },
+    {
+      "id": "narration.npc_gist",
+      "title": "Narration: Who label",
+      "description": "Piece: who a person is in one line (identity.gist) in the people-here block (always fed).",
+      "group": "narration",
+      "piece": true,
+      "locked": "A label in the people-here block; the game fills the text from the cast and the stamps.",
+      "text": "Who: {{gist}}.",
+      "placeholders": [
+        {
+          "name": "gist"
         }
       ]
     },
@@ -2852,6 +2913,20 @@
       "placeholders": [
         {
           "name": "activity"
+        }
+      ]
+    },
+    {
+      "id": "narration.npc_features",
+      "title": "Narration: Features label",
+      "description": "Piece: a person's notable features (appearance.features, labelled), for someone the player is engaged with.",
+      "group": "narration",
+      "piece": true,
+      "locked": "A label in the people-here block; the game fills the text from the cast and the stamps.",
+      "text": "Features: {{features}}.",
+      "placeholders": [
+        {
+          "name": "features"
         }
       ]
     },
@@ -2908,6 +2983,20 @@
       "placeholders": [
         {
           "name": "speech"
+        }
+      ]
+    },
+    {
+      "id": "narration.npc_says",
+      "title": "Narration: Says label",
+      "description": "Piece: a phrase a person tends to say (personality.says), for someone the player is engaged with.",
+      "group": "narration",
+      "piece": true,
+      "locked": "A label in the people-here block; the game fills the text from the cast and the stamps.",
+      "text": "Says: {{says}}",
+      "placeholders": [
+        {
+          "name": "says"
         }
       ]
     },
@@ -3006,16 +3095,16 @@
       ]
     },
     {
-      "id": "narration.npc_history",
-      "title": "Narration: History label",
-      "description": "Piece: a person's history, when a lore request in this scene names them.",
+      "id": "narration.npc_topical_facts",
+      "title": "Narration: Topical facts label",
+      "description": "Piece: a person's non-core facts, when a lore request in this scene names them (the core facts are always fed).",
       "group": "narration",
       "piece": true,
       "locked": "A label in the people-here block; the game fills the text from the cast and the stamps.",
-      "text": "History: {{history}}",
+      "text": "Also true: {{facts}}.",
       "placeholders": [
         {
-          "name": "history"
+          "name": "facts"
         }
       ]
     },
@@ -3124,7 +3213,7 @@
           "generated": true
         }
       ],
-      "text": "{{scrap}}\n\nPlayer: {{said}}\nNarrator: {{story}}\n\nReport only what this exchange changed. Most exchanges change nothing about the place or people's looks.\n\nPLACE. Report a place change only when the place itself is different in a way someone walking in tomorrow would still find: something broken, burned, built, flooded, blocked, opened up or moved, or a timed change the story says will hold for a while (smoke filling the room, a portal open for an hour). Light, weather, a fire's state, smells, sounds and who is around come and go on their own. The game already keeps them (see Time of day and Weather above), so for them place stays null. Doors under Exits are kept by the game too. A door or way that is not under Exits and actually opens is kind \"discover\"; coming or going by a listed exit never is.\nA change is {\"changed\": true, \"kind\": \"change\", \"note\": \"what changed in the place itself\", \"rewrite\": \"light\", \"why\": \"a few words\"}. A discovery is {\"changed\": true, \"kind\": \"discover\", \"note\": \"which door or room\"}.\nrewrite is \"light\" when one part of the place changes (splintered floorboards, a scorched wall, a smashed window) and the rest of the description still holds, and \"full\" when the place is remade so the old description no longer fits (an inn turned into a palace, a room burned out, a cellar flooded to the ceiling). Judge it by how much of the description the result changes, not by how many words the change takes. why names the physical change in a few story words (\"the bar was smashed\").\n\nPEOPLE. Only the people listed above get items (found is the one exception). If the story changes someone who is not listed (a stranger, a background figure, the player's own character), it gets no item; it never goes to a listed person who happens to be nearby. Use a listed person's handle only when the story is about that person: by name, by what the list calls them, or plainly by \"she\" or \"he\" right after them. id is the handle in [brackets] after their name. Several items are fine. Report only what is new: the Looks, Body, Outfit, facts and memories listed above are already known, and anything under \"Already done by the game\" has already been applied (the Body and Outfit above are the result).\nAppearance: {\"id\": \"their-id\", \"action\": \"appearance\", \"intent\": \"what changed\", \"fields\": \"body\", \"lasts\": \"\", \"scope\": \"light\", \"why\": \"a few words\"}. Appearance is something a newcomer would still see if they walked in an hour from now: an injury, a haircut or dye, new, torn or soaked clothes, a transformation. A real change as they arrive counts (they walk in soaked); being looked at or described is not a change. intent names only the change to their body or clothes (\"braids tied back\", \"hem soaked from the river\"), not how they arrived or what they did. fields is exactly one of body or outfit; a change to both is two items. The game writes Looks from Body and Outfit. If the change will pass on its own (soaked, muddy, bruised), set lasts to a duration such as \"2h\"; you decide, the player does not have to say that it is temporary. Leave lasts empty when it has changed for good. What someone is doing with their hands or face right now (holding, gesturing, a blush, a frown) is part of the moment, and the narrator already has it, so it gets no item: a frown is not appearance. scope is \"light\" when the change touches one detail (new hair color, a scar, a muddy hem) and the rest of the description still holds, and \"full\" when it remakes them so the old description no longer fits (turned into a gnoll, aged decades, a new set of clothes). Judge it by how much of the result changes, not by how many words the change takes: \"turned into a gnoll\" is short but full. why says in a few words why you picked that scope.\nFact: {\"id\": \"their-id\", \"action\": \"fact\", \"text\": \"...\"}. {{fact_rules}} Report a fact only when this exchange shows it for the first time.\nMemory: {\"id\": \"their-id\", \"action\": \"memory\", \"text\": \"...\"}. {{memory_rules}} Check the exchange for memories even when looks, disposition (their attitude toward the player) and the place did not change; nobody has to ask you to remember.\nDisposition: {\"id\": \"their-id\", \"action\": \"disposition\", \"value\": \"friendly\", \"reason\": \"why, in one short line\"}, when their disposition actually shifted compared to the disposition and reason listed above; a passing mood is not a shift. value is hostile, unfriendly, indifferent, friendly or helpful.\nName: {\"id\": \"their-id\", \"action\": \"name\", \"name\": \"the name\"}, when someone listed as (name not yet known) has their name said in this exchange (they introduce themselves, or someone names them in front of the player).\nFound: {\"action\": \"found\", \"name\": \"their name\"}, when the story brings a known person who is not listed above into this place.\n{\"id\": \"their-id\", \"action\": \"leave\"}: they leave the scene.\n{\"id\": \"their-id\", \"action\": \"staying\"}: they agree to stay here with the player past their usual time.\n{\"id\": \"their-id\", \"action\": \"came_along\"}: someone under \"Just left behind\" whom this reply shows here with the player after they arrived: walking in with them, coming in behind them, or still talking with them here. Someone only seen or heard from the other room, mentioned, or saying goodbye before the player left stays where they were and gets no item.\n{\"id\": \"their-id\", \"action\": \"stay\"}: they stay behind when the player moves on.\n\nWAIT. Report a wait only when time actually passed (a long task, a rest, sleep, or a skip of at least a quarter hour), not for an ordinary exchange or a journey. A wait is {\"duration\": \"45m\", \"until\": \"\", \"sleep\": false, \"reason\": \"what took the time\"}. To wait until a time of day, set until instead of duration: a time of day as HH:MM on a 24-hour clock, to the minute the story gives (\"17:15\" for a quarter past five in the afternoon; never rounded), or one of dawn, morning, noon, dusk, evening, night, midnight. sleep is true when they sleep.\n\nReply with one JSON object and nothing else: {\"place\": null or {...}, \"people\": [...], \"wait\": null or {...}}. place, people and wait may all be set in one answer. If nothing changed and nobody gained a memory they would keep: {\"place\": null, \"people\": [], \"wait\": null}"
+      "text": "{{scrap}}\n\nPlayer: {{said}}\nNarrator: {{story}}\n\nReport only what this exchange changed. Most exchanges change nothing about the place or people's looks.\n\nPLACE. Report a place change only when the place itself is different in a way someone walking in tomorrow would still find: something broken, burned, built, flooded, blocked, opened up or moved, or a timed change the story says will hold for a while (smoke filling the room, a portal open for an hour). Light, weather, a fire's state, smells, sounds and who is around come and go on their own. The game already keeps them (see Time of day and Weather above), so for them place stays null. Doors under Exits are kept by the game too. A door or way that is not under Exits and actually opens is kind \"discover\"; coming or going by a listed exit never is.\nA change is {\"changed\": true, \"kind\": \"change\", \"note\": \"what changed in the place itself\", \"rewrite\": \"light\", \"why\": \"a few words\"}. A discovery is {\"changed\": true, \"kind\": \"discover\", \"note\": \"which door or room\"}.\nrewrite is \"light\" when one part of the place changes (splintered floorboards, a scorched wall, a smashed window) and the rest of the description still holds, and \"full\" when the place is remade so the old description no longer fits (an inn turned into a palace, a room burned out, a cellar flooded to the ceiling). Judge it by how much of the description the result changes, not by how many words the change takes. why names the physical change in a few story words (\"the bar was smashed\").\n\nPEOPLE. Only the people listed above get items (found is the one exception). If the story changes someone who is not listed (a stranger, a background figure, the player's own character), it gets no item; it never goes to a listed person who happens to be nearby. Use a listed person's handle only when the story is about that person: by name, by what the list calls them, or plainly by their pronouns (in parentheses after their handle; \"she\" or \"he\" when none are listed) right after them. id is the handle in [brackets] after their name. Several items are fine. Report only what is new: the Looks, Body, Outfit, facts and memories listed above are already known, and anything under \"Already done by the game\" has already been applied (the Body and Outfit above are the result).\nAppearance: {\"id\": \"their-id\", \"action\": \"appearance\", \"intent\": \"what changed\", \"fields\": \"body\", \"lasts\": \"\", \"scope\": \"light\", \"why\": \"a few words\"}. Appearance is something a newcomer would still see if they walked in an hour from now: an injury, a haircut or dye, new, torn or soaked clothes, a transformation. A real change as they arrive counts (they walk in soaked); being looked at or described is not a change. intent names only the change to their body or clothes (\"braids tied back\", \"hem soaked from the river\"), not how they arrived or what they did. fields is exactly one of body or outfit; a change to both is two items. The game writes Looks from Body and Outfit. If the change will pass on its own (soaked, muddy, bruised), set lasts to a duration such as \"2h\"; you decide, the player does not have to say that it is temporary. Leave lasts empty when it has changed for good. What someone is doing with their hands or face right now (holding, gesturing, a blush, a frown) is part of the moment, and the narrator already has it, so it gets no item: a frown is not appearance. scope is \"light\" when the change touches one detail (new hair color, a scar, a muddy hem) and the rest of the description still holds, and \"full\" when it remakes them so the old description no longer fits (turned into a gnoll, aged decades, a new set of clothes). Judge it by how much of the result changes, not by how many words the change takes: \"turned into a gnoll\" is short but full. why says in a few words why you picked that scope.\nFact: {\"id\": \"their-id\", \"action\": \"fact\", \"text\": \"...\"}. {{fact_rules}} Report a fact only when this exchange shows it for the first time.\nMemory: {\"id\": \"their-id\", \"action\": \"memory\", \"text\": \"...\"}. {{memory_rules}} Check the exchange for memories even when looks, disposition (their attitude toward the player) and the place did not change; nobody has to ask you to remember.\nDisposition: {\"id\": \"their-id\", \"action\": \"disposition\", \"value\": \"friendly\", \"reason\": \"why, in one short line\"}, when their disposition actually shifted compared to the disposition and reason listed above; a passing mood is not a shift. value is hostile, unfriendly, indifferent, friendly or helpful.\nName: {\"id\": \"their-id\", \"action\": \"name\", \"name\": \"the name\"}, when someone listed as (name not yet known) has their name said in this exchange (they introduce themselves, or someone names them in front of the player).\nFound: {\"action\": \"found\", \"name\": \"their name\"}, when the story brings a known person who is not listed above into this place.\n{\"id\": \"their-id\", \"action\": \"leave\"}: they leave the scene.\n{\"id\": \"their-id\", \"action\": \"staying\"}: they agree to stay here with the player past their usual time.\n{\"id\": \"their-id\", \"action\": \"came_along\"}: someone under \"Just left behind\" whom this reply shows here with the player after they arrived: walking in with them, coming in behind them, or still talking with them here. Someone only seen or heard from the other room, mentioned, or saying goodbye before the player left stays where they were and gets no item.\n{\"id\": \"their-id\", \"action\": \"stay\"}: they stay behind when the player moves on.\n\nWAIT. Report a wait only when time actually passed (a long task, a rest, sleep, or a skip of at least a quarter hour), not for an ordinary exchange or a journey. A wait is {\"duration\": \"45m\", \"until\": \"\", \"sleep\": false, \"reason\": \"what took the time\"}. To wait until a time of day, set until instead of duration: a time of day as HH:MM on a 24-hour clock, to the minute the story gives (\"17:15\" for a quarter past five in the afternoon; never rounded), or one of dawn, morning, noon, dusk, evening, night, midnight. sleep is true when they sleep.\n\nReply with one JSON object and nothing else: {\"place\": null or {...}, \"people\": [...], \"wait\": null or {...}}. place, people and wait may all be set in one answer. If nothing changed and nobody gained a memory they would keep: {\"place\": null, \"people\": [], \"wait\": null}"
     },
     {
       "id": "npc.tracker_time",
@@ -3211,7 +3300,7 @@
     {
       "id": "npc.tracker_person",
       "title": "People: after-reply tracker, one person",
-      "description": "Piece: one line of the tracker's People here: the shown name and handle, and every field the tracker may write for them, as they are now.",
+      "description": "Piece: one line of the tracker's People here: the shown name and handle, their pronouns, and every field the tracker may write for them, as they are now.",
       "group": "npc",
       "piece": true,
       "locked": "The tracker reads these labels; the game fills them from the map, the cast and the stamps.",
@@ -3225,6 +3314,9 @@
         {
           "name": "unnamed",
           "optional": true
+        },
+        {
+          "name": "pronouns"
         },
         {
           "name": "looks"
@@ -3245,7 +3337,7 @@
           "name": "disposition"
         }
       ],
-      "text": "{{name}} [{{handle}}]{{unnamed}}. Looks: {{looks}}. Body: {{body}}. Outfit: {{outfit}}. Known facts: {{facts}}. Memories: {{memories}}. Disposition: {{disposition}}"
+      "text": "{{name}} [{{handle}}]{{unnamed}}{{pronouns}}. Looks: {{looks}}. Body: {{body}}. Outfit: {{outfit}}. Known facts: {{facts}}. Memories: {{memories}}. Disposition: {{disposition}}"
     },
     {
       "id": "npc.tracker_left_person",
@@ -3280,6 +3372,20 @@
       "locked": "The tracker reads these labels; the game fills them from the map, the cast and the stamps.",
       "placeholders": [],
       "text": "(name not yet known)"
+    },
+    {
+      "id": "npc.tracker_pronouns",
+      "title": "People: after-reply tracker, pronouns",
+      "description": "Piece: after the shown name and handle of a tracker person line (and the name-not-known note) when their card gives pronouns.",
+      "group": "npc",
+      "piece": true,
+      "locked": "The tracker reads these labels; the game fills them from the map, the cast and the stamps.",
+      "placeholders": [
+        {
+          "name": "pronouns"
+        }
+      ],
+      "text": "({{pronouns}})"
     },
     {
       "id": "npc.tracker_done",
@@ -3668,7 +3774,7 @@
       "description": "Step 1 of 1: the system prompt for the remember question. The game reads the JSON.",
       "group": "npc",
       "locked": "The game reads the JSON answer with these keys.",
-      "text": "You write the record card for a person the story has met. The card becomes canon for the rest of the game, so fill every field. First record everything the story established about them. Then fill every remaining gap with plausible details that fit what the story said and the setting (memory is never filled in); never contradict the story. {{reply}}: {\"name\": \"...\", \"unknownAs\": \"what a stranger would call them before learning the name, e.g. 'the landlady' (empty if the name is all anyone would use)\", \"personality\": {\"summary\": \"a few words of high-level demeanor, e.g. 'stern, watchful, sharp-tongued'\", \"manner\": \"how they behave, one or two sentences\", \"speech\": \"how they speak, one sentence\"}, \"appearance\": {\"summary\": \"a very short first impression, e.g. 'big woman with copper braids, in plain work clothes'\", \"body\": \"2-3 sentences, physical only: build, age, face, hair, distinguishing marks\", \"outfit\": \"one or two sentences: what they usually wear and carry\"}, \"history\": \"their life before the story began, 2-3 sentences (only what fits what the story said)\", \"disposition\": {\"value\": \"hostile|unfriendly|indifferent|friendly|helpful\", \"reason\": \"toward the player, one short sentence\"}, \"facts\": [\"short facts about who they are, with no end date\"], \"memory\": [\"one short line for each memory this person already has from the story so far, at most 8\"], \"invented\": [\"each detail you made up rather than took from the story, a few words each, e.g. 'grey eyes', 'scar on the chin', 'gravelly voice', 'widowed young'\"]}.\n\nfacts: {{fact_rules}} Clothes and scent go in appearance (summary, body, outfit) or in speech. A detail of a place or an object (for example \"works at an anvil scarred by decades\") belongs in history when it is about their past; otherwise leave it out. An empty list is fine.\n\nmemory lists only what the story shows this person witnessed, did or was told before now. {{memory_rules}} A memory is never made up: it is not part of filling the gaps, and nothing in memory goes in invented. If the story shows none, leave memory empty. At most 8; keep the most important.\n\nList in invented only what you made up; leave it empty if the story gave you everything.",
+      "text": "You write the record card for a person the story has met. The card becomes canon for the rest of the game, so fill every field. First record everything the story established about them. Then fill every remaining gap with plausible details that fit what the story said and the setting (memory is never filled in); never contradict the story. {{reply}}: {\"name\": \"...\", \"unknownAs\": \"what a stranger would call them before learning the name, e.g. 'the landlady' (empty if the name is all anyone would use)\", \"pronouns\": \"e.g. she, he, they\", \"kind\": \"what they are: human, unless the story says otherwise\", \"identity\": {\"role\": \"their role or job in a few words, e.g. 'landlady of the Drowned Rat'\", \"gist\": \"who they are in one line, e.g. 'a stern, watchful widow who runs the inn alone'\"}, \"appearance\": {\"gist\": \"a very short first impression, e.g. 'big woman with copper braids, in plain work clothes'\", \"features\": {\"hair\": \"...\", \"eyes\": \"...\", \"face\": \"...\"}, \"notes\": \"2-3 sentences, physical only: build, age, face, hair, distinguishing marks\"}, \"outfit\": {\"note\": \"one or two sentences: what they usually wear and carry\"}, \"personality\": {\"manner\": \"how they behave, one or two sentences\", \"speech\": \"how they speak, one sentence\", \"says\": \"a phrase they tend to say (empty if none fits)\", \"wants\": \"what they want, one short sentence\"}, \"attitude\": {\"value\": \"hostile|unfriendly|indifferent|friendly|helpful\", \"reason\": \"toward the player, one short sentence\"}, \"facts\": [\"short facts about who they are, with no end date\"], \"memory\": [\"one short line for each memory this person already has from the story so far, at most 8\"], \"unconfirmed\": [\"the path of each field you made up rather than took from the story, e.g. 'appearance.features.eyes', 'personality.says', 'identity.gist'\"]}.\n\nfacts: {{fact_rules}} Their role and who they are in one line go in identity, not in facts. Clothes and scent go in appearance or outfit, or in speech. A detail of a place or an object (for example \"works at an anvil scarred by decades\") is left out unless it says who they are. An empty list is fine.\n\nmemory lists only what the story shows this person witnessed, did or was told before now. {{memory_rules}} A memory is never made up: it is not part of filling the gaps, and nothing in memory goes in unconfirmed. If the story shows none, leave memory empty. At most 8; keep the most important.\n\nList in unconfirmed only the fields you made up; leave it empty if the story gave you everything.",
       "placeholders": [
         {
           "name": "reply",
@@ -3690,7 +3796,7 @@
       "description": "Step 1 of 1: the remember question. It reads the story since the person showed up.",
       "group": "npc",
       "locked": "The game reads the JSON answer with these keys.",
-      "text": "Remember this person. The name to start from is \"{{name}}\". They were met in {{place}}.\n\nThe story since they showed up:\n{{story}}\n\nFill every field: what the story said first, then plausible details for the rest, and list the made-up ones in invented. Reply with JSON only.",
+      "text": "Remember this person. The name to start from is \"{{name}}\". They were met in {{place}}.\n\nThe story since they showed up:\n{{story}}\n\nFill every field: what the story said first, then plausible details for the rest, and list the made-up ones in unconfirmed. Reply with JSON only.",
       "placeholders": [
         {
           "name": "name"

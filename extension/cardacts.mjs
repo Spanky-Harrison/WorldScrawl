@@ -5,7 +5,7 @@
 // candidate's token/epoch/revision).
 import { once } from './notices.mjs';
 import { editLib } from './cardlib.mjs';
-import { NPC_KEY, foundEditOk, npcAt, stampSig } from './npc.mjs';
+import { NPC_KEY, foundEditOk, gotFromRecord, npcAt, rememberRecord, stampSig } from './npc.mjs';
 import { normName } from './shared.mjs';
 import { decideNpc } from './owners.mjs';
 import { currentLocation } from './doors.mjs';
@@ -288,16 +288,9 @@ const settleNote = (t, action) => once(`npc-${action}:${t.key}`, async () => {
 /** The note's typed edit: {payload for decideNpc 'edit'} or {error}. */
 function noteEdit(s, v) {
     if (s.type === 'npc_create') {
-        const built = rememberWith(s, v.fields, v.dirty);
+        const built = rememberWith(gotFromRecord(s.record), v.fields, v.dirty);
         if (built.error) return { error: built.error };
-        return { payload: { card: built.got } };
-    }
-    if (s.type === 'npc_schedule' && s.pick) { // the daily pattern typed again: read against the live map, expanded at the room and time they were met
-        const r = scheduleWith(s.pick, v.fields, v.dirty.filter(isScheduleBox));
-        if (r.error) return { error: r.error };
-        if (r.warnings?.length) toastr.warning(`WorldScrawl: Schedule: ${r.warnings.join('; ')}`);
-        const met = s.met ?? {};
-        return { payload: { pick: r.pick, schedule: Npc.expandPattern(r.pick, { room: met.room ?? '', minutes: met.minutes ?? 0 }), about: Npc.pickSummary(r.pick, { nameOf: a => castPack()?.labels?.[a] || a, room: met.room ?? '', minutes: met.minutes ?? null }) } };
+        return { payload: { record: rememberRecord(built.got) } };
     }
     const k = NOTE_KEYS[s.type], text = String(v.fields[k] ?? '').trim();
     if (!k) return { error: 'This note has nothing to edit.' };

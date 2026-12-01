@@ -92,7 +92,7 @@ function openMapChannel() {
         // The cast browser: Update <name> / Export from the in-play view, a cast file saved or deleted, and a message link.
         if (ev.data?.type === 'npc_export') {
             const c = ctx(), d = ev.data;
-            if (d.chatId && d.chatId === (c.chatId ?? c.getCurrentChatId?.())) exportNpc(String(d.id ?? ''), { update: d.update === true })
+            if (d.chatId && d.chatId === (c.chatId ?? c.getCurrentChatId?.())) exportNpc(String(d.id ?? ''), { update: d.update === true, includePlay: d.includePlay === true })
                 .then(r => ch.postMessage({ type: 'npc_export_result', req: d.req, ...(r ?? { ok: false, error: 'not in this chat' }) }))
                 .catch(e => ch.postMessage({ type: 'npc_export_result', req: d.req, ok: false, error: e.message }));
         }

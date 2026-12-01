@@ -961,7 +961,9 @@ export function mentionsOf(raw, names, skip = new Set()) {
 
 // Card-field writes a place answer must not apply. A later schedule knock-on is an npc_schedule stamp
 // from its own caller, not one of these, so this list does not close that door.
-const PERSON_CARD_OPS = new Set(['update_npc', 'set_npc', 'update_person', 'set_person', 'npc_fact', 'npc_appearance', 'npc_memory', 'npc_disposition', 'set_personality', 'set_appearance']);
+// v2 record blocks too (set_identity, set_outfit, set_relations, set_secrets, set_facts): a place answer never writes a person's card.
+const PERSON_CARD_OPS = new Set(['update_npc', 'set_npc', 'update_person', 'set_person', 'npc_fact', 'npc_appearance', 'npc_memory', 'npc_disposition', 'set_personality', 'set_appearance',
+    'set_identity', 'set_outfit', 'set_relations', 'set_secrets', 'set_facts', 'npc_create']);
 /**
  * Structured person payloads on a place answer (a people/npcs array, or a card-field op).
  * Place text is not scanned for names. npc_schedule is not a card-field op and is left for the place preview.

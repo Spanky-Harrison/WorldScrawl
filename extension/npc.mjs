@@ -9,7 +9,7 @@ import { APPEARANCE_FIELDS, alreadyShown, appearanceFieldsChanged, appearanceInt
 import { composeRecords, isOwnerStamp, pinBaseline, projectAppearance, readBaselineMap, reviewFields } from './replay.mjs';
 export { APPEARANCE_FIELDS, alreadyShown, appearanceFieldsChanged, appearanceIntent, effectFields, effectSetKey, judgeAppearance, junkAppearanceIntent, noopAppearance, resolveAppearance, rebuildInputs, readAppearanceAnswer, sameAppearanceBase, planAppearanceRebuild, acceptAppearanceRebuild, classifyAppearanceReply, planLooksSummary, acceptLooksSummary, looksInputKey };
 
-const { APPEARANCE_MAX, DISPOSITIONS, HISTORY_MAX, MEMORY_CAP, NPC_ID, NOWHERE, exportRecord, authorRecord, areaPick, blockSpan, blockStartOf, isMight, isNowhere, isObj, matchEnum, mightKey, nameIn, normName, npcTokenIds, parseHm, pickFromTable, readMightEntry, resolveNear, resolveSchedulePlace, str, wanderChain } = npc;
+const { APPEARANCE_MAX, CAPS, DISPOSITIONS, MEMORY_CAP, NPC_ID, NOWHERE, exportRecord, authorRecord, readRecordFields, scheduleLine, areaPick, blockSpan, blockStartOf, isMight, isNowhere, isObj, matchEnum, mightKey, nameIn, normName, npcTokenIds, parseHm, pickFromTable, readMightEntry, resolveNear, resolveSchedulePlace, str, wanderChain } = npc;
 
 export const NPC_KEY = 'worldscrawl_npc';
 
@@ -25,9 +25,17 @@ export const STAY_SECONDS = 3600;
 
 const LADDER = DISPOSITIONS;
 
-/** Card text fields a stamp can set: stamp field -> folded key. Legacy names (manner, voice, appearance) still apply. */
-export const CARD_FIELDS = { line: 'line', 'personality.summary': 'line', 'personality.manner': 'manner', 'personality.speech': 'voice', manner: 'manner', voice: 'voice',
-    'appearance.summary': 'looks', 'appearance.body': 'body', 'appearance.outfit': 'outfit', appearance: 'body', unknownAs: 'unknownAs' };
+/**
+ * Card text fields a stamp can set: the v2 path -> its folded key (one name set; no aliases). appearance.gist, .notes and
+ * outfit.note are the interim appearance fields (looks, body, outfit) until M2 keys them.
+ */
+export const CARD_FIELDS = { 'identity.role': 'role', 'identity.gist': 'gist', pronouns: 'pronouns', kind: 'npcKind', unknownAs: 'unknownAs',
+    'personality.manner': 'manner', 'personality.speech': 'speech', 'personality.says': 'says', 'personality.wants': 'wants',
+    'appearance.gist': 'looks', 'appearance.notes': 'body', 'outfit.note': 'outfit' };
+/** The cap of each folded card field (characters). */
+const FIELD_CAP = { role: CAPS.role, gist: CAPS.gist, pronouns: CAPS.pronouns, npcKind: CAPS.kind, unknownAs: 80, manner: CAPS.manner, speech: CAPS.speech, says: CAPS.says, wants: CAPS.wants, looks: CAPS.looks, body: CAPS.notes, outfit: CAPS.outfitNote };
+/** A play fact's path for a bond: relations.<who>.bond. */
+const BOND_RE = /^relations\.([^.]+)\.bond$/;
 
 export const NPC_WARN_KEY = 'worldscrawl_npcwarn';
 /**
@@ -44,12 +52,9 @@ export function claimResult(npc, stamp) {
         const text = String(stamp.text ?? '').trim();
         if (!text) return 'missed';
         if (CARD_FIELDS[field]) return String(npc[CARD_FIELDS[field]] ?? '').trim() === text ? 'landed' : 'missed';
-        if (field === 'history' || field === 'deep.history') return String(npc.deep?.history ?? '').trim() === text ? 'landed' : 'missed';
-        if (field === 'deep.secrets') return (npc.deep?.secrets ?? []).some(x => String(x).trim() === text) ? 'landed' : 'missed';
-        if (field.startsWith('deep.relationships.')) {
-            const who = field.slice('deep.relationships.'.length);
-            return String(npc.deep?.relationships?.[who] ?? '').trim() === text ? 'landed' : 'missed';
-        }
+        if (field === 'secrets') return (npc.secrets ?? []).some(x => String(x?.text ?? '').trim() === text) ? 'landed' : 'missed';
+        const bond = BOND_RE.exec(field);
+        if (bond) return String(npc.relations?.[bond[1]]?.bond ?? '').trim() === text ? 'landed' : 'missed';
         return (npc.facts ?? []).some(f => String(f).trim() === text) ? 'landed' : 'missed';
     }
     if (stamp.type === 'npc_memory') {
@@ -354,17 +359,23 @@ export function clampDisposition(from, to, dramatic = false) {
     return LADDER[a + Math.sign(b - a)];
 }
 
+const cloneList = v => (Array.isArray(v) ? JSON.parse(JSON.stringify(v)) : []);
+/** A folded person from a validated record (a cast file, or a remembered person's npc_create): one field-name set (v2). */
 function blankFrom(rec) {
     const looks = rec.looks ?? '', body = rec.body ?? '', outfit = rec.outfit ?? '';
     const base = rec.base ? { looks: rec.base.looks ?? looks, body: rec.base.body ?? body, outfit: rec.base.outfit ?? outfit, ...(rec.base.looksPair ? { looksPair: rec.base.looksPair } : {}) } : { looks, body, outfit };
     if (!base.looksPair) base.looksPair = looksInputKey(base.body ?? '', base.outfit ?? '');
     return {
-        id: rec.id, name: rec.name, line: rec.line, manner: rec.manner ?? '', voice: rec.voice ?? '',
+        id: rec.id, name: rec.name, pronouns: rec.pronouns ?? '', npcKind: rec.npcKind ?? '', role: rec.role ?? '', gist: rec.gist ?? '',
+        manner: rec.manner ?? '', speech: rec.speech ?? '', says: rec.says ?? '', wants: rec.wants ?? '',
         looks, body, outfit, castLooks: looks, base, effects: [], caches: {}, appearanceHow: 'base', appearanceKey: '',
+        appearance: clone(rec.appearance ?? {}), worn: cloneList(rec.worn), carried: cloneList(rec.carried),
         unknownAs: rec.unknownAs ?? '', aliases: Array.isArray(rec.aliases) ? rec.aliases.filter(a => typeof a === 'string' && a.trim()) : [], rel: clone(rec.rel ?? {}),
-        invented: [...(rec.invented ?? [])], deep: clone(rec.deep ?? {}), facts: [...(rec.facts ?? [])], memory: [...(rec.memory ?? [])].slice(-MEMORY_CAP),
+        unconfirmed: [...(rec.unconfirmed ?? [])], relations: clone(rec.relations ?? {}), secrets: cloneList(rec.secrets),
+        facts: [...(rec.facts ?? [])], core: [...(rec.core ?? [])], historical: [...(rec.historical ?? [])], memory: [...(rec.memory ?? rec.historical ?? [])].slice(-MEMORY_CAP),
         disposition: clone(rec.disposition ?? {}), fromCast: new Set(Object.keys(rec.disposition ?? {})),
         schedule: (rec.schedule ?? []).map(e => ({ ...e })),
+        ...(rec.stats !== undefined ? { stats: clone(rec.stats) } : {}), ...(rec.image !== undefined ? { image: rec.image } : {}),
         ok: rec.ok !== false, from: rec.from ?? 'cast', following: null, held: null, appearances: [], stays: [], found: {},
     };
 }
@@ -372,8 +383,9 @@ function blankFrom(rec) {
 function snapshot(state) {
     const out = new Map();
     for (const [id, n] of state) out.set(id, {
-        ...n, deep: clone(n.deep), facts: n.facts.slice(), memory: n.memory.slice(), disposition: clone(n.disposition),
-        fromCast: new Set(n.fromCast), rel: clone(n.rel ?? {}), invented: (n.invented ?? []).slice(), appearances: n.appearances.slice(), stays: n.stays.slice(),
+        ...n, facts: n.facts.slice(), core: (n.core ?? []).slice(), memory: n.memory.slice(), historical: (n.historical ?? []).slice(), disposition: clone(n.disposition),
+        relations: clone(n.relations ?? {}), secrets: cloneList(n.secrets), appearance: clone(n.appearance ?? {}), worn: cloneList(n.worn), carried: cloneList(n.carried),
+        fromCast: new Set(n.fromCast), rel: clone(n.rel ?? {}), unconfirmed: (n.unconfirmed ?? []).slice(), appearances: n.appearances.slice(), stays: n.stays.slice(),
         base: { ...(n.base ?? { looks: n.looks, body: n.body, outfit: n.outfit }) },
         effects: (n.effects ?? []).map(e => ({ ...e, fields: (e.fields ?? []).slice(), text: e.text ? { ...e.text } : undefined })),
         caches: clone(n.caches ?? {}),
@@ -381,16 +393,6 @@ function snapshot(state) {
         found: Object.fromEntries(Object.entries(n.found ?? {}).map(([k, v]) => [k, { ...v }])),
     });
     return out;
-}
-
-function setDeep(deep, field, text) {
-    const parts = String(field).split('.').slice(1);
-    if (!parts.length) return;
-    if (parts[0] === 'history') { deep.history = text; return; }
-    if (parts[0] === 'secrets') { deep.secrets = [...(deep.secrets ?? []), text].slice(-12); return; }
-    if (parts[0] === 'relationships' && parts[1]) {
-        deep.relationships = { ...(deep.relationships ?? {}), [parts[1]]: text };
-    }
 }
 
 const LASTS_RE = /^(?:for\s+)?(\d+(?:\.\d+)?)\s*(m|mins?|minutes?|h|hrs?|hours?|d|days?)$/i;
@@ -454,14 +456,13 @@ function applyStamp(state, s, index, elapsed = null) {
     if (!s || s.off === true || s.pending === true || typeof s.type !== 'string') return;
     const id = s.id;
     if (s.type === 'npc_create') {
-        if (!id || !NPC_ID.test(id) || state.has(id)) return;
-        const name = str(s.name, 80), line = str(s.line, 400); // name-ok: a remember card answer (inbound)
-        if (!name || !line) return;
-        const t = (k, max = 400) => str(s[k], max) ?? '';
-        const history = t('history', HISTORY_MAX);
+        // A remembered person: the stamp carries the v2 record (`record`, the file shape without a schedule).
+        if (!id || !NPC_ID.test(id) || state.has(id) || !isObj(s.record)) return;
+        const name = str(s.record.name, 80); // name-ok: a remember card answer (inbound)
+        const f = readRecordFields(s.record);
+        if (!name || !f.gist) return;
         // Whoever remembered them knows their name (the player, unless the stamp says otherwise).
-        state.set(id, blankFrom({ id, name, line, manner: t('manner'), voice: t('voice'), looks: t('looks', 240), body: t('body', APPEARANCE_MAX) || t('appearance', APPEARANCE_MAX),
-            outfit: t('outfit', APPEARANCE_MAX), unknownAs: t('unknownAs', 80), rel: { [str(s.knownBy, 40) || PLAYER]: { state: 'named', at: index, by: 'remembered' } }, deep: history ? { history } : {}, invented: cleanList(s.invented, 12), facts: Array.isArray(s.facts) ? s.facts : [], ok: true, from: 'play', schedule: [], disposition: {} }));
+        state.set(id, blankFrom({ ...f, id, name, rel: { [str(s.knownBy, 40) || PLAYER]: { state: 'named', at: index, by: 'remembered' } }, ok: true, from: 'play', schedule: [], disposition: {}, relations: {}, historical: [], memory: [] }));
         return;
     }
     if (s.type === 'npc_decline') return;
@@ -469,17 +470,14 @@ function applyStamp(state, s, index, elapsed = null) {
     if (!n) return;
     if (s.type === 'npc_fact') {
         const field = String(s.field ?? 'fact');
-        const text = str(s.text, field === 'history' || field === 'deep.history' ? HISTORY_MAX : /appearance/.test(field) ? APPEARANCE_MAX : 400);
+        const key = CARD_FIELDS[field];
+        const text = str(s.text, key ? FIELD_CAP[key] : field === 'secrets' || BOND_RE.test(field) ? CAPS.secret : CAPS.fact);
         if (!text) return;
-        if (CARD_FIELDS[field]) {
-            const key = CARD_FIELDS[field];
-            n[key] = text;
-            // Appearance card fields update the base so resolveAppearance does not wipe them.
-            if (APPEARANCE_FIELDS.includes(key)) return;
-        }
-        else if (field === 'history') n.deep.history = text;
-        else if (field.startsWith('deep.')) setDeep(n.deep, field, text);
-        else if (!n.facts.includes(text)) n.facts.push(text); // a cast fact restamped in chat stays single
+        const bond = BOND_RE.exec(field);
+        if (key) n[key] = text;
+        else if (field === 'secrets') { if (!n.secrets.some(x => x.text === text)) n.secrets = [...n.secrets, { text }].slice(-CAPS.secrets); }
+        else if (bond) n.relations[bond[1]] = { ...(n.relations[bond[1]] ?? {}), bond: text };
+        else if (field === 'fact' && !n.facts.includes(text)) n.facts.push(text); // a cast fact restamped in chat stays single
         return;
     }
     if (s.type === 'npc_memory') {
@@ -537,8 +535,7 @@ function applyStamp(state, s, index, elapsed = null) {
         return;
     }
     if (s.type === 'npc_schedule') {
-        if (!Array.isArray(s.schedule)) return;
-        n.job = str(s.pick?.job, 200) ?? ''; // the remembered person's job spot (a room, or "offmap: ..."): who they are, for the identity line
+        if (!Array.isArray(s.schedule)) return; // entries only: a kept schedule holds no pick (the work place is read from the entries)
         n.schedule = s.schedule.filter(e => e && typeof e === 'object').map(e => {
             if (Array.isArray(e.might)) return readMightEntry(e).entry; // shared with the server's validateEntry
             const activity = str(e.activity, 200) ?? '';
@@ -564,11 +561,21 @@ function applyStamp(state, s, index, elapsed = null) {
     if (s.type === 'npc_appearance' || s.type === 'npc_baseline' || s.type === 'npc_appearance_cache') return;
 }
 
-/** Stamps on one message that count (a turned-off stamp does not). `swipe` keeps each swipe's own list. */
-export function stampsOn(msg, swipe = null) {
+/** The NPC stamp marker: every stamp written from v2 on carries it. A stamp without it is a v1 stamp and is ignored. */
+export const NPC_STAMP_V = 2;
+/**
+ * The one live-stamp predicate (D3): the rows of one message that are objects, not turned off (unless `off`), of the given
+ * swipe, and carry `v: 2`. Every reader that folds or renders NPC stamps uses it, so a v1 stamp (an old chat) is never
+ * folded, never expires into a notice, never draws a card and never names a card.
+ */
+export function liveNpcStamps(msg, swipe = null, { off = false } = {}) {
     const list = msg?.extra?.[NPC_KEY];
     if (!Array.isArray(list)) return [];
-    return list.filter(s => s && typeof s === 'object' && s.off !== true && (swipe == null || s.swipe == null || s.swipe === swipe));
+    return list.filter(s => s && typeof s === 'object' && (off || s.off !== true) && (swipe == null || s.swipe == null || s.swipe === swipe) && s.v === NPC_STAMP_V);
+}
+/** Stamps on one message that count (a turned-off stamp does not). `swipe` keeps each swipe's own list. */
+export function stampsOn(msg, swipe = null) {
+    return liveNpcStamps(msg, swipe);
 }
 
 /** State after each message through `index`. Cast entries that did not validate are left out. */
@@ -705,8 +712,6 @@ export function personPlaces(npc, j, env) {
     try { due = duePlace(npc, j, env); } catch { due = null; }
     if (due?.address) now.push(due.address);
     else if (due?.near?.kind === 'map' && due.near.address) now.push(due.near.address);
-    const job = onMap(npc?.job);
-    if (job) anchors.push(job);
     for (const e of npc?.schedule ?? []) {
         if (!e || e.broken) continue;
         if (isMight(e)) { for (const o of e.options ?? []) { const a = onMap(o?.text); if (a) anchors.push(a); } continue; }
@@ -851,7 +856,9 @@ function publicNpc(n) {
     for (const [who, row] of Object.entries(n.disposition ?? {})) disposition[who] = { ...row };
     if (!disposition[PLAYER]) disposition[PLAYER] = { value: 'unknown', reason: '' };
     return {
-        id: n.id, name: n.name, line: n.line, manner: n.manner ?? '', voice: n.voice ?? '', looks: n.looks ?? '', body: n.body ?? '', outfit: n.outfit ?? '', // name-ok: the record, not prompt text
+        id: n.id, name: n.name, pronouns: n.pronouns ?? '', npcKind: n.npcKind ?? '', role: n.role ?? '', gist: n.gist ?? '', // name-ok: the record, not prompt text
+        manner: n.manner ?? '', speech: n.speech ?? '', says: n.says ?? '', wants: n.wants ?? '', looks: n.looks ?? '', body: n.body ?? '', outfit: n.outfit ?? '',
+        appearance: clone(n.appearance ?? {}), worn: cloneList(n.worn), carried: cloneList(n.carried),
         pinned: n.pinned ? { ...n.pinned } : null,
         lasting: n.lasting ? { ...n.lasting } : null,
         base: { ...(n.base ?? { looks: n.looks ?? '', body: n.body ?? '', outfit: n.outfit ?? '' }) },
@@ -860,8 +867,10 @@ function publicNpc(n) {
         appearanceHow: n.appearanceHow ?? 'base', appearanceKey: n.appearanceKey ?? '',
         looksHow: n.looksHow ?? 'base', looksKey: n.looksKey ?? '',
         liveOps: (n.liveOps ?? []).map(o => ({ owner: o.owner, lasts: o.lasts ?? null, start: o.start, intent: o.committed?.intent || o.intent || '', fields: o.committed?.fields || '' })),
-        unknownAs: n.unknownAs ?? '', aliases: [...(n.aliases ?? [])], rel: clone(n.rel ?? {}), invented: (n.invented ?? []).slice(), deep: clone(n.deep ?? {}),
-        facts: [...n.facts], memory: n.memory.slice(), disposition, fromCast: [...n.fromCast],
+        unknownAs: n.unknownAs ?? '', aliases: [...(n.aliases ?? [])], rel: clone(n.rel ?? {}), unconfirmed: (n.unconfirmed ?? []).slice(),
+        relations: clone(n.relations ?? {}), secrets: cloneList(n.secrets), facts: [...n.facts], core: [...(n.core ?? [])], historical: [...(n.historical ?? [])],
+        memory: n.memory.slice(), disposition, fromCast: [...n.fromCast],
+        ...(n.stats !== undefined ? { stats: clone(n.stats) } : {}), ...(n.image !== undefined ? { image: n.image } : {}),
         following: n.following ? { ...n.following } : null, from: n.from,
         schedule: n.schedule.map(e => ({ ...e })),
     };
@@ -916,8 +925,10 @@ export function npcPlayState(chat, cast, env) {
     chat.forEach((msg, i) => {
         const swipe = msg.swipe_id ?? null;
         const list = msg?.extra?.[NPC_KEY];
-        if (Array.isArray(list)) list.forEach((s, index) => {
-            if (!s || typeof s !== 'object' || typeof s.id !== 'string' || (swipe != null && s.swipe != null && s.swipe !== swipe)) return;
+        // Live v2 stamps (turned-off ones too: the inspector lists them); `index` stays the row's place in the raw list.
+        if (Array.isArray(list)) for (const s of liveNpcStamps(msg, swipe, { off: true })) {
+            const index = list.indexOf(s);
+            if (typeof s.id !== 'string') continue;
             if (!stamps.has(s.id)) stamps.set(s.id, []);
             const extra = {};
             if (s.type === 'npc_fact') { extra.field = s.field ?? 'fact'; extra.text = typeof s.text === 'string' ? s.text : ''; }
@@ -934,12 +945,12 @@ export function npcPlayState(chat, cast, env) {
                 const sc = s.candidate ?? s.committed;
                 if (sc && sc.kind !== 'baseline' && s.kind !== 'baseline') extra.scopeLevel = sc.scope === 'heavy' ? 'heavy' : 'light', extra.scope = `${sc.scope === 'heavy' ? 'full rewrite' : 'light touch'}${sc.why ? `: ${sc.why}` : ''}`;
             }
-            else if (s.type === 'npc_appearance_cache') return;
+            else if (s.type === 'npc_appearance_cache') continue;
             else if (s.type === 'npc_memory') extra.note = typeof s.note === 'string' ? s.note : '';
             else if (s.type === 'npc_disposition') { extra.value = s.value ?? ''; extra.reason = typeof s.reason === 'string' ? s.reason : ''; }
             else if (s.type === 'npc_schedule') extra.count = Array.isArray(s.schedule) ? s.schedule.length : 0;
-            stamps.get(s.id).push({ msg: i, type: s.type, off: s.off === true, pending: s.pending === true || !!(s.candidate && !s.committed), where: s.where, place: s.place, owner: s.owner || s.identity?.owner || '', identity: s.identity || null, decisionRev: s.decisionRev ?? 1, summary: stampSummary(s, last.get(s.id)?.name ?? s.name ?? s.id), ...extra, ...(s.type === 'npc_appearance' || s.type === 'npc_baseline' ? { expiry: expiryOf(s, i, end, env) } : {}), index, sig: stampSig(s) }); // name-ok: inspector
-        });
+            stamps.get(s.id).push({ msg: i, type: s.type, off: s.off === true, pending: s.pending === true || !!(s.candidate && !s.committed), where: s.where, place: s.place, owner: s.owner || s.identity?.owner || '', identity: s.identity || null, decisionRev: s.decisionRev ?? 1, summary: stampSummary(s, last.get(s.id)?.name ?? s.record?.name ?? s.id, { nameOf: env?.names }), ...extra, ...(s.type === 'npc_appearance' || s.type === 'npc_baseline' ? { expiry: expiryOf(s, i, end, env) } : {}), index, sig: stampSig(s) }); // name-ok: inspector
+        }
         const found = msg?.extra?.[FOUND_KEY];
         if (Array.isArray(found)) for (const f of found) {
             if (!f || (swipe != null && f.swipe != null && f.swipe !== swipe)) continue;
@@ -966,8 +977,7 @@ export function npcPlayState(chat, cast, env) {
  */
 export function npcWhy(n, j, env, { declined = null } = {}) {
     const clock = (() => { try { return env.clock(j); } catch { return null; } })();
-    const deepKeys = Object.keys(n.deep ?? {}).filter(k => (Array.isArray(n.deep[k]) ? n.deep[k].length : n.deep[k] && (typeof n.deep[k] !== 'object' || Object.keys(n.deep[k]).length)));
-    const tier = n.manner || n.voice || deepKeys.length ? 'full' : 'stub';
+    const tier = n.manner || n.speech || n.secrets?.length || Object.values(n.relations ?? {}).some(r => r?.bond) || (n.facts?.length ?? 0) > (n.core?.length ?? 0) ? 'full' : 'stub';
     const out = { clock: clock ? { day: clock.day, hour: clock.hour, minute: clock.minute } : null, tier, from: n.from, following: n.following ? { ...n.following } : null,
         held: null, schedule: null, kind: null, place: null, reason: '', declined: false };
     if (declined && declined.has(normName(n.name))) out.declined = true; // name-ok: inbound match
@@ -1278,12 +1288,31 @@ export function askedLoreNames(chat, index, playerAt) {
     return out;
 }
 
+/** A person's non-core facts: what `[lore] <name>` pulls (D6; facts replaced the old history). */
+export const topicalFacts = p => { const core = new Set(p?.core ?? []); return (p?.facts ?? []).filter(f => !core.has(f)); };
+/** Pronouns, kind (only when not human) and role: the T0 identity bits after the name. */
+function identityBits(p) {
+    const out = [];
+    if (p.pronouns) out.push(P('narration.npc_pronouns', { pronouns: p.pronouns }));
+    if (p.npcKind && normName(p.npcKind) !== 'human') out.push(P('narration.npc_kind', { kind: p.npcKind }));
+    if (p.role) out.push(P('narration.npc_role', { role: p.role }));
+    return out;
+}
+/** The interim (D2, until M2/M3a) T2 appearance: the feature keys as a labelled list ("hair: …; eyes: …"). */
+export const featureList = p => Object.entries(p?.appearance?.features ?? {}).map(([k, v]) => `${k.replace(/_/g, ' ')}: ${typeof v === 'string' ? v : v?.text ?? ''}`).filter(x => !/:\s*$/.test(x)).join('; ');
+/** The interim (D2, until M3a) worn and carried items as plain words ("white linen chemise, black wool peasant dress"). */
+export function itemWords(p) {
+    const one = x => (x?.garment ? [x.color, x.material, String(x.garment).replace(/_/g, ' ')].filter(Boolean).join(' ') : x?.text ?? '');
+    return [...(p?.worn ?? []), ...(p?.carried ?? [])].map(one).filter(Boolean).join(', ');
+}
+/** What they are wearing for the engaged line: the item list, then the outfit note (where story clothing changes land until M2). */
+const wearingText = p => [itemWords(p), p.outfit].filter(Boolean).join('; ');
 /**
  * Feeding tiers for the people present: {id: {tier, why, topical, topicalWhy}}.
- * - 'present' (background): name or unknownAs, appearance.summary, personality.summary, current activity.
+ * - 'present' (background): name or unknownAs, pronouns, kind, role, identity.gist, Looks, current activity.
  * - 'engaged': looked at, in focus (talking), following the player, or flagged by the narrator ([ws_flag: npc | Name])
- *   in one of the last `recent` replies: adds body, outfit, manner, speech, disposition and memory highlights.
- * - topical: history, only when a lore request in this scene names them (`asked`, from askedLoreNames).
+ *   in one of the last `recent` replies: adds features, notes, wearing, manner, speech, says, disposition and memory highlights.
+ * - topical: their non-core facts (D6), only when a lore request in this scene names them (`asked`, from askedLoreNames).
  */
 export function npcTiers(present, focus, { chat = [], index = -1, said = '', asked = [], recent = 3 } = {}) {
     const out = {};
@@ -1303,16 +1332,18 @@ export function npcTiers(present, focus, { chat = [], index = -1, said = '', ask
         else if (focused) why = 'in active interaction (in focus)';
         else if (p.following) why = 'following the player';
         else if (hits(flagged, p)) why = 'the narrator flagged them in a recent reply';
-        const topical = !!p.deep?.history && hits(asked, p);
+        const topical = topicalFacts(p).length > 0 && hits(asked, p);
         out[p.id] = { tier: why ? 'engaged' : 'present', why: why || 'in the background', topical, topicalWhy: topical ? 'a lore request named them' : '' };
     }
     return out;
 }
 
 /**
- * Prompt slices by tier (see npcTiers). Everyone present gets one line: label, appearance.summary, personality.summary,
- * activity. Engaged people add body, outfit, manner, speech, disposition and their last few memories; topical adds history.
- * The focus slice keeps facts, the full memory and (when deep) secrets and relationships.
+ * Prompt slices by tier (see npcTiers). Everyone present gets one line: T0 (label, pronouns, kind when not human, role,
+ * identity.gist), T1 Looks (appearance.gist; until M2 the gist alone, D2), activity. Engaged people (T2) add the feature
+ * list, appearance notes, what they wear (item words + outfit note), manner, speech, says, disposition and their last few
+ * memories; topical (D6) adds their non-core facts. The focus slice keeps facts, the full memory and (when deep) the
+ * secrets' truth and the relations' bonds (interim until M6 / M4).
  */
 /** 'Met Joe but doesn't know him by name.': what this person knows of the player character. */
 export function relLine(p, pc = 'the player') {
@@ -1334,22 +1365,28 @@ export function npcSlices(present, focus = {}, { tiers = null, pc = 'the player'
         const t = tierOf(p);
         const bits = [`${capFirst(shownName(p))}:`];
         if (gate && p.unknownAs && shownName(p) !== p.name) bits.push(gate(p)); // name-ok: portal compare
+        bits.push(...identityBits(p));
+        if (p.gist) bits.push(P('narration.npc_gist', { gist: p.gist }));
         if (p.looks) bits.push(P('narration.npc_looks', { looks: p.looks }));
-        bits.push(P('narration.npc_demeanor', { line: p.line }));
         if (p.activity) bits.push(P('narration.npc_now', { activity: activityOf(p) }));
         if (p.overdue) bits.push(sayLine(p.overdue));
         if (p.alongDue && say.alongDue) bits.push(say.alongDue(p)); // 5C B1: from the narration.npc_along_due prompt
         if (t.tier === 'engaged') {
+            const features = featureList(p), wearing = wearingText(p);
+            if (features) bits.push(P('narration.npc_features', { features }));
             if (p.body) bits.push(P('narration.npc_body', { body: p.body }));
-            if (p.outfit) bits.push(P('narration.npc_wearing', { outfit: p.outfit }));
+            if (wearing) bits.push(P('narration.npc_wearing', { outfit: wearing }));
             if (p.manner) bits.push(P('narration.npc_manner', { manner: p.manner }));
-            if (p.voice) bits.push(P('narration.npc_speech', { speech: p.voice }));
+            if (p.speech) bits.push(P('narration.npc_speech', { speech: p.speech }));
+            if (p.says) bits.push(P('narration.npc_says', { says: p.says }));
             const d = dispositionLine(p, pc).trim();
             if (d) bits.push(d);
             bits.push(relLine(p, pc));
             if (p.memory?.length && focus?.id !== p.id) bits.push(...nameGuard(p, pc), P('narration.npc_remembers', { memories: p.memory.slice(-3).join('; ') }));
         }
-        if (t.topical) bits.push(P('narration.npc_history', { history: p.deep.history }));
+        // D6: [lore] <name> pulls their non-core facts (not when the focus slice below already lists every fact).
+        const factsInFocus = focus?.id === p.id && focus.depth && focus.depth !== 'present';
+        if (t.topical && !factsInFocus && topicalFacts(p).length) bits.push(P('narration.npc_topical_facts', { facts: topicalFacts(p).join('; ') }));
         return bits.join(' ').replace(/\.\./g, '.');
     });
     const who = focus?.id ? list.find(p => p.id === focus.id) : null;
@@ -1358,9 +1395,12 @@ export function npcSlices(present, focus = {}, { tiers = null, pc = 'the player'
         const bits = [P('narration.npc_more', { shown: shownName(who) }), relLine(who, pc)];
         if (who.facts?.length) bits.push(P('narration.npc_facts', { facts: who.facts.join('; ') }));
         if (who.memory?.length) bits.push(...nameGuard(who, pc), P('narration.npc_memory', { memories: who.memory.map(m => `- ${m}`).join('\n') }));
-        if (focus.depth === 'deep' && who.deep) {
-            if (who.deep.secrets?.length) bits.push(P('narration.npc_secrets', { secrets: who.deep.secrets.join('; ') }));
-            if (who.deep.relationships && Object.keys(who.deep.relationships).length) bits.push(P('narration.npc_relationships', { relationships: Object.entries(who.deep.relationships).map(([k, v]) => `${k}: ${v}`).join('; ') }));
+        if (focus.depth === 'deep') {
+            // Interim (until M6 / M4): the secrets' truth and the relations' bonds feed as today's deep secrets and relationships.
+            const secrets = (who.secrets ?? []).map(x => x?.text).filter(Boolean);
+            const bonds = Object.entries(who.relations ?? {}).filter(([, r]) => r?.bond);
+            if (secrets.length) bits.push(P('narration.npc_secrets', { secrets: secrets.join('; ') }));
+            if (bonds.length) bits.push(P('narration.npc_relationships', { relationships: bonds.map(([k, r]) => `${k}: ${r.bond}`).join('; ') }));
         }
         npc_focus = bits.join('\n');
     }
@@ -1374,37 +1414,36 @@ function diffLine(field, from, to, lines) {
 }
 
 /** What changed between a cast file and the record play would write. Empty when they match. */
-export function recordDiff(before, after) {
-    const a = exportRecord(before) ?? (isObj(before) ? before : {});
-    const b = exportRecord(after) ?? (isObj(after) ? after : {});
+export function recordDiff(before, after, { includePlay = false } = {}) {
+    const a = (before?.schema === 2 && isObj(before.identity) ? before : exportRecord(before, { includePlay })) ?? (isObj(before) ? before : {});
+    const b = (after?.schema === 2 && isObj(after.identity) ? after : exportRecord(after, { includePlay })) ?? (isObj(after) ? after : {});
     const lines = [];
-    diffLine('name', a.name ?? '', b.name ?? '', lines);
-    diffLine('unknownAs', a.unknownAs ?? '', b.unknownAs ?? '', lines);
-    for (const k of ['summary', 'manner', 'speech']) diffLine(`personality.${k}`, a.personality?.[k] ?? '', b.personality?.[k] ?? '', lines);
-    for (const k of ['summary', 'body', 'outfit']) diffLine(`appearance.${k}`, a.appearance?.[k] ?? '', b.appearance?.[k] ?? '', lines);
-    diffLine('history', a.history ?? '', b.history ?? '', lines);
-    const whos = new Set([...Object.keys(a.disposition ?? {}), ...Object.keys(b.disposition ?? {})]);
-    const disp = d => (d ? `${d.value}${d.reason ? ` (${d.reason})` : ''}` : '');
-    for (const who of [...whos].sort()) diffLine(`disposition.${who}`, disp(a.disposition?.[who]), disp(b.disposition?.[who]), lines);
-    const list = xs => (xs ?? []).join('; ');
+    const show = v => (v == null || v === '' ? '' : typeof v === 'string' ? v : JSON.stringify(v));
+    for (const k of ['name', 'unknownAs', 'pronouns', 'kind']) diffLine(k, show(a[k]), show(b[k]), lines);
+    diffLine('aliases', (a.aliases ?? []).join('; '), (b.aliases ?? []).join('; '), lines);
+    for (const k of ['role', 'gist']) diffLine(`identity.${k}`, show(a.identity?.[k]), show(b.identity?.[k]), lines);
+    for (const k of ['gist', 'age', 'size', 'height', 'build', 'build_detail', 'gait', 'features', 'marks', 'gistFrom', 'notes']) diffLine(`appearance.${k}`, show(a.appearance?.[k]), show(b.appearance?.[k]), lines);
+    for (const k of ['worn', 'carried', 'note']) diffLine(`outfit.${k}`, show(a.outfit?.[k]), show(b.outfit?.[k]), lines);
+    for (const k of ['manner', 'speech', 'says', 'wants']) diffLine(`personality.${k}`, show(a.personality?.[k]), show(b.personality?.[k]), lines);
+    const whos = new Set([...Object.keys(a.relations ?? {}), ...Object.keys(b.relations ?? {})]);
+    const rel = r => (r ? [r.attitude ? `${r.attitude}${r.reason ? ` (${r.reason})` : ''}` : '', r.bond ? `bond: ${r.bond}` : ''].filter(Boolean).join('; ') : '');
+    for (const who of [...whos].sort()) diffLine(`relations.${who}`, rel(a.relations?.[who]), rel(b.relations?.[who]), lines);
+    const list = xs => (xs ?? []).map(x => (typeof x === 'string' ? x : x?.core ? `${x.text} (core)` : x?.text ?? JSON.stringify(x))).join('; ');
+    const secret = xs => (xs ?? []).map(x => `${x.text}${x.cover ? ` (cover: ${x.cover})` : ''}`).join('; ');
+    diffLine('secrets', secret(a.secrets), secret(b.secrets), lines);
     diffLine('facts', list(a.facts), list(b.facts), lines);
-    diffLine('memory', list(a.memory), list(b.memory), lines);
-    diffLine('deep.secrets', list(a.deep?.secrets), list(b.deep?.secrets), lines);
-    const rels = new Set([...Object.keys(a.deep?.relationships ?? {}), ...Object.keys(b.deep?.relationships ?? {})]);
-    for (const k of [...rels].sort()) diffLine(`deep.relationships.${k}`, a.deep?.relationships?.[k] ?? '', b.deep?.relationships?.[k] ?? '', lines);
+    diffLine('historical', list(a.historical), list(b.historical), lines);
     diffLine('schedule', JSON.stringify(a.schedule ?? []), JSON.stringify(b.schedule ?? []), lines);
-    const invented = Array.isArray(after?.invented) ? after.invented.slice() : [];
-    const text = lines.map(l => `${l.field}\n- ${l.from || '(empty)'}\n+ ${l.to || '(empty)'}`).join('\n')
-        + (lines.length && invented.length ? `\n\nMade up when remembered (not in the story; edit before saving if wrong):\n${invented.map(x => `- ${x}`).join('\n')}` : '');
-    return { changed: lines.length > 0, lines, text, invented };
+    diffLine('unconfirmed', (a.unconfirmed ?? []).join('; '), (b.unconfirmed ?? []).join('; '), lines);
+    const text = lines.map(l => `${l.field}\n- ${l.from || '(empty)'}\n+ ${l.to || '(empty)'}`).join('\n');
+    return { changed: lines.length > 0, lines, text };
 }
 
-/** Diff a cast file against what Update may write. Temporary appearance and temporary facts are not in the diff. */
-export function fileDiff(before, npc) {
-    const rec = authorRecord(npc);
-    if (!rec) return recordDiff(before, npc ?? {});
-    const after = Array.isArray(npc?.invented) && npc.invented.length ? { ...rec, invented: npc.invented.slice() } : rec;
-    return recordDiff(before, after);
+/** Diff a cast file against what Update may write (the playthrough's memories and attitudes only with `includePlay`). Temporary appearance and temporary facts are not in the diff. */
+export function fileDiff(before, npc, { includePlay = false } = {}) {
+    const rec = authorRecord(npc, { includePlay });
+    if (!rec) return recordDiff(before, npc ?? {}, { includePlay });
+    return recordDiff(before, rec, { includePlay });
 }
 
 export const NPC_FLAG_KEY = 'worldscrawl_npc_flags';
@@ -1525,33 +1564,60 @@ export function takeNpcTags(text) {
     return { stamps, dropped, text: cleaned };
 }
 
+/** Remember's made-up paths that never count: a memory is never made up (the prompt says so; this enforces it). */
+const NEVER_UNCONFIRMED = /^(memory|memories|historical)\b/;
 /**
- * JSON from the remember question: {name, unknownAs, personality: {summary, manner, speech}, appearance: {summary, body,
- * outfit}, history, disposition: {value, reason}, facts: [], memory: [], invented: []}. Name and personality.summary are required.
- * `invented` lists details the model made up to fill gaps (not in the story), shown when the card is reviewed.
- * Returned flat, in the stamp's field names: {name, line, manner, voice, looks, body, outfit, history, unknownAs, ...}.
+ * The Remember answer (the v2 shape: {name, unknownAs, pronouns, kind, identity: {role, gist}, appearance: {gist,
+ * features, notes}, outfit: {note}, personality: {manner, speech, says, wants}, attitude: {value, reason}, facts,
+ * memory, unconfirmed}) as the card's flat fields: {name, unknownAs, pronouns, kind, role, gist, looks, features, body,
+ * outfit, manner, speech, says, wants, facts, memory, unconfirmed, disposition?}. Name and identity.gist are required.
+ * `unconfirmed` lists the paths the model made up to fill gaps (not in the story), shown ⚠ when the card is reviewed.
  */
 export function readRememberAnswer(ans) {
     if (!isObj(ans)) return null;
     const name = str(ans.name, 80);
-    const pers = isObj(ans.personality) ? ans.personality : {};
-    const app = isObj(ans.appearance) ? ans.appearance : {};
-    const line = str(pers.summary, 400);
-    if (!name || !line) return null;
-    const out = { name, line, manner: str(pers.manner, 400) ?? '', voice: str(pers.speech, 400) ?? '',
-        looks: str(app.summary, 240) ?? '', body: str(app.body, APPEARANCE_MAX) ?? '', outfit: str(app.outfit, APPEARANCE_MAX) ?? '',
-        history: str(ans.history, HISTORY_MAX) ?? '', unknownAs: str(ans.unknownAs, 80) ?? '',
-        facts: cleanList(ans.facts, 8), memory: memoryList(ans.memory), invented: cleanList(ans.invented, 12) };
-    // A memory is never made up: an invented entry that is one of the memory lines goes (the prompt says so; this enforces it).
-    if (out.memory.length) { const mem = new Set(out.memory.map(m => m.toLowerCase())); out.invented = out.invented.filter(x => !mem.has(x.toLowerCase())); }
-    const d = isObj(ans.disposition) ? ans.disposition : typeof ans.disposition === 'string' ? { value: ans.disposition } : null;
+    const idn = isObj(ans.identity) ? ans.identity : {}, pers = isObj(ans.personality) ? ans.personality : {}, app = isObj(ans.appearance) ? ans.appearance : {}, out0 = isObj(ans.outfit) ? ans.outfit : {};
+    const cut = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max).trim() : '');
+    const gist = cut(idn.gist, CAPS.gist);
+    if (!name || !gist) return null;
+    const features = {};
+    if (isObj(app.features)) for (const [k, v] of Object.entries(app.features).slice(0, CAPS.features)) { const t = cut(typeof v === 'string' ? v : v?.text, CAPS.feature); const key = String(k).trim().toLowerCase().replace(/\s+/g, '_'); if (t && key) features[key] = t; }
+    const out = { name, unknownAs: cut(ans.unknownAs, 80), pronouns: cut(ans.pronouns, CAPS.pronouns), kind: cut(ans.kind, CAPS.kind), role: cut(idn.role, CAPS.role), gist,
+        looks: cut(app.gist, CAPS.looks), features, body: cut(app.notes, CAPS.notes), outfit: cut(out0.note, CAPS.outfitNote),
+        manner: cut(pers.manner, CAPS.manner), speech: cut(pers.speech, CAPS.speech), says: cut(pers.says, CAPS.says), wants: cut(pers.wants, CAPS.wants),
+        facts: cleanList(ans.facts, 8), memory: memoryList(ans.memory), unconfirmed: [...new Set(cleanList(ans.unconfirmed, CAPS.unconfirmed).filter(x => !NEVER_UNCONFIRMED.test(x)))] };
+    const d = isObj(ans.attitude) ? ans.attitude : typeof ans.attitude === 'string' ? { value: ans.attitude } : null;
     const value = d ? matchEnum(d.value, DISPOSITIONS) : null;
     if (value) out.disposition = { value, reason: str(d.reason, 240) ?? '' };
     return out;
 }
+/** A remembered person's npc_create record as the Remember card's flat fields (the inverse of rememberRecord). */
+export function gotFromRecord(r) {
+    if (!isObj(r)) return {};
+    const idn = isObj(r.identity) ? r.identity : {}, app = isObj(r.appearance) ? r.appearance : {}, pers = isObj(r.personality) ? r.personality : {};
+    const features = {};
+    for (const [k, v] of Object.entries(isObj(app.features) ? app.features : {})) { const t = typeof v === 'string' ? v : v?.text; if (t) features[k] = t; }
+    return { name: r.name ?? '', unknownAs: r.unknownAs ?? '', pronouns: r.pronouns ?? '', kind: r.kind ?? '', role: idn.role ?? '', gist: idn.gist ?? '',
+        looks: app.gist ?? '', features, body: app.notes ?? '', outfit: isObj(r.outfit) ? r.outfit.note ?? '' : '',
+        manner: pers.manner ?? '', speech: pers.speech ?? '', says: pers.says ?? '', wants: pers.wants ?? '',
+        facts: (r.facts ?? []).map(f => (typeof f === 'string' ? f : f?.text)).filter(Boolean), memory: [], unconfirmed: [...(r.unconfirmed ?? [])] };
+}
+/** The v2 record a remembered person's npc_create stamp carries (the file shape without a schedule: entries come in their own stamp). */
+export function rememberRecord(got) {
+    if (!got?.name || !got.gist) return null;
+    const keep = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== '' && v != null && !(isObj(v) && !Object.keys(v).length) && !(Array.isArray(v) && !v.length)));
+    return keep({
+        schema: 2, name: got.name, unknownAs: got.unknownAs ?? '', pronouns: got.pronouns ?? '', kind: got.kind ?? '',
+        identity: keep({ role: got.role ?? '', gist: got.gist }),
+        appearance: keep({ gist: got.looks ?? '', features: { ...(got.features ?? {}) }, notes: got.body ?? '' }),
+        outfit: keep({ note: got.outfit ?? '' }),
+        personality: keep({ manner: got.manner ?? '', speech: got.speech ?? '', says: got.says ?? '', wants: got.wants ?? '' }),
+        facts: [...(got.facts ?? [])], unconfirmed: [...(got.unconfirmed ?? [])],
+    });
+}
 
 /** A one-line description of one stamp, for the "Character changed here" bar. */
-export function stampSummary(s, name = '') {
+export function stampSummary(s, name = '', { nameOf = null } = {}) {
     const who = name || s?.id || 'Someone';
     if (!s) return who;
     if (s.type === 'npc_fact') return `${who}: ${s.text}`;
@@ -1575,8 +1641,10 @@ export function stampSummary(s, name = '') {
     }
     if (s.type === 'npc_appearance_cache') return '';
     if (s.type === 'npc_schedule') {
-        const n = Array.isArray(s.schedule) ? s.schedule.length : 0;
-        return `${who}: schedule${typeof s.about === 'string' && s.about ? ` — ${s.about}` : ''} (${n} ${n === 1 ? 'entry' : 'entries'})`;
+        // Computed from the entries at display time (no stored text, so a Cast-pane grid edit can never leave it stale).
+        const entries = (Array.isArray(s.schedule) ? s.schedule : []).filter(e => e && typeof e === 'object').map(e => (Array.isArray(e.might) ? readMightEntry(e).entry : e));
+        const line = scheduleLine(entries, { nameOf: a => (nameOf ? nameOf(a) : '') || a });
+        return line.startsWith('(') ? `${who}: schedule ${line}` : `${who}: schedule — ${line}`;
     }
     return who;
 }

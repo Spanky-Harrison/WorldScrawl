@@ -65,7 +65,7 @@ There is never a single "party" entity. The player and companions are **individu
     | **Night shift** | job 18:00–22:00, 23:00–03:00; home 03:00–14:30, 16:00–18:00 | break 22:00–23:00, spots 30%, normal; afternoon 14:30–16:00, spots 40%, wandering |
     | **Passing through** (also unsure, and the fallback) | home 20:00–07:00 clipped around the block; open "about their own business" | the met room 50%, one normal block from an hour before the met hour (rounded down) to an hour after |
 
-    **The pattern question.** When the Remember card's answer arrives, one JSON question (`npc.schedule_pick_system` / `npc.schedule_pick`, locked, group `npc`; masked by the name portal) gets the shown name, the card's line and looks, the met room and time (also said again before the reply line: they were met here then), the Remember read-back excerpt, and up to 40 rooms of this chat's live map, nearest first (`KEY: name (area) [private]`), the areas holding them, and the stub places off the map. It answers `{pattern, job, job_activity, home, favorites}`: a job is a listed room, area or stub KEY, a home a listed room or stub KEY, either may be `offmap: short text` (at most 80 characters) or null; favorites are up to 3 public room or area KEYs. An area is listed only when it has a public room among the listed rooms. The game checks it (`readSchedulePick`): an unknown job, or an area job with no public room, is an error, asked once more with the error (`npc.schedule_pick_retry`), then passing through; an unknown home or an area as home becomes null (off the map) with a warning; unknown or private favorites and any past three are dropped; a shift with no job is passing through; unsure is passing through. It runs once per card, cached on the card per swipe, shown on the card while it runs; every outcome is noted in the call log as kind `schedule`. Approve waits for a question in flight and never asks a second time; Approve with none asked yet asks it then. **Check schedule again** asks only this question again. **Edit** adds Pattern / Job / Home / Favorites boxes; Approve edited reads them strictly against the whole live map (a name two places share, an area as a home, an unknown or private favorite, or a shift with no job is an error shown on the card) and expands with no model call. The `npc_schedule` stamp keeps the pick, the met room and minute, and a one-line summary; its kept note has Edit (the same boxes, expanded again at the met room and time) and Undo. A `stay` stamp holds them in the scene where they were met. A creator can rewrite the schedule in the Cast editor (Is at / Might be at per row) or via Export to cast.
+    **The pattern question.** When the Remember card's answer arrives, one JSON question (`npc.schedule_pick_system` / `npc.schedule_pick`, locked, group `npc`; masked by the name portal) gets the shown name, the card's role, identity gist and Looks, the met room and time (also said again before the reply line: they were met here then), the Remember read-back excerpt, and up to 40 rooms of this chat's live map, nearest first (`KEY: name (area) [private]`), the areas holding them, and the stub places off the map. It answers `{pattern, job, job_activity, home, favorites}`: a job is a listed room, area or stub KEY, a home a listed room or stub KEY, either may be `offmap: short text` (at most 80 characters) or null; favorites are up to 3 public room or area KEYs. An area is listed only when it has a public room among the listed rooms. The game checks it (`readSchedulePick`): an unknown job, or an area job with no public room, is an error, asked once more with the error (`npc.schedule_pick_retry`), then passing through; an unknown home or an area as home becomes null (off the map) with a warning; unknown or private favorites and any past three are dropped; a shift with no job is passing through; unsure is passing through. It runs once per card, cached on the card per swipe, shown on the card while it runs; every outcome is noted in the call log as kind `schedule`. Approve waits for a question in flight and never asks a second time; Approve with none asked yet asks it then. **Check schedule again** asks only this question again. **Edit** adds Pattern / Job / Home / Favorites boxes; Approve edited reads them strictly against the whole live map (a name two places share, an area as a home, an unknown or private favorite, or a shift with no job is an error shown on the card) and expands with no model call. The pick is a generation input only: the kept `npc_schedule` stamp keeps the full entries and the met room and minute, never the pick (a passing-through pick never has a job). Its summary line is computed from the entries. The kept note has Undo and no Edit; the kept schedule changes only through the Cast pane's schedule grid (In this chat). A `stay` stamp holds them in the scene where they were met. A creator can rewrite the schedule in the Cast editor (Is at / Might be at per row) or via Export to cast.
   - **Private rooms.** `"private": true` on a room (or inherited from its subregion, region or world) keeps area picks out of it; a schedule that names the room still uses it. An area with no public room is away, with an inspector note. A block with `"anywhere": true` (next to `wandering`; set only in the editors, never by the pattern question) lets its area options include private rooms too: the roll, `[find]` and Who's here all read the same resolver, so `[find]` from a private room of the area works for that block. Editing the flag re-rolls the block; blocks without it keep their seeds. A block with `anywhere` and no area option loads with a note.
   - **No vanishing mid-scene.** Someone in the current scene stays until the block ends; see *Leaving a scene*.
   - **Finding someone (`[find] Name`, `/ws-find Name`).** No roll. Already in the player's room (the place Who's here and the cast panel show): nothing changes, and the player gets a "right here" notice. If the current might block put them somewhere on the map (a wandering block: this stretch) and the player's room is one of the block's options, resolved by the same code as the roll (a room named outright, private or not; a public room of a named area; this chat's live map), a whole-block appearance stamp (`npc_appear` with `whole: true`) moves them to the player's room until the block ends, through every wandering stretch, and the narrator gets `narration.npc_found` ("X has just come in."). Nowhere or off the map this block, a room that is not one of the options, an is-at entry anywhere else (an off-map one too), following someone else, told to stay elsewhere, or no schedule: they can't be found, with the reason on the message; the narrator gets `narration.npc_not_found` right after the player's message ("X looks for Y but does not find them. Y is not here and does not appear in this reply in any form…") and, when the player knows the name, `narration.npc_identity` ("Hesk is the landlady of the Drowned Rat."), no reason. Right here is a command (no reply, the message hidden); a name that matches nobody saved is a failed command. Another `[find]` later in the same block from another valid room moves them again.
@@ -249,51 +249,22 @@ Waiting until an NPC shows up is the natural partner to might-be-at blocks and s
 
 ## JSON examples
 
-A one-sentence NPC (`worlds/riverton/cast/old-tom.json`):
+A one-line NPC (`worlds/riverton/cast/old-tom.json`): only `schema`, `id`, `name` and `identity.gist` are required.
 
 ```json
-{ "id": "old-tom", "name": "Old Tom", "personality": { "summary": "A stooped farmer who never stops complaining about the river." }, "schedule": [{ "place": "riverton/south-field", "activity": "hoeing turnips" }] }
+{ "schema": 2, "id": "old-tom", "name": "Old Tom", "identity": { "gist": "a stooped farmer who never stops complaining about the river" }, "schedule": [{ "place": "riverton/south-field", "activity": "hoeing turnips" }] }
 ```
 
-A full NPC:
+A full NPC: `worlds/riverton/cast/hesk.json` (see *The card: the v2 cast file* below).
 
-```json
-{
-  "id": "marta-ferris",
-  "name": "Marta Ferris",
-  "unknownAs": "the landlady",
-  "personality": { "summary": "The Drowned Rat's sharp-eyed landlady", "manner": "Brisk, dry humor, softens around children.", "speech": "Low, clipped; calls everyone 'love'." },
-  "appearance": { "summary": "a forty-odd woman, sleeves always rolled", "body": "Forty-odd, wiry.", "outfit": "Sleeves always rolled." },
-  "history": "Ran with river smugglers in her twenties.",
-  "disposition": { "player": { "value": "indifferent", "reason": "Starting attitude: strangers are customers." } },
-  "deep": {
-    "secrets": ["Still fences goods for the Kettle crew."],
-    "relationships": { "old-tom": "Owes him money; avoids him." }
-  },
-  "body (later phase, not read yet)": {
-    "features": [
-      { "id": "tattoo", "area": "chest", "short": "a rose tattoo reading CAPTAIN",
-        "long": "Three roses wound around a ship's wheel, CAPTAIN inked in faded navy capitals across the middle." },
-      { "id": "scar", "area": "hands", "short": "a pale scar across her left knuckles" }
-    ],
-    "covered": ["chest", "back", "arms"]
-  },
-  "schedule": [
-    { "place": "riverton/drowned-rat/taproom", "activity": "pouring drinks", "from": "16:00", "to": "02:00" },
-    { "activity": "asleep", "where": "her own room", "near": "riverton:drowned_rat" }
-  ]
-}
-```
-
-A stamp (on the message where it happened, per swipe, next to location and patch stamps):
+Stamps (on the message where it happened, per swipe, next to location and patch stamps); every person stamp carries `v: 2`:
 
 ```json
 { "npc": [
-  { "type": "npc_fact", "id": "marta-ferris", "field": "deep.relationships.player", "text": "Thinks the player is trouble, but useful." },
-  { "type": "npc_seen", "id": "marta-ferris", "feature": "tattoo" },
-  { "type": "npc_coverage", "id": "marta-ferris", "uncover": ["arms"] },
-  { "type": "npc_disposition", "id": "marta-ferris", "who": "player", "value": "friendly", "reason": "The player paid off her tab." },
-  { "type": "npc_memory", "id": "marta-ferris", "note": "Gave the player a free room in exchange for a favor." }
+  { "type": "npc_fact", "id": "hesk", "field": "relations.player.bond", "text": "Thinks the player is trouble, but useful.", "v": 2 },
+  { "type": "npc_disposition", "id": "hesk", "who": "player", "value": "friendly", "reason": "The player paid off her tab.", "v": 2 },
+  { "type": "npc_memory", "id": "hesk", "note": "Gave the player a free room in exchange for a favor.", "v": 2 },
+  { "type": "npc_schedule", "id": "hesk", "schedule": [{ "place": "riverton:drowned_rat/common_room", "activity": "pouring drinks", "from": "16:00", "to": "02:00", "importance": "high" }], "v": 2 }
 ] }
 ```
 
@@ -317,40 +288,55 @@ A stamp (on the message where it happened, per swipe, next to location and patch
 
 **Model-call notes.** Every model call the extension makes (the narrator reply and each side call: intent, discovery/dig, wait amount, Remember, pick-one prompts, map edits) leaves a small debug note in `msg.extra.worldscrawl_calls`, keyed by swipe: the call kind, `ok` / `failed` / `skipped` with the reason, the number of tries, a short answer, and for the narrator reply the `ws_flag`s and tags it emitted, or "narrator made no tool call". Side calls are noted on the message being handled (usually the latest). It is capped at 12 notes per swipe with text truncated, and is not a stamp: undo, rebuilds and snapshots never read it. Failed narrator generations themselves are not noted (no message is made). It is read-only. New flag types plug in with `registerActivity(extraKey, collect)` in `extension/activity.mjs` and, for custom display, `registerRenderer(kind, fn)` in `plugin/ui/activitylog.mjs`; unknown `worldscrawl_*` keys still show with a generic line.
 
-## The card: personality, appearance, history, unknownAs
+## The card: the v2 cast file
 
-A cast file carries:
+Every cast file is v2: `"schema": 2` is required, and a file without it (v1, or unversioned) is refused at load and on
+save with an error that names the file and the fix (re-create it in the Cast editor, or hand-edit it to v2; see
+`worlds/riverton/cast/hesk.json`). There is no converter. Old chats are not read either: a person stamp without `v: 2`
+is skipped by every reader (`liveNpcStamps` in `extension/npc.mjs`), and every stamp written now carries `v: 2`.
 
 ```json
 {
-  "id": "hesk", "name": "Hesk", "unknownAs": "the landlady",
-  "personality": { "summary": "stern, watchful, sharp-tongued", "manner": "how they behave", "speech": "how they talk" },
-  "appearance": { "summary": "a short first impression", "body": "physical only: build, age, face, hair, marks", "outfit": "what they usually wear and carry" },
-  "history": "their life before the game starts",
-  "disposition": {}, "schedule": [], "facts": [], "memory": [], "deep": { "secrets": [], "relationships": {} }
+  "schema": 2, "id": "hesk", "name": "Hesk", "aliases": ["Mistress Hesk"], "unknownAs": "the landlady",
+  "pronouns": "she", "kind": "human",
+  "identity": { "role": "landlady of the Drowned Rat", "gist": "stern, watchful, sharp-tongued" },
+  "appearance": { "gist": "a short first impression", "age": "late forties", "size": "medium", "height": 71, "build": "heavy",
+    "build_detail": "…", "gait": "…", "features": { "hair": "…", "eyes": "…" }, "marks": [{ "id": "brow-scar", "at": "eye_l", "text": "…" }],
+    "gistFrom": ["build", "hair"], "notes": "prose for anything the keys do not cover" },
+  "outfit": { "worn": [{ "id": "dress", "garment": "peasant_dress", "color": "black", "material": "wool" }], "carried": [{ "id": "keys", "text": "a ring of iron keys" }], "note": "…" },
+  "personality": { "manner": "…", "speech": "…", "says": "a phrase they tend to say", "wants": "…" },
+  "relations": { "player": { "attitude": "indifferent", "reason": "…" }, "Corran": { "bond": "late husband" } },
+  "secrets": [{ "id": "kettle", "text": "the truth", "cover": "what they say instead" }],
+  "facts": [{ "text": "a core fact", "core": true }, "a plain fact"],
+  "historical": ["a memory from before the game"],
+  "schedule": [{ "place": "riverton:drowned_rat/common_room", "activity": "pouring drinks", "from": "16:00", "to": "02:00", "importance": "high" }],
+  "unconfirmed": ["appearance.features.eyes"]
 }
 ```
 
-- `personality.summary` is required. The rest is optional.
-- `outfit` is kept apart from `body` because it becomes inventory later.
+- Only `schema`, `id`, `name` and `identity.gist` are required: `{"schema": 2, "id": "old-tom", "name": "Old Tom", "identity": {"gist": "a stooped farmer who never stops complaining"}}` is a whole cast file.
+- Every text and list has a cap (`CAPS` in `plugin/shared/npc.mjs`); `size` is one of the nine D&D sizes, `build` slight/average/heavy, `height` whole inches.
+- `outfit.worn` / `carried` are checked for shape only (a `garment` or a `text`); garments are resolved from the catalog in a later milestone.
+- The schedule is **full timed entries only**. `job`, `pattern`, `job_activity`, `home` and `favorites` are refused anywhere in a file: patterns are engine-only (the Remember card's daily pattern is a generation input, expanded to entries on keep and then dropped).
+- `historical` holds the starting memories (the file never has `memory`). `stats` and `image` are reserved and ignored silently. An unknown key is a warning.
+- v1 keys (`line`, `manner`, `voice`, `history`, `disposition`, `memory`, `deep`, `personality.summary`, `appearance.summary|body|outfit`) are errors naming where v2 keeps them.
 - `unknownAs` is what the player calls them before learning the name. Leave it empty and the name is used from the start.
-- Active memory stays per chat, as stamps. A chat edit is an `npc_fact` stamp whose field is `personality.summary|manner|speech`, `appearance.summary|body|outfit`, `history` or `unknownAs`. Remembered NPCs carry all of these in `npc_create`.
-- Ideal, bond and flaw are deferred. They are not on the card yet.
-- The loader still reads a top-level `line`, `manner`, `voice` or a string `appearance`. Shipped worlds use only the new shape.
+- A chat edit is an `npc_fact` stamp whose field is a v2 path: `identity.role|gist`, `pronouns`, `kind`, `unknownAs`, `personality.manner|speech|says|wants`, `appearance.gist`, `appearance.notes`, `outfit.note`, `secrets`, `relations.<who>.bond`, or `fact`. Until the appearance milestone, story changes to the body land on `appearance.notes` and clothing changes on `outfit.note` (the effect pipeline's body/outfit pair). A remembered person's `npc_create` stamp carries `record`, the v2 file shape without the schedule; the schedule is a separate `npc_schedule` stamp of full entries.
+- **Where someone works** (the "who is this" line, R7 scope anchors) is read from the schedule (`workPlaceOf`): the highest-importance entry, then entry order. A room or area entry names its building; a high-importance off-map entry its near text.
 
 ### Feeding tiers
 
-1. **Present** (everyone the narrator is told is here): name (or `unknownAs`), `appearance.summary`, `personality.summary` and the current activity.
-2. **Engaged**: adds body, outfit, manner, speech, disposition and the last few memory highlights. A person is engaged when
+1. **Present** (everyone the narrator is told is here): name (or `unknownAs`), pronouns, kind (only when not human), role, `identity.gist`, Looks (`appearance.gist`) and the current activity.
+2. **Engaged**: adds the feature list, appearance notes, what they wear (worn item words and the outfit note), manner, speech, `says`, disposition and the last few memory highlights. Age, size, build, gait and marks are not fed yet. A person is engaged when
    - the player looks at them ("I look at Hesk", `[look] Hesk`), or
    - they are the focus, or
    - they are following the player, or
    - the after-reply tracker flagged them in the last 3 replies.
-3. **Topical**: adds `history`. This happens only when a lore request in the current scene names them (the player's `[lore] Hesk`, or a pasted `[ws_flag: lore | Hesk]` tag).
+3. **Topical**: adds their non-core facts. This happens only when a lore request in the current scene names them (the player's `[lore] Hesk`, or a pasted `[ws_flag: lore | Hesk]` tag), and not when the focus slice already lists every fact.
 
-The focus slice still adds facts, the full memory and, at deep focus, secrets and relationships.
+The focus slice still adds every fact, the full memory and, at deep focus, the secrets' truth and the relations' bonds.
 
-The inspector's "What the narrator was told" table shows, for each person: the tier and its reason, whether history was added, and the name state.
+The inspector's "What the narrator was told" table shows, for each person: the tier and its reason, whether non-core facts were added, and the name state.
 
 ### Name knowledge
 
@@ -362,7 +348,7 @@ All of this goes through the name portal (`extension/names.mjs`). Names are know
 
 A card with no `unknownAs` counts as known. `aliases` (other names: nicknames, short forms) are treated like the name.
 
-**Shared labels (the scope ladder).** Two saved people may share a label ("a guard"). A handle or a cast id always names one person. When typed text or a model's label matches more than one person, the engine reads it by where each person is, compared with the player's room at the message being resolved (its own clock and position, never "now", so a rebuild, re-run or swipe reads it the same way): 0 the same room, 1 the same area (subregion), 2 the same town (region), 3 elsewhere. A person's level is the nearer of where they are or are due at that message (an off-map entry counts by its `near`) and their job and schedule places one level wider. A proper name typed exactly (the real name or a saved alias) names that person wherever they are: one such match wins outright, even over someone similar in the room; several are ranked by the ladder (the nearest wins, a tie is no guess). Real names match whether or not the player has learned them (this is reading what was typed, not showing a name). Generic labels (a bare unknownAs such as "a guard") and loose matches are read by the room: someone in the player's room wins at either (an exact unknownAs before a loose match among them); otherwise an exact unknownAs beats a loose match at every wider level, and the nearest wins. A pick at the town level or wider is noted in the Activity log ("'a guard' read as the guard at Village Square, nearest to you") on the reply being resolved, once per swipe (re-applying the reply does not repeat it). Two at the best level is no guess: `[find]`, `[name]`, `/ws-find`, `/ws-name` and `/ws-know` fail with "Which one? the guard (Village Square), the guard (Larkspur Green)" (shown names and place labels only; a person with no place reads "(somewhere else)", and two entries that still read the same get the person's handle, "the guard (somewhere else) [p1a2]"), and a tracker or tag update gets the warning "… matches 2 saved people here; not applied". A came_along item is read from the room the party just left, at the message before the move: the people just left behind were there. No model call, no new data.
+**Shared labels (the scope ladder).** Two saved people may share a label ("a guard"). A handle or a cast id always names one person. When typed text or a model's label matches more than one person, the engine reads it by where each person is, compared with the player's room at the message being resolved (its own clock and position, never "now", so a rebuild, re-run or swipe reads it the same way): 0 the same room, 1 the same area (subregion), 2 the same town (region), 3 elsewhere. A person's level is the nearer of where they are or are due at that message (an off-map entry counts by its `near`) and their work place (`workPlaceOf`, from the schedule entries) and schedule places one level wider. A proper name typed exactly (the real name or a saved alias) names that person wherever they are: one such match wins outright, even over someone similar in the room; several are ranked by the ladder (the nearest wins, a tie is no guess). Real names match whether or not the player has learned them (this is reading what was typed, not showing a name). Generic labels (a bare unknownAs such as "a guard") and loose matches are read by the room: someone in the player's room wins at either (an exact unknownAs before a loose match among them); otherwise an exact unknownAs beats a loose match at every wider level, and the nearest wins. A pick at the town level or wider is noted in the Activity log ("'a guard' read as the guard at Village Square, nearest to you") on the reply being resolved, once per swipe (re-applying the reply does not repeat it). Two at the best level is no guess: `[find]`, `[name]`, `/ws-find`, `/ws-name` and `/ws-know` fail with "Which one? the guard (Village Square), the guard (Larkspur Green)" (shown names and place labels only; a person with no place reads "(somewhere else)", and two entries that still read the same get the person's handle, "the guard (somewhere else) [p1a2]"), and a tracker or tag update gets the warning "… matches 2 saved people here; not applied". A came_along item is read from the room the party just left, at the message before the move: the people just left behind were there. No model call, no new data.
 
 `learnName` (scene.mjs) is the only writer of `npc_name`. A learn from the model (the tracker's `name` item, and a pasted `[ws_flag: name | Name]` tag) must pass the portal's rules: the person resolves (the tracker's item by its own id or handle; its name is only what was heard), is in the scene, does not already know the name, the heard name is their name or an alias, and it was spoken: inside double quotes in the reply, or anywhere in the player's own line. A refused learn is noted in the model-call log. The player's line also learns a name with no model call (`learnSaidNames`, source `player line`, before the tracker): when it uses an unknown person's name or alias, here or not, that an earlier story reply wrote with the same capitalization (in dialogue or not); off with People changes. A tracker name item for the same person is then skipped ("already knows"). The player's `[name]` and `/ws-name` always land; a rule they skipped is kept on the stamp as `override` and shown in the inspector ("player override: ...").
 
@@ -370,13 +356,15 @@ While the name is unknown, every engine block the narrator gets says `the landla
 
 ### Remember
 
-Remember asks the model to fill every field:
+Remember asks the model to fill a v2 record: name, `unknownAs`, pronouns, kind, `identity.role` and `identity.gist`, `appearance.gist`, features and notes, `outfit.note`, manner, speech, says, wants, the attitude toward the player, facts and memory:
 
 - first, what the story established;
-- then plausible gaps, including history if the story implies one, `unknownAs` when it makes sense, and disposition.
+- then plausible gaps (memory is never made up).
 
-Every made-up detail is listed in `invented`. That list is shown in the "Character changed here" bar, and in the cast editor's In-this-chat view and diff. It is never written to the cast file.
+The path of every made-up field is listed in `unconfirmed` (it replaced `invented`). It is shown on the card with ⚠ and kept on the `npc_create` stamp's `record`; the cast editor marks those fields with ⚠ and a Confirm that clears the mark. Exported with the record, it is written to the cast file as `unconfirmed`.
 
-The cast editor has all of these fields in both Base and In-this-chat modes, and they are included in the diff.
+On keep, the stamps are `npc_create {record}` and, when the daily pattern was asked, `npc_schedule {schedule, met}`: the full entries, never the pick. A kept schedule card is not editable; a kept schedule changes only through the Cast pane's schedule grid (In this chat), which stamps a full-entry `npc_schedule`. The card's summary line ("works at the Drowned Rat 16:00–02:00 (6 entries)") is computed from the entries.
 
-**Prefetch.** The remember call starts as soon as a Remember card appears (once per card id), and is logged as `remember (prefetch)` in the model-call notes. The answer is cached on the card in `msg.extra.worldscrawl_remember.proposal`, per swipe, so a redraw never calls again. While the call runs, the card shows "Preparing…". Once the answer arrives, the card shows the proposed person: the name and `unknownAs`, `personality.summary` and `appearance.summary`, with the rest under Details and invented items marked ⚠. If the call fails, the card shows "Could not prepare the card." with a Check again button. Approve saves the cached proposal instantly. If Approve is clicked before the answer arrives, the card shows "Saving…" and waits for the call already in flight; it never starts a second one. The answer may be up to 1200 tokens; one that is cut off, is not JSON, is empty or comes back as a model error is a failed try (two tries per ask). The failed try's model-call note (the Activity log) names the cause: "no usable person:" and timed out, the call failed (with its error), empty answer, cut off (the JSON never closed), not JSON (with the start of the reply, e.g. a refusal), or no name or no one-line summary in the JSON. If the call Approve waited for fails, nothing is saved: the card shows "Could not prepare the card." with Check again, and the Approve is undone (no stand-in person). Adjust with a typed line skips the model. Adjust with a new name asks again for that name.
+**Update and export.** Update writes the base plus lasting changes as a v2 file. This chat's memories and attitudes are left out unless "Include this playthrough" is ticked (off by default); then the memories are written as `historical` and the attitudes into `relations`.
+
+**Prefetch.** The remember call starts as soon as a Remember card appears (once per card id), and is logged as `remember (prefetch)` in the model-call notes. The answer is cached on the card in `msg.extra.worldscrawl_remember.proposal`, per swipe, so a redraw never calls again. While the call runs, the card shows "Preparing…". Once the answer arrives, the card shows the proposed person: the name and `unknownAs`, role and who (`identity.gist`) and Looks (`appearance.gist`), with the rest under Details and made-up fields marked ⚠. If the call fails, the card shows "Could not prepare the card." with a Check again button. Approve saves the cached proposal instantly. If Approve is clicked before the answer arrives, the card shows "Saving…" and waits for the call already in flight; it never starts a second one. The answer may be up to 1200 tokens; one that is cut off, is not JSON, is empty or comes back as a model error is a failed try (two tries per ask). The failed try's model-call note (the Activity log) names the cause: "no usable person:" and timed out, the call failed (with its error), empty answer, cut off (the JSON never closed), not JSON (with the start of the reply, e.g. a refusal), or no name or no identity.gist in the JSON. If the call Approve waited for fails, nothing is saved: the card shows "Could not prepare the card." with Check again, and the Approve is undone (no stand-in person). Adjust with a typed line skips the model. Adjust with a new name asks again for that name.

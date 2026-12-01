@@ -1,24 +1,120 @@
 {
+  "schema": 2,
   "id": "hesk",
   "name": "Hesk",
+  "aliases": [
+    "Mistress Hesk"
+  ],
   "unknownAs": "the landlady",
-  "personality": {
-    "summary": "The Drowned Rat's landlady: stern, watchful, sharp-tongued; she can silence a brawl with one look.",
-    "manner": "Watches the room, wastes no words, and does not soften until she has taken your measure.",
-    "speech": "Low and quick; she does not repeat herself."
+  "pronouns": "she",
+  "kind": "human",
+  "identity": {
+    "role": "landlady of the Drowned Rat",
+    "gist": "stern, watchful, sharp-tongued; can silence a brawl with one look"
   },
   "appearance": {
-    "summary": "a big, raw-boned woman with long copper braids, in widow's black and a leather apron",
-    "body": "A tall, raw-boned woman in her late forties, broad through the shoulders from years of hauling casks. Two thick copper braids, threaded with grey at the temples, hang to her waist. Her face is weathered and freckled, with a hard jaw, pale grey eyes and a thin white scar through her left eyebrow.",
-    "outfit": "Widow's black wool under a stained leather apron, sleeves rolled to the elbow, and a ring of keys at her belt."
+    "gist": "a big, raw-boned woman in her late forties with long copper braids",
+    "age": "late forties",
+    "size": "medium",
+    "height": 71,
+    "build": "heavy",
+    "build_detail": "raw-boned, broad through the shoulders from years of hauling casks",
+    "gait": "a heavy, unhurried walk",
+    "features": {
+      "hair": "two thick copper braids, threaded with grey at the temples, hanging to her waist",
+      "face": "weathered and freckled, with a hard jaw",
+      "eyes": "pale grey"
+    },
+    "marks": [
+      {
+        "id": "brow-scar",
+        "at": "eye_l",
+        "text": "a thin white scar through her left eyebrow"
+      },
+      {
+        "id": "anchor",
+        "at": "breasts",
+        "text": "a faded anchor tattoo over her heart"
+      }
+    ],
+    "gistFrom": [
+      "build",
+      "hair"
+    ]
   },
-  "history": "Hesk came to Riverton as a bargeman's daughter and married Corran, who kept the Drowned Rat. When the river took him in a spring flood eleven years ago, she paid off his debts by working the taproom herself and has run the inn alone ever since. The scar through her eyebrow is from the one night she let a fight run too long.",
-  "disposition": {
+  "outfit": {
+    "worn": [
+      {
+        "id": "shift",
+        "garment": "chemise",
+        "color": "white",
+        "material": "linen"
+      },
+      {
+        "id": "dress",
+        "garment": "peasant_dress",
+        "color": "black",
+        "material": "wool",
+        "bare": [
+          "forearms"
+        ],
+        "note": "sleeves rolled to the elbow"
+      },
+      {
+        "id": "apron",
+        "garment": "apron",
+        "color": "brown",
+        "material": "leather",
+        "note": "stained"
+      },
+      {
+        "id": "belt",
+        "garment": "belt",
+        "material": "leather",
+        "layer": "outer",
+        "where": "at her waist"
+      }
+    ],
+    "carried": [
+      {
+        "id": "keys",
+        "text": "a ring of iron keys",
+        "on": "belt",
+        "where": "hanging from her belt"
+      }
+    ]
+  },
+  "personality": {
+    "manner": "Watches the room, wastes no words, and does not soften until she has taken your measure.",
+    "speech": "Low and quick; she does not repeat herself.",
+    "says": "\"Two coppers. I don't pour twice for free.\"",
+    "wants": "keep the Drowned Rat out of debt and out of trouble"
+  },
+  "relations": {
     "player": {
-      "value": "indifferent",
+      "attitude": "indifferent",
       "reason": "Strangers are customers until they make trouble."
+    },
+    "Corran": {
+      "bond": "late husband, drowned in a spring flood eleven years ago"
     }
   },
+  "secrets": [
+    {
+      "id": "kettle",
+      "text": "still fences goods for the Kettle crew",
+      "cover": "says she wants nothing to do with the river trade"
+    }
+  ],
+  "facts": [
+    {
+      "text": "a bargeman's daughter, widowed when the river took her husband Corran eleven years ago; has run the inn alone since",
+      "core": true
+    },
+    "She came to Riverton as a bargeman's daughter and married Corran, who kept the Drowned Rat. When the river took him in a spring flood eleven years ago, she paid off his debts by working the taproom herself.",
+    "The scar through her eyebrow is from the one night she let a fight run too long.",
+    "Knows the old river-smuggling routes around Riverton."
+  ],
   "schedule": [
     {
       "place": "riverton:drowned_rat/common_room",

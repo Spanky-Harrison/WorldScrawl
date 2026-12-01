@@ -1,7 +1,7 @@
 // The cast browser and editor's data side (pure, no DOM): the list (cast files plus people created in play), search and
 // filters, the editor form <-> cast record, inline validation, the in-play view's rows, and the map's NPC markers.
 // The server validates again on save (plugin/npc.mjs validateRecord); these checks are for showing problems inline.
-import { NPC_ID, authorRecord, isNowhere, mightTable, normName, parseHm, parseMightOption, windowsOverlap } from '../shared/npc.mjs';
+import { BUILDS, CAPS, NPC_ID, SIZES, authorRecord, exportRecord, isNowhere, mightTable, normName, parseHm, parseMightOption, windowsOverlap } from '../shared/npc.mjs';
 import * as C from '../shared/cards.mjs';
 export const DISPOSITIONS = ['hostile', 'unfriendly', 'indifferent', 'friendly', 'helpful'];
 export const IMPORTANCE = ['low', 'normal', 'high'];
@@ -41,7 +41,7 @@ export const within = (addr, p) => !!addr && !!p && (addr === p || addr.startsWi
 
 /**
  * One list for the browser. `cast` is GET /cast's npcs; `play` the map state's npcs (this chat, or []).
- * Each row: {key, id, name, line, status: 'cast'|'play'|'broken', rec (cast record or null), play (in-play state or null), places, disposition}.
+ * Each row: {key, id, name, gist (identity.gist), status: 'cast'|'play'|'broken', rec (cast record or null), play (in-play state or null), places, disposition}.
  */
 export function castRows(cast = [], play = []) {
     const byId = new Map((play ?? []).map(n => [n.id, n]));
@@ -49,24 +49,24 @@ export function castRows(cast = [], play = []) {
     for (const rec of cast ?? []) {
         const broken = !rec.ok || (rec.schedule ?? []).some(e => e.broken);
         const p = rec.ok ? byId.get(rec.id) ?? null : null;
-        rows.push({ key: `file:${rec.file ?? rec.id}`, id: rec.id ?? '', name: rec.name || rec.id || rec.file || '(unnamed)', line: rec.line ?? '', status: broken ? 'broken' : 'cast',
+        rows.push({ key: `file:${rec.file ?? rec.id}`, id: rec.id ?? '', name: rec.name || rec.id || rec.file || '(unnamed)', gist: rec.gist ?? '', role: rec.role ?? '', unknownAs: rec.unknownAs ?? '', status: broken ? 'broken' : 'cast',
             rec, play: p, places: npcPlaces(rec), disposition: (p?.disposition?.player?.value ?? rec.disposition?.player?.value) || 'unknown', problems: rec.problems ?? [] });
     }
     const castIds = new Set((cast ?? []).filter(r => r.ok).map(r => r.id));
-    for (const p of play ?? []) if (!castIds.has(p.id)) rows.push({ key: `play:${p.id}`, id: p.id, name: p.name, line: p.line ?? '', status: 'play', rec: null, play: p,
+    for (const p of play ?? []) if (!castIds.has(p.id)) rows.push({ key: `play:${p.id}`, id: p.id, name: p.name, gist: p.gist ?? '', role: p.role ?? '', unknownAs: p.unknownAs ?? '', status: 'play', rec: null, play: p,
         places: p.position?.place ? [p.position.place] : [], disposition: p.disposition?.player?.value || 'unknown', problems: [] });
     rows.sort((a, b) => a.name.localeCompare(b.name));
     return rows;
 }
 
-/** Search (name, id, line) and filters: place (a place, subregion or region; schedule, sighting, or where they are now), status, disposition. */
+/** Search (name, id, unknownAs, identity role and gist) and filters: place (a place, subregion or region; schedule, sighting, or where they are now), status, disposition. */
 export function filterRows(rows, { q = '', place = '', status = '', disposition = '' } = {}) {
     const words = String(q).toLowerCase().split(/\s+/).filter(Boolean);
     return rows.filter(r => {
         if (status && r.status !== status) return false;
         if (disposition && r.disposition !== disposition) return false;
         if (place && !r.places.some(a => within(a, place)) && !within(r.play?.position?.place, place)) return false;
-        const hay = `${r.name} ${r.id} ${r.line}`.toLowerCase();
+        const hay = `${r.name} ${r.id} ${r.unknownAs ?? ''} ${r.role ?? ''} ${r.gist}`.toLowerCase();
         return words.every(w => hay.includes(w));
     });
 }
@@ -88,21 +88,53 @@ export function markersAt(markers, n) {
     return out;
 }
 
-// ---- The editor form. Lists are arrays of strings; relationships are [{who, text}]; the schedule keeps its row order.
+// ---- The editor form (v2). Lists are arrays; feature, mark, item, relation, secret and fact rows are objects; the schedule keeps its row order.
+const isObjF = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+/** A cast file (v2) from a load row ({raw}), a v2 file, or a folded record (exported back to the file shape). */
+const fileShape = r => {
+    if (!r) return {};
+    const raw = isObjF(r.raw) ? r.raw : r;
+    if (raw.schema === 2 || isObjF(raw.identity)) return raw;
+    return exportRecord(raw) ?? {};
+};
+const ITEM_TEXT = ['garment', 'text', 'color', 'material', 'note', 'where'];
+/** An outfit item as a plain row: the text fields, and every other key (id, layer, bare, on, …) carried unchanged. */
+const itemRow = x => {
+    const row = Object.fromEntries(ITEM_TEXT.map(k => [k, s(x?.[k])]));
+    const rest = Object.fromEntries(Object.entries(x ?? {}).filter(([k]) => !ITEM_TEXT.includes(k)).map(([k, v]) => [k, JSON.parse(JSON.stringify(v))]));
+    return { ...row, rest, order: Object.keys(x ?? {}) };
+};
+/** The row back as a file item, its keys in the order the file had them (an unchanged save is byte-identical). */
+const itemFromRow = r => {
+    const got = { ...(r?.rest ?? {}) };
+    for (const k of ITEM_TEXT) if (s(r?.[k])) got[k] = s(r[k]);
+    if (!got.garment && !got.text) return null;
+    const out = {};
+    for (const k of r?.order ?? []) if (k in got) out[k] = got[k];
+    return Object.assign(out, got);
+};
+export const ITEM_FIELDS = ITEM_TEXT;
 export function formFromRecord(rec = null) {
-    const r = rec ?? {};
-    const raw = r.raw && typeof r.raw === 'object' ? r.raw : r;
-    const d = raw.disposition?.player ?? {};
+    const raw = fileShape(rec);
+    const ident = raw.identity ?? {}, app = raw.appearance ?? {}, outfit = raw.outfit ?? {}, per = raw.personality ?? {}, rel = raw.relations ?? {};
+    const player = isObjF(rel.player) ? rel.player : {};
     return {
-        id: s(raw.id) || s(r.id), name: s(raw.name), unknownAs: s(raw.unknownAs), aliases: Array.isArray(raw.aliases) ? raw.aliases.map(String).join(', ') : '',
-        // A cast file (nested personality / appearance) or a loaded or folded record (flat line / manner / voice / looks / body / outfit).
-        line: s(raw.personality?.summary ?? raw.line), manner: s(raw.personality?.manner ?? raw.manner), voice: s(raw.personality?.speech ?? raw.voice),
-        looks: s(raw.appearance?.summary ?? raw.looks), body: s(raw.appearance?.body ?? raw.body), outfit: s(raw.appearance?.outfit ?? raw.outfit),
-        history: s(raw.history ?? raw.deep?.history), secrets: Array.isArray(raw.deep?.secrets) ? raw.deep.secrets.map(String) : [],
-        relationships: Object.entries(raw.deep?.relationships ?? {}).map(([who, text]) => ({ who, text: String(text ?? '') })),
-        facts: Array.isArray(raw.facts) ? raw.facts.map(String) : [], memory: Array.isArray(raw.memory) ? raw.memory.map(x => (typeof x === 'string' ? x : x?.note ?? '')) : [],
-        disposition: s(d.value) || '', reason: s(d.reason),
-        others: Object.fromEntries(Object.entries(raw.disposition ?? {}).filter(([k]) => k !== 'player')),
+        id: s(raw.id) || s(rec?.id), name: s(raw.name), unknownAs: s(raw.unknownAs), aliases: Array.isArray(raw.aliases) ? raw.aliases.map(String).join(', ') : '',
+        pronouns: s(raw.pronouns), kind: s(raw.kind), role: s(ident.role), gist: s(ident.gist),
+        looks: s(app.gist), age: s(app.age), size: s(app.size), height: Number.isInteger(app.height) ? String(app.height) : s(app.height), build: s(app.build), build_detail: s(app.build_detail), gait: s(app.gait),
+        features: Object.entries(isObjF(app.features) ? app.features : {}).map(([key, v]) => ({ key, text: typeof v === 'string' ? v : s(v?.text), ...(isObjF(v) && s(v.at) ? { at: s(v.at) } : {}) })),
+        marks: (Array.isArray(app.marks) ? app.marks : []).map(m => ({ id: s(m?.id), at: s(m?.at), text: s(m?.text), ...(s(m?.hint) ? { hint: s(m.hint) } : {}) })),
+        gistFrom: Array.isArray(app.gistFrom) ? app.gistFrom.map(String) : [],
+        body: s(app.notes),
+        worn: (Array.isArray(outfit.worn) ? outfit.worn : []).map(itemRow), carried: (Array.isArray(outfit.carried) ? outfit.carried : []).map(itemRow), outfit: s(outfit.note),
+        manner: s(per.manner), speech: s(per.speech), says: s(per.says), wants: s(per.wants),
+        disposition: s(player.attitude), reason: s(player.reason), playerBond: s(player.bond),
+        relations: Object.entries(rel).filter(([who]) => who !== 'player').map(([who, r]) => ({ who, attitude: s(r?.attitude), reason: s(r?.reason), bond: s(r?.bond) })),
+        secrets: (Array.isArray(raw.secrets) ? raw.secrets : []).map(x => ({ id: s(x?.id), text: s(x?.text), cover: s(x?.cover) })),
+        facts: (Array.isArray(raw.facts) ? raw.facts : []).map(x => (typeof x === 'string' ? { text: x.trim(), core: false } : { text: s(x?.text), core: x?.core === true })),
+        memory: Array.isArray(raw.historical) ? raw.historical.map(String) : [],
+        unconfirmed: Array.isArray(raw.unconfirmed) ? raw.unconfirmed.map(String) : [],
+        extra: Object.fromEntries(['stats', 'image'].filter(k => raw[k] !== undefined).map(k => [k, JSON.parse(JSON.stringify(raw[k]))])),
         // Each row is Is at (kind 'at') or Might be at (kind 'might'). A might row keeps the entry as written (`authored`), so
         // saving a row nobody changed writes it back exactly.
         schedule: (Array.isArray(raw.schedule) ? raw.schedule : []).map(e => (Array.isArray(e?.might) ? mightFormRow(writtenMight(e)) : {
@@ -190,24 +222,50 @@ function mightFromRow(e, resolve) {
         && (a.wandering === true) === !!e.wandering && (a.anywhere === true) === !!e.anywhere && s(a.importance) === s(e.importance)) return JSON.parse(JSON.stringify(a));
     return x;
 }
-/** `ctx.resolve`: placeResolver(...) for typed might options (names -> addresses). */
+/** `ctx.resolve`: placeResolver(...) for typed might options (names -> addresses). The form as a v2 cast file, keys in tier order. */
 export function recordFromForm(f, ctx = {}) {
-    const out = { id: s(f.id), name: s(f.name) };
-    if (s(f.unknownAs)) out.unknownAs = s(f.unknownAs);
+    const out = { schema: 2, id: s(f.id), name: s(f.name) };
     const aliases = String(f.aliases ?? '').split(',').map(x => x.trim()).filter(Boolean);
     if (aliases.length) out.aliases = aliases;
-    out.personality = { summary: s(f.line) };
-    if (s(f.manner)) out.personality.manner = s(f.manner);
-    if (s(f.voice)) out.personality.speech = s(f.voice);
-    const look = {};
-    if (s(f.looks)) look.summary = s(f.looks);
-    if (s(f.body)) look.body = s(f.body);
-    if (s(f.outfit)) look.outfit = s(f.outfit);
-    if (Object.keys(look).length) out.appearance = look;
-    if (s(f.history)) out.history = s(f.history);
-    const disp = { ...(f.others ?? {}) };
-    if (s(f.disposition)) disp.player = { value: s(f.disposition), ...(s(f.reason) ? { reason: s(f.reason) } : {}) };
-    if (Object.keys(disp).length) out.disposition = disp;
+    for (const k of ['unknownAs', 'pronouns', 'kind']) if (s(f[k])) out[k] = s(f[k]);
+    out.identity = { ...(s(f.role) ? { role: s(f.role) } : {}), gist: s(f.gist) };
+    const app = {};
+    if (s(f.looks)) app.gist = s(f.looks);
+    for (const k of ['age', 'size']) if (s(f[k])) app[k] = s(f[k]);
+    if (s(f.height)) app.height = /^\d+$/.test(s(f.height)) ? Number(s(f.height)) : s(f.height);
+    for (const k of ['build', 'build_detail', 'gait']) if (s(f[k])) app[k] = s(f[k]);
+    const features = {};
+    for (const r of f.features ?? []) if (s(r.key) && s(r.text)) features[s(r.key)] = r.at ? { text: s(r.text), at: s(r.at) } : s(r.text);
+    if (Object.keys(features).length) app.features = features;
+    const marks = (f.marks ?? []).filter(m => s(m.text)).map(m => ({ ...(s(m.id) ? { id: s(m.id) } : {}), ...(s(m.at) ? { at: s(m.at) } : {}), text: s(m.text), ...(s(m.hint) ? { hint: s(m.hint) } : {}) }));
+    if (marks.length) app.marks = marks;
+    if ((f.gistFrom ?? []).length) app.gistFrom = [...f.gistFrom];
+    if (s(f.body)) app.notes = s(f.body);
+    if (Object.keys(app).length) out.appearance = app;
+    const outfit = {};
+    const worn = (f.worn ?? []).map(itemFromRow).filter(Boolean), carried = (f.carried ?? []).map(itemFromRow).filter(Boolean);
+    if (worn.length) outfit.worn = worn;
+    if (carried.length) outfit.carried = carried;
+    if (s(f.outfit)) outfit.note = s(f.outfit);
+    if (Object.keys(outfit).length) out.outfit = outfit;
+    const per = {};
+    for (const k of ['manner', 'speech', 'says', 'wants']) if (s(f[k])) per[k] = s(f[k]);
+    if (Object.keys(per).length) out.personality = per;
+    const rel = {};
+    const player = { ...(s(f.disposition) ? { attitude: s(f.disposition) } : {}), ...(s(f.disposition) && s(f.reason) ? { reason: s(f.reason) } : {}), ...(s(f.playerBond) ? { bond: s(f.playerBond) } : {}) };
+    if (Object.keys(player).length) rel.player = player;
+    for (const r of f.relations ?? []) {
+        if (!s(r.who)) continue;
+        const x = { ...(s(r.attitude) ? { attitude: s(r.attitude) } : {}), ...(s(r.attitude) && s(r.reason) ? { reason: s(r.reason) } : {}), ...(s(r.bond) ? { bond: s(r.bond) } : {}) };
+        if (Object.keys(x).length) rel[s(r.who)] = x;
+    }
+    if (Object.keys(rel).length) out.relations = rel;
+    const secrets = (f.secrets ?? []).filter(x => s(x.text)).map(x => ({ ...(s(x.id) ? { id: s(x.id) } : {}), text: s(x.text), ...(s(x.cover) ? { cover: s(x.cover) } : {}) }));
+    if (secrets.length) out.secrets = secrets;
+    const facts = (f.facts ?? []).filter(x => s(x.text)).map(x => (x.core ? { text: s(x.text), core: true } : s(x.text)));
+    if (facts.length) out.facts = facts;
+    const memory = (f.memory ?? []).map(s).filter(Boolean);
+    if (memory.length) out.historical = memory;
     const sched = (f.schedule ?? []).map(e => {
         if (e.kind === 'might') return mightFromRow(e, ctx.resolve);
         const placed = !e.offmap && !!s(e.place);
@@ -224,16 +282,9 @@ export function recordFromForm(f, ctx = {}) {
         return x;
     }).filter(e => e.activity || (Array.isArray(e.might) && e.might.length));
     if (sched.length) out.schedule = sched;
-    const deep = {};
-    const secrets = (f.secrets ?? []).map(s).filter(Boolean);
-    if (secrets.length) deep.secrets = secrets;
-    const rel = {};
-    for (const r of f.relationships ?? []) if (s(r.who) && s(r.text)) rel[s(r.who)] = s(r.text);
-    if (Object.keys(rel).length) deep.relationships = rel;
-    if (Object.keys(deep).length) out.deep = deep;
-    const facts = (f.facts ?? []).map(s).filter(Boolean), memory = (f.memory ?? []).map(s).filter(Boolean);
-    if (facts.length) out.facts = facts;
-    if (memory.length) out.memory = memory;
+    const unconfirmed = (f.unconfirmed ?? []).map(s).filter(Boolean);
+    if (unconfirmed.length) out.unconfirmed = unconfirmed;
+    for (const [k, v] of Object.entries(f.extra ?? {})) out[k] = JSON.parse(JSON.stringify(v)); // stats, image: kept as written (reserved, ignored)
     return out;
 }
 /** A slug from a name ("Old Tam" -> "old-tam"), made free against `taken`. */
@@ -256,7 +307,20 @@ export function formProblems(f, { places = null, ids = new Set(), resolve = null
     else if (!NPC_ID.test(id)) p.id = 'Use lowercase letters, digits, and - or _ between them (like old-tam).';
     else if (ids.has(id)) p.id = `Another cast file already uses the id ${id}.`;
     if (!s(f.name)) p.name = 'A name is required.';
-    if (!s(f.line)) p.line = 'One line about who they are is required.';
+    if (!s(f.gist)) p.gist = 'Who they are in a few words is required (stern, watchful, sharp-tongued).';
+    else if (s(f.gist).length > CAPS.gist) p.gist = `At most ${CAPS.gist} characters.`;
+    if (s(f.size) && !SIZES.includes(s(f.size))) p.size = `One of ${SIZES.join(', ')}.`;
+    if (s(f.build) && !BUILDS.includes(s(f.build))) p.build = `One of ${BUILDS.join(', ')}.`;
+    if (s(f.height) && !(/^\d+$/.test(s(f.height)) && Number(s(f.height)) <= CAPS.height)) p.height = 'Whole inches, like 71.';
+    (f.features ?? []).forEach((r, i) => { if (s(r.text) && !s(r.key)) p[`features.${i}.key`] = 'Which feature (hair, eyes, …)?'; });
+    (f.marks ?? []).forEach((m, i) => { if (!s(m.text) && (s(m.at) || s(m.id))) p[`marks.${i}.text`] = 'What does the mark look like?'; });
+    (f.worn ?? []).forEach((r, i) => { if (!s(r.garment) && !s(r.text) && ['color', 'material', 'note'].some(k => s(r[k]))) p[`worn.${i}.garment`] = 'Name the garment.'; });
+    (f.carried ?? []).forEach((r, i) => { if (!s(r.garment) && !s(r.text) && s(r.where)) p[`carried.${i}.text`] = 'What do they carry?'; });
+    (f.secrets ?? []).forEach((x, i) => { if (s(x.cover) && !s(x.text)) p[`secrets.${i}.text`] = 'What is the secret?'; });
+    (f.relations ?? []).forEach((r, i) => {
+        if ((s(r.attitude) || s(r.reason) || s(r.bond)) && !s(r.who)) p[`relations.${i}.who`] = 'Who is this about?';
+        if (s(r.attitude) && !DISPOSITIONS.includes(s(r.attitude))) p[`relations.${i}.attitude`] = `One of ${DISPOSITIONS.join(', ')}.`;
+    });
     if (s(f.disposition) && !DISPOSITIONS.includes(s(f.disposition))) p.disposition = `One of ${DISPOSITIONS.join(', ')}.`;
     (f.schedule ?? []).forEach((e, i) => {
         if (e.kind === 'might') {
@@ -283,7 +347,6 @@ export function formProblems(f, { places = null, ids = new Set(), resolve = null
         if (s(e.to) && !hmOk(e.to)) p[`schedule.${i}.to`] = 'A time like 17:00.';
         if (s(e.importance) && !IMPORTANCE.includes(s(e.importance))) p[`schedule.${i}.importance`] = 'low, normal or high.';
     });
-    (f.relationships ?? []).forEach((r, i) => { if (s(r.text) && !s(r.who)) p[`relationships.${i}.who`] = 'Who is this about?'; });
     return p;
 }
 /**
@@ -341,11 +404,12 @@ export function cardAppearance(rec, play) {
 }
 
 const APP = ['looks', 'body', 'outfit'];
-const APP_NAME = { looks: 'Looks', body: 'Body', outfit: 'Outfit' };
-const APP_FACT = { looks: ['appearance.summary', 'looks'], body: ['appearance.body', 'body', 'appearance'], outfit: ['appearance.outfit', 'outfit'] };
+// The folded looks/body/outfit are appearance.gist, appearance.notes and outfit.note (the interim D2 effect fields until M2).
+const APP_NAME = { looks: 'Looks', body: 'Notes', outfit: 'Outfit note' };
+const APP_FACT = { looks: ['appearance.gist'], body: ['appearance.notes'], outfit: ['outfit.note'] };
 const TEXT_FACT = {
-    line: ['personality.summary', 'line'], manner: ['personality.manner', 'manner'], voice: ['personality.speech', 'voice'],
-    unknownAs: ['unknownAs'], history: ['history', 'deep.history'],
+    role: ['identity.role'], gist: ['identity.gist'], pronouns: ['pronouns'], kind: ['kind'], unknownAs: ['unknownAs'],
+    manner: ['personality.manner'], speech: ['personality.speech'], says: ['personality.says'], wants: ['personality.wants'],
 };
 const onStamps = play => (play?.stamps ?? []).filter(s => s && !s.off && !s.pending);
 const effectKeyOf = s => `${String(s.intent ?? '').trim().toLowerCase()}|${(s.fields ?? APP).slice().sort().join('+')}`;
@@ -425,16 +489,29 @@ export function resolvedCard(rec, play) {
     };
     const known = play ? (play.unknownAs ?? '') : (file?.unknownAs ?? '');
     text('unknownAs', 'Known as', known, file?.unknownAs ?? '', TEXT_FACT.unknownAs);
-    const line = play ? (play.line ?? '') : (file?.line ?? '');
-    rows.push({ key: 'Personality', value: line, source: fieldSource(play, file, line, file?.line ?? '', play ? factLabels(play, TEXT_FACT.line) : []) });
-    text('manner', 'Manner', play ? (play.manner ?? '') : (file?.manner ?? ''), file?.manner ?? '', TEXT_FACT.manner);
-    text('voice', 'Speech', play ? (play.voice ?? '') : (file?.voice ?? ''), file?.voice ?? '', TEXT_FACT.voice);
+    const cur = k => (play ? (play[k] ?? '') : (file?.[k] ?? ''));
+    for (const [k, label, f] of [['pronouns', 'Pronouns', 'pronouns'], ['kind', 'Kind', 'npcKind'], ['role', 'Role', 'role']]) text(k, label, cur(f), file?.[f] ?? '', TEXT_FACT[k]);
+    rows.push({ key: 'Who', value: cur('gist'), source: fieldSource(play, file, cur('gist'), file?.gist ?? '', play ? factLabels(play, TEXT_FACT.gist) : []) });
     rows.push(...appearanceRows(file, play));
-    const history = play ? (play.deep?.history ?? '') : (file?.deep?.history ?? '');
-    text('history', 'History', history, file?.deep?.history ?? '', TEXT_FACT.history);
-    const facts = play ? [...(play.facts ?? [])] : [...(file?.facts ?? [])];
+    const src = play ?? file ?? {};
+    const a = src.appearance ?? {};
+    const plain = (label, value) => { if (value) rows.push({ key: label, value, source: fieldSource(play, file, value, value) }); };
+    plain('Age', a.age); plain('Size', a.size); plain('Height', a.height != null && a.height !== '' ? `${a.height} in` : ''); plain('Build', [a.build, a.build_detail].filter(Boolean).join(', ')); plain('Gait', a.gait);
+    plain('Features', Object.entries(a.features ?? {}).map(([k, v]) => `${k}: ${typeof v === 'string' ? v : v?.text ?? ''}`).join('; '));
+    plain('Marks', (a.marks ?? []).map(m => `${m.text}${m.at ? ` (${m.at})` : ''}`).join('; '));
+    const itemText = x => [x.color, x.material, x.garment ?? x.text].filter(Boolean).join(' ') + (x.note ? ` (${x.note})` : '') + (x.where ? ` ${x.where}` : '');
+    plain('Worn', (src.worn ?? []).map(itemText).join('; '));
+    plain('Carried', (src.carried ?? []).map(itemText).join('; '));
+    for (const [k, label] of [['manner', 'Manner'], ['speech', 'Speech'], ['says', 'Says'], ['wants', 'Wants']]) text(k, label, cur(k), file?.[k] ?? '', TEXT_FACT[k]);
+    const bonds = Object.entries(src.relations ?? {}).filter(([, r]) => r?.bond).map(([who, r]) => `${who}: ${r.bond}`).join('; ');
+    if (bonds) rows.push({ key: 'Bonds', value: bonds, source: fieldSource(play, file, bonds, Object.entries(file?.relations ?? {}).filter(([, r]) => r?.bond).map(([who, r]) => `${who}: ${r.bond}`).join('; '), play ? onStamps(play).filter(s => s.type === 'npc_fact' && /^relations\./.test(s.field ?? '')).map(s => `message #${s.msg}`) : []) });
+    const secrets = (src.secrets ?? []).map(x => `${x.text}${x.cover ? ` (cover: ${x.cover})` : ''}`).join('; ');
+    if (secrets) rows.push({ key: 'Secrets', value: secrets, source: fieldSource(play, file, secrets, (file?.secrets ?? []).map(x => `${x.text}${x.cover ? ` (cover: ${x.cover})` : ''}`).join('; '), play ? onStamps(play).filter(s => s.type === 'npc_fact' && s.field === 'secrets').map(s => `message #${s.msg}`) : []) });
+    const core = new Set(src.core ?? []);
+    const facts = (src.facts ?? []).map(t => (core.has(t) ? `${t} (core)` : t));
     if (facts.length) {
-        const fileFacts = (file?.facts ?? []).join('; ');
+        const fileCore = new Set(file?.core ?? []);
+        const fileFacts = (file?.facts ?? []).map(t => (fileCore.has(t) ? `${t} (core)` : t)).join('; ');
         const now = facts.join('; ');
         const labels = play ? onStamps(play).filter(s => s.type === 'npc_fact' && (s.field || 'fact') === 'fact').map(s => `message #${s.msg}`) : [];
         rows.push({ key: 'Facts', value: now, source: fieldSource(play, file, now, fileFacts, labels) });
@@ -443,12 +520,17 @@ export function resolvedCard(rec, play) {
     const dFile = dispText(file?.disposition?.player);
     const dNow = dispText(d);
     rows.push({ key: 'Disposition', value: play ? dNow : dFile, source: fieldSource(play, file, play ? dNow : dFile, dFile, onStamps(play).filter(s => s.type === 'npc_disposition').map(s => `message #${s.msg}`)) });
+    const unconfirmed = [...(src.unconfirmed ?? [])];
+    if (unconfirmed.length) rows.push({ key: 'Unconfirmed', value: unconfirmed.map(x => `⚠ ${x}`).join('; '), source: fieldSource(play, file, unconfirmed.join(), (file?.unconfirmed ?? []).join()) });
     return rows;
 }
-/** The Edit / Update / Save-as-new seed: base appearance plus lasting chat changes. Not the resolved card. */
-export function editSeed(play, rec = null) {
+/**
+ * The Edit / Update / Save-as-new seed: base appearance plus lasting chat changes. Not the resolved card. The chat's
+ * memories and attitudes come in only with `includePlay` ("Include this playthrough", off by default).
+ */
+export function editSeed(play, rec = null, { includePlay = false } = {}) {
     if (!play) return formFromRecord(rec ?? null);
-    const authored = authorRecord(play);
+    const authored = authorRecord(play, { includePlay });
     return formFromRecord(authored ?? play.record ?? play);
 }
 /** Field changes Update would write. Empty when a temporary transformation is the only difference. */
@@ -502,22 +584,50 @@ const show = v => (v === undefined || v === null || v === '' ? '' : typeof v ===
 /** Field-by-field changes between two cast records: [{field, from, to}]. */
 export function recordChanges(a = {}, b = {}) {
     const out = [];
-    const keys = [...new Set([...Object.keys(a ?? {}), ...Object.keys(b ?? {})])].filter(k => k !== 'raw' && k !== 'ok' && k !== 'file' && k !== 'problems');
-    for (const k of keys) if (JSON.stringify(a?.[k] ?? null) !== JSON.stringify(b?.[k] ?? null)) out.push({ field: k, from: show(a?.[k]), to: show(b?.[k]) });
+    const SKIP = new Set(['raw', 'ok', 'file', 'problems']);
+    const isO = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+    // v2 paths: an object block (identity, appearance, outfit, personality, relations) is compared key by key ("identity.gist").
+    const walk = (x, y, at) => {
+        const keys = [...new Set([...Object.keys(x ?? {}), ...Object.keys(y ?? {})])].filter(k => at || !SKIP.has(k));
+        for (const k of keys) {
+            const p = at ? `${at}.${k}` : k, u = x?.[k], v = y?.[k];
+            if ((isO(u) || u == null) && (isO(v) || v == null) && (isO(u) || isO(v)) && k !== 'stats') walk(u ?? {}, v ?? {}, p);
+            else if (JSON.stringify(u ?? null) !== JSON.stringify(v ?? null)) out.push({ field: p, from: show(u), to: show(v) });
+        }
+    };
+    walk(a ?? {}, b ?? {}, '');
     return out;
 }
-/** Form text fields -> the card field a chat stamp sets. */
-export const FORM_FIELDS = { line: 'personality.summary', manner: 'personality.manner', voice: 'personality.speech', looks: 'appearance.summary', body: 'appearance.body', outfit: 'appearance.outfit', history: 'history', unknownAs: 'unknownAs' };
-/** A form for "In this chat": the person as the chat has them now (their folded state, not the cast file). */
+/** The editor field a made-up path (`unconfirmed`) belongs to: 'identity.gist' -> 'gist', 'appearance.features.eyes' -> 'features'; '' when none. */
+export function unconfirmedKey(path) {
+    const p = String(path ?? '').trim();
+    const direct = { 'identity.role': 'role', 'identity.gist': 'gist', 'appearance.gist': 'looks', 'appearance.notes': 'body', 'outfit.note': 'outfit', 'relations.player': 'disposition', attitude: 'disposition' };
+    if (direct[p]) return direct[p];
+    const [a, b] = p.split(/[.[]/);
+    if (a === 'appearance' && b) return b === 'features' || b === 'marks' ? b : ['age', 'size', 'height', 'build', 'build_detail', 'gait'].includes(b) ? b : '';
+    if (a === 'outfit' && (b === 'worn' || b === 'carried')) return b;
+    if (a === 'personality' && b) return b;
+    if (a === 'relations') return b === 'player' ? 'disposition' : 'relations';
+    if (['pronouns', 'kind', 'unknownAs', 'name', 'aliases', 'secrets', 'facts'].includes(a)) return a;
+    if (a === 'memory' || a === 'historical') return 'memory';
+    return '';
+}
+/** Form text fields -> the v2 card path a chat stamp sets (extension/npc.mjs CARD_FIELDS). */
+export const FORM_FIELDS = { pronouns: 'pronouns', kind: 'kind', role: 'identity.role', gist: 'identity.gist', unknownAs: 'unknownAs', looks: 'appearance.gist', body: 'appearance.notes', outfit: 'outfit.note',
+    manner: 'personality.manner', speech: 'personality.speech', says: 'personality.says', wants: 'personality.wants' };
+/** Form parts a chat stamp cannot set yet (a cast file edit only, until the milestone that stamps them). */
+const FILE_ONLY = { age: 'age', size: 'size', height: 'height', build: 'build', build_detail: 'build detail', gait: 'gait', features: 'features', marks: 'marks', worn: 'worn items', carried: 'carried items' };
+/** A form for "In this chat": the person as the chat has them now (their folded state, not the cast file), with this chat's memories and attitude toward the player. */
 export function formFromPlay(play) {
     const f = formFromRecord(play?.record ?? play ?? {});
     const d = play?.disposition?.player;
     if (d) { f.disposition = d.value === 'unknown' ? '' : d.value ?? ''; f.reason = d.reason ?? ''; }
+    if (Array.isArray(play?.memory)) f.memory = play.memory.map(String);
     return f;
 }
-/** A cast editor form (not a play record): relationships are [{who, text}] and disposition is a string. */
-const isForm = x => !!x && Array.isArray(x.relationships) && typeof x.disposition === 'string' && Array.isArray(x.schedule);
-const scheduleJson = (f, ctx = {}) => JSON.stringify(recordFromForm({ id: 'x', name: 'x', line: 'x', schedule: f?.schedule ?? [] }, ctx).schedule ?? null);
+/** A cast editor form (not a play record): relations are rows and disposition is a string. */
+const isForm = x => !!x && Array.isArray(x.relations) && typeof x.disposition === 'string' && Array.isArray(x.schedule);
+const scheduleJson = (f, ctx = {}) => JSON.stringify(recordFromForm({ id: 'x', name: 'x', gist: 'x', schedule: f?.schedule ?? [] }, ctx).schedule ?? null);
 /**
  * The stamps that make the chat match the form, diffed against the opening seed (a form) or, if given a play
  * record, against that record as it is now. Unchanged fields, including appearance the user did not edit, are not stamped.
@@ -527,25 +637,33 @@ export function chatStamps(playOrSeed, f, ctx = {}) {
     const base = isForm(playOrSeed) ? playOrSeed : formFromPlay(playOrSeed);
     const stamps = [], cannot = [];
     for (const [k, field] of Object.entries(FORM_FIELDS)) if (s(f[k]) !== s(base[k])) {
-        if (k === 'looks') { cannot.push('edit Looks (it is derived from body and outfit)'); continue; }
+        if (k === 'looks') { cannot.push('edit Looks (it is rebuilt from the notes and outfit note)'); continue; }
         if (k === 'body' || k === 'outfit') { if (s(f[k])) stamps.push({ type: 'npc_baseline', field: k, text: s(f[k]) }); else cannot.push(`clear ${field}`); continue; }
         if (s(f[k])) stamps.push({ type: 'npc_fact', field, text: s(f[k]) }); else cannot.push(`clear ${field}`);
     }
-    const added = (now, was) => now.map(s).filter(Boolean).filter(x => !was.map(s).includes(x));
-    const removed = (now, was) => was.map(s).filter(Boolean).filter(x => !now.map(s).includes(x));
-    for (const t of added(f.facts ?? [], base.facts)) stamps.push({ type: 'npc_fact', field: 'fact', text: t });
-    for (const t of added(f.secrets ?? [], base.secrets)) stamps.push({ type: 'npc_fact', field: 'deep.secrets', text: t });
-    for (const t of added(f.memory ?? [], base.memory)) stamps.push({ type: 'npc_memory', note: t });
-    for (const r of f.relationships ?? []) { const was = (base.relationships ?? []).find(x => x.who === s(r.who)); if (s(r.who) && s(r.text) && s(was?.text) !== s(r.text)) stamps.push({ type: 'npc_fact', field: `deep.relationships.${s(r.who)}`, text: s(r.text) }); }
-    for (const [k, list] of [['facts', 'fact'], ['memory', 'memory'], ['secrets', 'secret']]) for (const t of removed(f[k] ?? [], base[k] ?? [])) cannot.push(`remove ${list} "${t}" (turn its stamp off in the chat instead)`);
+    const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+    for (const [k, label] of Object.entries(FILE_ONLY)) if (!same(k in f ? f[k] : null, k in base ? base[k] : null)) cannot.push(`change ${label} in this chat (edit the cast file instead)`);
+    const texts = list => (list ?? []).map(x => s(typeof x === 'string' ? x : x?.text)).filter(Boolean);
+    const added = (now, was) => texts(now).filter(x => !texts(was).includes(x));
+    const removed = (now, was) => texts(was).filter(x => !texts(now).includes(x));
+    for (const t of added(f.facts, base.facts)) stamps.push({ type: 'npc_fact', field: 'fact', text: t });
+    for (const t of added(f.secrets, base.secrets)) stamps.push({ type: 'npc_fact', field: 'secrets', text: t });
+    for (const t of added(f.memory, base.memory)) stamps.push({ type: 'npc_memory', note: t });
+    for (const r of f.relations ?? []) { const was = (base.relations ?? []).find(x => x.who === s(r.who)); if (s(r.who) && s(r.bond) && s(was?.bond) !== s(r.bond)) stamps.push({ type: 'npc_fact', field: `relations.${s(r.who)}.bond`, text: s(r.bond) }); }
+    if (s(f.playerBond) && s(f.playerBond) !== s(base.playerBond)) stamps.push({ type: 'npc_fact', field: 'relations.player.bond', text: s(f.playerBond) });
+    for (const [k, list] of [['facts', 'fact'], ['memory', 'memory'], ['secrets', 'secret']]) for (const t of removed(f[k], base[k])) cannot.push(`remove ${list} "${t}" (turn its stamp off in the chat instead)`);
+    const coreNow = (f.facts ?? []).filter(x => x?.core).map(x => s(x.text)), coreWas = (base.facts ?? []).filter(x => x?.core).map(x => s(x.text));
+    if (!same(coreNow, coreWas)) cannot.push('change which facts are core in this chat (edit the cast file instead)');
+    for (const r of f.relations ?? []) { const was = (base.relations ?? []).find(x => x.who === s(r.who)); if (s(r.who) && (s(r.attitude) !== s(was?.attitude) || s(r.reason) !== s(was?.reason))) cannot.push(`change the attitude toward ${s(r.who)} in this chat`); }
     if (s(f.disposition) !== s(base.disposition) || (s(f.disposition) && s(f.reason) !== s(base.reason))) {
         if (s(f.disposition)) stamps.push({ type: 'npc_disposition', who: 'player', value: s(f.disposition), reason: s(f.reason), dramatic: true });
         else cannot.push('set disposition back to unknown');
     }
-    if (scheduleJson(f, ctx) !== scheduleJson(base, ctx)) stamps.push({ type: 'npc_schedule', schedule: recordFromForm({ id: 'x', name: 'x', line: 'x', schedule: f.schedule ?? [] }, ctx).schedule ?? [] });
+    // One format: a schedule edit is the full timed entries (never a pick); scene.mjs npcChatEdit stamps it with v: 2.
+    if (scheduleJson(f, ctx) !== scheduleJson(base, ctx)) stamps.push({ type: 'npc_schedule', schedule: recordFromForm({ id: 'x', name: 'x', gist: 'x', schedule: f.schedule ?? [] }, ctx).schedule ?? [] });
     return { stamps, cannot };
 }
-const stampText = x => (x.type === 'npc_memory' ? `memory: ${x.note}` : x.type === 'npc_disposition' ? `toward the player: ${x.value}${x.reason ? ` (${x.reason})` : ''}` : x.type === 'npc_schedule' ? `schedule: ${(x.schedule ?? []).map(e => `${Array.isArray(e.might) ? `might be at ${e.might.join(', ')}` : e.place || e.where || 'off the map'} — ${e.activity || ''}`).join('; ') || '(none)'}` : `${x.field === 'fact' ? 'fact' : x.field}: ${x.text}`);
+const stampText = x => (x.type === 'npc_memory' ? `memory: ${x.note}` : x.type === 'npc_disposition' ? `toward the player: ${x.value}${x.reason ? ` (${x.reason})` : ''}` : x.type === 'npc_schedule' ? `schedule: ${(x.schedule ?? []).map(e => `${Array.isArray(e.might) ? `might be at ${e.might.join(', ')}` : e.place || e.where || 'off the map'} — ${e.activity || ''}`).join('; ') || '(none)'}` : `${x.field === 'fact' ? 'fact' : x.field === 'secrets' ? 'secret' : x.field}: ${x.text}`);
 export const chatStampLines = stamps => stamps.map(stampText);
 
 /** Latest found room per `where` label (off stamps are ignored; a later stamp for the same label wins). */

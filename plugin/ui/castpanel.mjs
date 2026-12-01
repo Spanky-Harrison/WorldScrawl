@@ -6,7 +6,8 @@
 //       play() -> this chat's npcs (map state) or null, placeName(a), showPlace(a), showMessage(i), exportNpc(id, update), changed(),
 //       inspect() -> map state's npc_inspect {who, narrator, unsaved, threshold}, chatAt() -> {msg, swipe} of the latest message, chatEdit(id, stamps, at) -> {ok, error}, highlight(addresses),
 //       decideNpc({identity, decisionRev, action, card, ref, seen, values, to}) -> {ok, error, stale} (a Changes card click, run by the chat's card handler) }
-import { permanentProblem, liveSchedule, mightText, placeResolver, mightOptionsShown, toggleRowKind, formWarnings, MIGHT_HELP, IMPORTANCE_HELP, OFFMAP_HELP } from './castdata.mjs';
+import { BUILDS, SIZES } from '../shared/npc.mjs';
+import { unconfirmedKey, permanentProblem, liveSchedule, mightText, placeResolver, mightOptionsShown, toggleRowKind, formWarnings, MIGHT_HELP, IMPORTANCE_HELP, OFFMAP_HELP } from './castdata.mjs';
 import { castRows, filterRows, formFromRecord, recordFromForm, formProblems, slugFor, playSummary, stampRows, DISPOSITIONS, IMPORTANCE, recordChanges, chatStamps, chatStampLines, whyRows, activeFounds, permanentSchedule, cardAppearance, resolvedCard, editSeed, authoringChanges } from './castdata.mjs';
 import { pickField, pickList, pathOf } from './picker.mjs';
 import { stampCard } from './castdata.mjs';
@@ -91,7 +92,7 @@ export function castPanel(doc, io) {
             v.error ? $('p', { class: 'bad' }, v.error) : $('div', {},
                 $('table', { class: 'resolved cast-listed' }, $('tr', {}, $('th', {}, 'Person'), $('th', {}, 'Tier'), $('th', {}, 'Name'), $('th', {}, 'Detail'), $('th', {}, 'Memories included')),
                     ...(v.listed.length ? v.listed.map(x => $('tr', { 'data-id': x.id }, $('td', {}, x.shownAs && x.shownAs !== x.name ? `${x.shownAs} (${x.name})` : x.name),
-                        $('td', { class: 'cast-tier' }, `${x.tier}: ${x.why}${x.topical ? `; + history (${x.topical})` : ''}`),
+                        $('td', { class: 'cast-tier' }, `${x.tier}: ${x.why}${x.topical ? `; + facts (${x.topical})` : ''}`),
                         $('td', { class: 'cast-name' }, x.nameWhy), $('td', {}, x.depth), $('td', {}, x.memories.length ? x.memories.join('; ') : '—'))) : [$('tr', {}, $('td', { colspan: 5, class: 'muted' }, 'Nobody was listed.'))])),
                 $('p', { class: 'muted' }, v.focus?.id ? `Focus: ${v.focus.id} (${v.focus.depth}${v.focus.stored ? ', from the stored focus' : ', from the focus rules'})` : 'No focus: nobody was named or addressed.'),
                 ...block('Came and went since the last reply (sent with {{npcs_present}})', (v.comings ?? []).join('\n') || '(nobody)'),
@@ -111,7 +112,7 @@ export function castPanel(doc, io) {
         list.replaceChildren(...shown.map(r => $('li', { class: `cast-row ${r.status}${r.key === selKey ? ' selected' : ''}`, 'data-id': r.id, 'data-key': r.key, 'data-status': r.status, onclick: () => select(r.key) },
             $('b', {}, r.name), ' ', $('span', { class: `cast-badge ${r.status}` }, r.status === 'cast' ? 'cast' : r.status === 'play' ? 'in play' : 'broken'),
             r.play?.present ? $('span', { class: 'cast-badge here' }, 'here') : null,
-            $('div', { class: 'muted' }, r.line.length > 90 ? `${r.line.slice(0, 89)}…` : r.line))));
+            $('div', { class: 'muted' }, r.gist.length > 90 ? `${r.gist.slice(0, 89)}…` : r.gist))));
         if (!shown.length) list.append($('li', { class: 'muted' }, rows.length ? 'Nobody matches.' : 'No cast yet. New person adds one.'));
     }
     const row = () => rows.find(r => r.key === selKey) ?? null;
@@ -299,7 +300,8 @@ export function castPanel(doc, io) {
         if (r) selKey = r.key; else selKey = null;
         const key = `${r?.key ?? 'new'}:${mode}`;
         if (!drafts.has(key)) {
-            const seed = mode === 'new' ? formFromRecord(null) : editSeed(r?.play, r?.rec ?? null);
+            // In this chat: the chat's memories and attitudes are part of the person; a file write leaves them out unless "Include this playthrough" is ticked.
+            const seed = mode === 'new' ? formFromRecord(null) : editSeed(r?.play, r?.rec ?? null, { includePlay: mode === 'chat' });
             const f = structuredClone(seed);
             if (mode === 'saveas') {
                 f.name = `${String(f.name || r?.name || 'Someone').replace(/ \(copy\)$/, '')} (copy)`;
@@ -330,7 +332,7 @@ export function castPanel(doc, io) {
         const err = key => { const e = $('div', { class: 'cf-err', 'data-for': key }); errs.set(key, e); return e; };
         const warns = new Map();
         const warnEl = key => { const e = $('div', { class: 'cf-warn muted', 'data-for': key }); warns.set(key, e); return e; };
-        const fieldRow = (key, label, input, help = null) => $('div', { class: 'cf-row', 'data-field': key }, $('label', { class: 'pf-label' }, label), input, help ? $('div', { class: 'muted' }, help) : null, err(key));
+        const fieldRow = (key, label, input, help = null) => $('div', { class: 'cf-row', 'data-field': key }, $('label', { class: 'pf-label' }, label, badge(key)), input, help ? $('div', { class: 'muted' }, help) : null, err(key));
         const text = (key, { area = false, ph = '' } = {}) => {
             const i = $(area ? 'textarea' : 'input', { ...(area ? { rows: 2 } : { type: 'text' }), class: 'pf-input', placeholder: ph });
             i.value = f[key] ?? '';
@@ -341,25 +343,89 @@ export function castPanel(doc, io) {
         const idIn = $('input', { type: 'text', class: 'pf-input', spellcheck: 'false' }); idIn.value = f.id;
         idIn.addEventListener('input', () => { idTouched = true; f.id = idIn.value; check(); });
         const effBox = $('div', { class: 'cf-effective' });
-        form.append(fieldRow('name', 'Name', text('name')), fieldRow('id', 'Id', idIn, 'The cast file name. Lowercase, like old-tam.'),
+        // ⚠ badges: a field the Remember card made up (the record's `unconfirmed` paths). Confirm clears it (written on save; a file form only).
+        const badges = new Map();
+        const badge = key => {
+            const paths = () => (f.unconfirmed ?? []).filter(p => unconfirmedKey(p) === key);
+            const el = $('span', { class: 'cf-badge', 'data-for': key });
+            const paint = () => {
+                const ps = paths();
+                el.replaceChildren(...(ps.length ? [$('span', { class: 'cf-unconfirmed', title: `Made up when remembered (not in the story): ${ps.join(', ')}` }, ' ⚠'),
+                    chatMode ? null : $('button', { type: 'button', class: 'linkish cf-confirm', title: 'Keep it as written: this clears the made-up mark', onclick: () => { f.unconfirmed = (f.unconfirmed ?? []).filter(p => unconfirmedKey(p) !== key); paint(); check(); } }, ' Confirm')] : []).filter(Boolean));
+            };
+            paint(); badges.set(key, el);
+            return el;
+        };
+        const section = (key, title, fed) => $('div', { class: 'cf-section', 'data-section': key }, $('b', {}, title), $('div', { class: 'muted cf-fed' }, fed));
+        const sel = (key, options, blank) => {
+            const e = $('select', { class: `pf-input cf-${key}` }, $('option', { value: '' }, blank), ...options.map(o => $('option', { value: o }, o)));
+            e.value = f[key] ?? ''; e.addEventListener('change', () => { f[key] = e.value; check(); });
+            return e;
+        };
+        /** Plain rows for a list of objects (features, marks, items, relations, secrets, facts): one input per column, ✕ to remove, Add. */
+        const rowList = (key, cols, blank, addLabel) => {
+            const box = $('div', { class: `cf-rows cf-${key}` });
+            const cell = (r, c) => {
+                if (c.kind === 'check') { const cb = $('input', { type: 'checkbox', class: `cf-${key}-${c.k}` }); cb.checked = !!r[c.k]; cb.addEventListener('change', () => { r[c.k] = cb.checked; check(); }); return $('label', { class: 'cf-check' }, cb, ` ${c.label}`); }
+                if (c.kind === 'select') { const e = $('select', { class: `pf-input cf-${key}-${c.k}` }, ...c.options.map(o => $('option', { value: o }, o || c.blank))); e.value = r[c.k] ?? ''; e.addEventListener('change', () => { r[c.k] = e.value; check(); }); return e; }
+                const i = $('input', { type: 'text', class: `pf-input cf-${key}-${c.k}`, placeholder: c.ph ?? '', title: c.title ?? c.ph ?? '' }); i.value = r[c.k] ?? ''; i.addEventListener('input', () => { r[c.k] = i.value; check(); }); return i;
+            };
+            const draw = () => box.replaceChildren(...(f[key] ?? []).map((r, i) => $('div', { class: `cf-item cf-${key}row`, 'data-i': i }, ...cols.map(c => cell(r, c)),
+                $('button', { type: 'button', class: 'pf-x', title: 'Remove', onclick: () => { f[key].splice(i, 1); draw(); check(); } }, '✕'), ...cols.map(c => err(`${key}.${i}.${c.k}`)))),
+            $('button', { type: 'button', class: `crumb cf-add${key}`, onclick: () => { (f[key] ??= []).push(structuredClone(blank)); draw(); check(); } }, addLabel));
+            draw();
+            return box;
+        };
+        const labelled = (key, label, box) => $('div', { class: 'cf-row', 'data-field': key }, $('label', { class: 'pf-label' }, label, badge(key)), box);
+        form.append(section('identity', 'Identity', 'Always fed while they are here: the name the player knows them by, pronouns, kind (when not human), role and who they are.'),
+            fieldRow('name', 'Name', text('name')), fieldRow('id', 'Id', idIn, 'The cast file name. Lowercase, like old-tam.'),
             fieldRow('unknownAs', 'Known as (before the name)', text('unknownAs', { ph: 'the landlady' }), 'What the player calls them until they learn the name. Empty: the name is used from the start.'),
             fieldRow('aliases', 'Other names', text('aliases', { ph: 'Hessy, Mistress Hesk' }), 'Nicknames or short forms, comma separated. Hidden from the narrator like the name until it is learned.'),
-            $('b', {}, 'Personality'),
-            fieldRow('line', 'Summary', text('line', { ph: 'stern, watchful, sharp-tongued' }), 'Always fed while they are here.'),
-            fieldRow('manner', 'Manner', text('manner', { area: true })), fieldRow('voice', 'Speech', text('voice')),
-            $('b', {}, 'Appearance'), effBox,
+            fieldRow('pronouns', 'Pronouns', text('pronouns', { ph: 'she' })), fieldRow('kind', 'Kind', text('kind', { ph: 'human' }), 'Fed only when not human.'),
+            fieldRow('role', 'Role', text('role', { ph: 'landlady of the Drowned Rat' }), 'Their job or place in the world; the "who is this" line uses it.'),
+            fieldRow('gist', 'Who (required)', text('gist', { ph: 'stern, watchful, sharp-tongued' }), 'A few words on who they are.'),
+            section('looks', 'Looks', 'Fed while they are here and can be seen.'), effBox,
             $('p', { class: 'muted' }, chatMode
                 ? 'These fields start from the base (the file plus lasting changes). The narrator text above is not copied into a fact unless you change a field.'
                 : 'These fields are what will be written. They start from the base plus lasting chat changes, not from a temporary transformation.'),
-            fieldRow('looks', 'Summary', text('looks', { ph: 'big woman with copper braids, in plain work clothes' }), 'Always fed while they are here.'),
-            fieldRow('body', 'Body', text('body', { area: true, ph: 'Physical only: build, age, face, hair, marks' })),
-            fieldRow('outfit', 'Outfit', text('outfit', { area: true, ph: 'What they usually wear and carry' }), 'Body, outfit, manner and speech are fed when the player looks at or deals with them.'),
-            fieldRow('history', 'History', text('history', { area: true, ph: 'Their life before the game starts' }), 'Fed only when a lore request names them ([lore] Hesk).'));
-        const invented = current()?.play?.invented;
-        if (chatMode && invented?.length) form.append($('p', { class: 'muted cf-invented' }, `Made up when remembered (not in the story): ${invented.join('; ')}`));
+            fieldRow('looks', 'Looks', text('looks', { ph: 'big woman with copper braids, in plain work clothes' }), 'A short first impression.'),
+            section('engaged', 'Engaged detail', 'Fed when the player looks at or deals with them: features, notes, what they wear, manner, speech and what they say. Age, size, height, build, gait and marks are saved; a later update feeds them.'),
+            fieldRow('age', 'Age', text('age', { ph: 'late forties' })), fieldRow('size', 'Size', sel('size', SIZES, '(not set)')),
+            fieldRow('height', 'Height (inches)', text('height', { ph: '71' })), fieldRow('build', 'Build', sel('build', BUILDS, '(not set)')),
+            fieldRow('build_detail', 'Build detail', text('build_detail', { ph: 'broad through the shoulders' })), fieldRow('gait', 'Gait', text('gait', { ph: 'a heavy, unhurried walk' })),
+            labelled('features', 'Features', rowList('features', [{ k: 'key', ph: 'hair' }, { k: 'text', ph: 'two thick copper braids' }], { key: '', text: '' }, 'Add feature')),
+            labelled('marks', 'Marks', rowList('marks', [{ k: 'at', ph: 'area (eye_l, forearm_r…)', title: 'Where on the body: a body area, as text for now' }, { k: 'text', ph: 'a thin white scar' }], { id: '', at: '', text: '' }, 'Add mark')),
+            fieldRow('body', 'Notes', text('body', { area: true, ph: 'Physical only: build, age, face, hair, marks' })),
+            labelled('worn', 'Worn', rowList('worn', [{ k: 'garment', ph: 'garment (dress)' }, { k: 'color', ph: 'color' }, { k: 'material', ph: 'material' }, { k: 'note', ph: 'note' }], { garment: '', text: '', color: '', material: '', note: '', where: '', rest: {} }, 'Add worn item')),
+            labelled('carried', 'Carried', rowList('carried', [{ k: 'text', ph: 'a ring of iron keys' }, { k: 'where', ph: 'hanging from her belt' }], { garment: '', text: '', color: '', material: '', note: '', where: '', rest: {} }, 'Add carried item')),
+            fieldRow('outfit', 'Outfit note', text('outfit', { area: true, ph: 'What they usually wear and carry, in a sentence' })),
+            fieldRow('manner', 'Manner', text('manner', { area: true })), fieldRow('speech', 'Speech', text('speech')), fieldRow('says', 'Says', text('says', { ph: '"Two coppers."' })),
+            section('background', 'Background', 'Wants are saved, not fed yet. Memories from before the game are fed like memories when the player deals with them.'),
+            fieldRow('wants', 'Wants', text('wants')),
+            ...(chatMode ? [] : [fieldRow('memory', 'Before the game (one memory per line)', lines('memory'))]));
         const dsel = $('select', { class: 'pf-input' }, $('option', { value: '' }, 'unknown'), ...DISPOSITIONS.map(d => $('option', { value: d }, d)));
         dsel.value = f.disposition; dsel.addEventListener('change', () => { f.disposition = dsel.value; check(); });
-        form.append(fieldRow('disposition', 'Starts toward the player', dsel), fieldRow('reason', 'Because', text('reason')));
+        const includeBox = ed.mode === 'update' ? (() => {
+            const cb = $('input', { type: 'checkbox', class: 'cf-includeplay' }); cb.checked = !!ed.includePlay;
+            cb.addEventListener('change', () => {
+                // Off by default: this chat's memories and attitudes stay in the chat. On: they are written to the file too.
+                ed.includePlay = cb.checked;
+                const sd = editSeed(current()?.play, current()?.rec ?? null, { includePlay: cb.checked });
+                f.memory = sd.memory; f.disposition = sd.disposition; f.reason = sd.reason;
+                for (const r of sd.relations) { const row = f.relations.find(x => x.who === r.who); if (row) { row.attitude = r.attitude; row.reason = r.reason; } else f.relations.push(r); }
+                if (!cb.checked) for (const row of f.relations) { const was = sd.relations.find(x => x.who === row.who); if (!was) { row.attitude = ''; row.reason = ''; } }
+                ed.el = buildForm(ed); drawDetail();
+            });
+            return $('label', { class: 'cf-check cf-include', title: "Write this chat's memories and attitudes into the cast file too" }, cb, ' Include this playthrough (memories and attitudes)');
+        })() : null;
+        form.append(section('relations', 'Relations', 'Toward the player is fed while they are here; bonds are fed when they are the focus of a deep question.'),
+            fieldRow('disposition', 'Starts toward the player', dsel), fieldRow('reason', 'Because', text('reason')), fieldRow('playerBond', 'Bond with the player', text('playerBond')),
+            labelled('relations', 'Others', rowList('relations', [{ k: 'who', ph: 'who (a name)' }, { k: 'attitude', kind: 'select', options: ['', ...DISPOSITIONS], blank: '(attitude)' }, { k: 'reason', ph: 'because' }, { k: 'bond', ph: 'bond (late husband…)' }], { who: '', attitude: '', reason: '', bond: '' }, 'Add relation')),
+            section('secrets', 'Secrets', 'The truth is fed only when they are the focus of a deep question.'),
+            labelled('secrets', 'Secrets', rowList('secrets', [{ k: 'text', ph: 'the truth' }, { k: 'cover', ph: 'what they say instead' }], { id: '', text: '', cover: '' }, 'Add secret')),
+            section('facts', 'Facts', 'Every fact is fed when they are the focus; the non-core ones also when a lore request names them ([lore] Hesk).'),
+            labelled('facts', 'Facts', rowList('facts', [{ k: 'text', ph: 'a fact with no end date' }, { k: 'core', kind: 'check', label: 'core' }], { text: '', core: false }, 'Add fact')),
+            includeBox);
         const schedBox = $('div', { class: 'cf-schedule' });
         // The resolver knows the world files (data) and this chat's changes (outline); rebuilt whenever either is reloaded.
         let rcMade = null, rcFn = null;
@@ -434,16 +500,7 @@ export function castPanel(doc, io) {
             ? 'A change here is stamped on the latest message and applies only in this chat. It is not written to the cast file.'
             : 'Entries are checked in order; one with no times fills the rest of the day. Off the map: no place on the map, an activity, and optionally an off-map place name and the area it is near.'),
             $('details', { class: 'cf-mighthelp' }, $('summary', {}, 'About Might be at'), $('p', { class: 'muted' }, MIGHT_HELP)), schedBox);
-        const relBox = $('div', { class: 'cf-rels' });
-        const drawRels = () => relBox.replaceChildren(...(f.relationships ?? []).map((x, i) => {
-            const w = $('input', { type: 'text', class: 'pf-input cf-relwho', placeholder: 'who' }); w.value = x.who; w.addEventListener('input', () => { x.who = w.value; check(); });
-            const t = $('input', { type: 'text', class: 'pf-input cf-reltext', placeholder: 'how they stand' }); t.value = x.text; t.addEventListener('input', () => { x.text = t.value; check(); });
-            return $('div', { class: 'cf-rel' }, w, t, $('button', { type: 'button', class: 'pf-x', onclick: () => { f.relationships.splice(i, 1); drawRels(); check(); } }, '✕'), err(`relationships.${i}.who`));
-        }), $('button', { type: 'button', class: 'crumb', onclick: () => { f.relationships.push({ who: '', text: '' }); drawRels(); } }, 'Add relationship'));
-        drawRels();
-        form.append($('details', { class: 'cf-deep' }, $('summary', {}, 'Deep (secrets, relationships)'),
-            fieldRow('secrets', 'Secrets (one per line)', lines('secrets')), $('b', {}, 'Relationships'), relBox),
-            fieldRow('facts', 'Facts (one per line)', lines('facts')), fieldRow('memory', 'Memory highlights (one per line)', lines('memory')));
+        if (chatMode) form.append($('b', {}, 'Memories'), $('div', { class: 'muted cf-fed' }, 'This chat\'s memories: the last few are fed when the player deals with them, all of them when they are the focus.'), fieldRow('memory', 'Memories (one per line)', lines('memory')));
         const fileName = () => ed.originalFile ?? `${recordFromForm(f).id || 'new'}.json`;
         if (chatMode) { form.querySelector('[data-field="id"]')?.remove(); form.prepend($('p', { class: 'muted cf-modenote' }, 'Stamps the latest message of this chat. The cast file is not touched. Schedule changes here stay in this chat.')); }
         else form.prepend($('p', { class: 'muted cf-modenote' }, `Writes cast/${fileName()}. A temporary transformation is not copied in. Chats keep their stamps.`));

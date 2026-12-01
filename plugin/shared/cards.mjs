@@ -199,30 +199,45 @@ export function placeExpiry(v) {
     };
 }
 
-/** The Remember card's fields, in order: [key, label, kind]. `starts` is the disposition ("friendly — why"). */
-export const REMEMBER_FIELDS = [['name', 'Name', 'text'], ['line', 'Line', 'text'], ['looks', 'Looks', 'textarea'], ['manner', 'Manner', 'textarea'], ['voice', 'Speech', 'textarea'],
-    ['body', 'Body', 'textarea'], ['outfit', 'Wearing', 'textarea'], ['history', 'History', 'textarea'], ['starts', 'Starts', 'text'], ['facts', 'Facts', 'list'], ['memory', 'Memory', 'list']];
-/** A parsed remember answer as editor text: {name, line, …, starts, facts and memory (one per line)}. */
+/**
+ * The Remember card's fields, in order: [key, label, kind], the v2 record's paths in tier order (identity, Looks,
+ * engaged detail). `starts` is the attitude toward the player ("friendly — why"); `features` is one "key: text" per line.
+ */
+export const REMEMBER_FIELDS = [['name', 'Name', 'text'], ['pronouns', 'Pronouns', 'text'], ['role', 'Role', 'text'], ['gist', 'Who', 'text'], ['looks', 'Looks', 'textarea'],
+    ['features', 'Features', 'list'], ['body', 'Notes', 'textarea'], ['outfit', 'Wearing', 'textarea'], ['manner', 'Manner', 'textarea'], ['speech', 'Speech', 'textarea'],
+    ['says', 'Says', 'text'], ['wants', 'Wants', 'text'], ['starts', 'Starts', 'text'], ['facts', 'Facts', 'list'], ['memory', 'Memory', 'list']];
+/** A parsed remember answer as editor text: {name, pronouns, role, gist, …, features (key: text per line), starts, facts and memory (one per line)}. */
 export function rememberValues(got = {}) {
     const d = got.disposition;
-    return { name: got.name ?? '', line: got.line ?? '', looks: got.looks ?? '', manner: got.manner ?? '', voice: got.voice ?? '', body: got.body ?? '', outfit: got.outfit ?? '',
-        history: got.history ?? '', starts: d?.value ? `${d.value}${d.reason ? ` — ${d.reason}` : ''}` : '', facts: (got.facts ?? []).join('\n'), memory: (got.memory ?? []).join('\n') };
+    return { name: got.name ?? '', pronouns: got.pronouns ?? '', role: got.role ?? '', gist: got.gist ?? '', looks: got.looks ?? '',
+        features: Object.entries(got.features ?? got.appearance?.features ?? {}).map(([k, v]) => `${k}: ${typeof v === 'string' ? v : v?.text ?? ''}`).join('\n'), body: got.body ?? '', outfit: got.outfit ?? '',
+        manner: got.manner ?? '', speech: got.speech ?? '', says: got.says ?? '', wants: got.wants ?? '',
+        starts: d?.value ? `${d.value}${d.reason ? ` — ${d.reason}` : ''}` : '', facts: (got.facts ?? []).join('\n'), memory: (got.memory ?? []).join('\n') };
 }
-const lc = t => String(t ?? '').toLowerCase();
-/** Which fields hold each made-up detail (by its words appearing there): {fields: {key: [details]}, loose: [details in no field]}. */
+/** The card field a made-up path (Remember's `unconfirmed`) sits in; '' when none. */
+export function unconfirmedField(path) {
+    const p = String(path ?? '').trim();
+    const map = { 'identity.role': 'role', 'identity.gist': 'gist', 'appearance.gist': 'looks', 'appearance.notes': 'body', 'outfit.note': 'outfit', pronouns: 'pronouns',
+        'personality.manner': 'manner', 'personality.speech': 'speech', 'personality.says': 'says', 'personality.wants': 'wants', attitude: 'starts', 'relations.player': 'starts' };
+    if (map[p]) return map[p];
+    if (/^appearance\.features(\.|$)/.test(p)) return 'features';
+    if (/^facts(\[|\.|$)/.test(p)) return 'facts';
+    return '';
+}
+/** Which fields hold each made-up path: {fields: {key: [paths]}, loose: [paths in no field]}. */
 export function inventedFields(got = {}) {
-    const vals = rememberValues(got), fields = {}, loose = [];
-    for (const x of got.invented ?? []) {
-        const at = REMEMBER_FIELDS.map(([k]) => k).filter(k => k !== 'name' && lc(vals[k]).includes(lc(x).trim()));
-        if (!at.length) loose.push(x);
-        for (const k of at) (fields[k] ??= []).push(x);
+    const fields = {}, loose = [];
+    for (const x of got.unconfirmed ?? []) {
+        const k = unconfirmedField(x);
+        if (!k) loose.push(x);
+        else (fields[k] ??= []).push(x);
     }
     return { fields, loose };
 }
-/** The made-up details left after the player changed `changed` fields: a changed field's marks go, the rest stay. */
+/** The made-up paths left after the player changed `changed` fields: a changed field's marks go, the rest stay. */
 export function inventedAfter(got = {}, changed = []) {
     const { fields } = inventedFields(got), gone = new Set(changed.flatMap(k => fields[k] ?? []));
-    return (got.invented ?? []).filter(x => !gone.has(x));
+    return (got.unconfirmed ?? []).filter(x => !gone.has(x));
 }
 
 /**
@@ -239,10 +254,10 @@ export function rememberReview(v) {
     else if (phase === 'failed') notes.push({ text: 'Could not prepare the card.', tone: 'error', cls: 'worldscrawl_remember_failed' });
     let summary = [], panel = null;
     if (phase === 'review' && got) {
-        summary = [`New person: ${got.name} — ${got.line}`, ...(got.unknownAs ? [`Shown as "${got.unknownAs}" until the name is learned`] : [])];
+        summary = [`New person: ${got.name} — ${[got.role, got.gist].filter(Boolean).join('; ')}`, ...(got.unknownAs ? [`Shown as "${got.unknownAs}" until the name is learned`] : [])];
         const vals = rememberValues(got), inv = inventedFields(got);
         panel = { type: 'fields', title: got.name, tag: 'new person', rows: REMEMBER_FIELDS.filter(([k]) => k !== 'name').map(([k, label]) => ({ field: k, label: `${label}${inv.fields[k] ? ` ⚠ made up: ${inv.fields[k].join('; ')}` : ''}`, before: '', after: vals[k] })) };
-        if (got.invented?.length) notes.push({ text: `Made up to fill gaps (not in the story): ${got.invented.map(x => `⚠ ${x}`).join('; ')}`, tone: 'warn', cls: 'worldscrawl_invented' });
+        if (got.unconfirmed?.length) notes.push({ text: `Made up to fill gaps (not in the story): ${got.unconfirmed.map(x => `⚠ ${x}`).join('; ')}`, tone: 'warn', cls: 'worldscrawl_invented' });
     }
     const sch = v.schedule;
     if (sch) notes.push(sch.phase === 'working' ? { text: sch.text, tone: 'busy', cls: 'worldscrawl_schedule_working' }

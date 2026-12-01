@@ -225,7 +225,7 @@ else is an error).
 
 ### Cast (NPC browser and editor)
 
-The **Cast** button turns the side panel into the cast browser: search by name, id or line, and filter by place
+The **Cast** button turns the side panel into the cast browser: search by name, id or who (`identity.gist`), and filter by place
 (room, subregion or region), status (in the cast files, only in this chat, or broken) and starting disposition.
 Clicking a room on the map filters by it; a place in a record jumps to it on the map. People markers on the rooms
 show where everyone is now (with a chat open) or every scheduled place (without one); the legend's checkbox hides them.
@@ -334,6 +334,15 @@ file. Each opens an authoring form seeded from the base plus lasting chat change
 temporary transformation is not baked into the file. Confirm shows exactly what will be written. Create does not
 stamp the chat. **Delete** removes the file only; the confirm says chats keep their stamps. **Make this permanent**
 (on State and Changes) still writes a found room into the base schedule.
+
+The forms follow the v2 cast file (`docs/npc-design.md`, *The card: the v2 cast file*), in sections by tier, each with a
+"fed when" caption: Identity (name, pronouns, kind, role, who; always fed), Looks, Engaged detail (age, size, height,
+build, gait, feature rows, mark rows with an area, notes, worn and carried items as plain rows, outfit note, manner,
+speech, says), Background (wants, memories from before the game), Relations (toward the player, then plain rows with
+attitude, reason and bond), Secrets (truth and cover), Facts (each with a core box) and Schedule. A field the Remember
+card made up shows ⚠; Confirm clears the mark. **Update** has an **Include this playthrough** box, off by default:
+this chat's memories and attitudes are written to the file only when it is ticked. A file without `"schema": 2` is
+refused with an error naming the file; there is no converter.
 
 Person appearance cards from the tracker come one per person per field: a **Body** card and an **Outfit** card, each asked only its own field, with the other field shown to the model for reference only. "Did not change" is judged per field: a field whose text is the same as now, or that has no text and a change line that says nothing ("looks"), is dropped with a note in the Activity log ("the outfit did not change"). A warning appears only when every field of the change was dropped. When one card is decided (Approve, Discard, Turn off/on, Undo), the person's other pending cards (on that message or another) show the new text at once; one is asked again ("Preparing…") only when its own field's text changed. A kept card's Edit and Save buttons name its own field.
 

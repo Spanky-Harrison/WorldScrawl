@@ -692,7 +692,7 @@ function createMapWindow(win) {
         play: () => (state?.on ? state.npcs ?? [] : []), // the newest broadcast, not the one last drawn
         showPlace: a => { if (current?.full) jumpTo('room', a); },
         showMessage: i => { if (state?.chatId) channel.postMessage({ type: 'show_message', chatId: state.chatId, msg: i }); },
-        exportNpc: async (id, update) => (state?.chatId ? askST('npc_export', { chatId: state.chatId, id, update }) : { ok: false, error: 'Open the chat in SillyTavern first.' }),
+        exportNpc: async (id, update, includePlay = false) => (state?.chatId ? askST('npc_export', { chatId: state.chatId, id, update, includePlay }) : { ok: false, error: 'Open the chat in SillyTavern first.' }),
         changed: () => { if (current?.full) redrawMarkers(); },
         inspect: () => (state?.on ? state.npc_inspect ?? null : null),
         chatAt: () => (state?.on ? { msg: state.last_msg, swipe: state.last_swipe ?? null } : null),

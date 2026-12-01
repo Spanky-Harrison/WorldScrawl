@@ -103,8 +103,8 @@ export function loadCast(root, world = null) {
  * Returns the record that was written (re-validated). Throws when the record itself is not usable.
  */
 export function writeCastNpc(root, npc, { update = false } = {}) {
-    // A file-shaped record (nested personality) is written as it is; a folded chat NPC is exported first.
-    const record = isObj(npc?.personality) ? npc : exportRecord(npc) ?? (isObj(npc) ? npc : null);
+    // A file-shaped record (a v2 file: "schema" and an identity block) is written as it is; a folded chat NPC is exported first.
+    const record = isObj(npc?.identity) && 'schema' in npc ? npc : exportRecord(npc) ?? (isObj(npc) ? npc : null);
     if (!record) throw new Error('nothing to export');
     const taken = new Set();
     const byId = new Map();
@@ -153,57 +153,56 @@ const castFile = (root, name) => {
     return isFile(f) ? f : null;
 };
 
-/** Drop empty fields so an editor save writes a tidy cast file (the same shape as a hand-written one). */
+const FILE_ORDER = ['schema', 'id', 'name', 'aliases', 'unknownAs', 'pronouns', 'kind', 'identity', 'appearance', 'outfit', 'personality', 'relations', 'secrets', 'facts', 'historical', 'schedule', 'unconfirmed', 'stats', 'image'];
+const SUB_ORDER = {
+    identity: ['role', 'gist'],
+    appearance: ['gist', 'age', 'size', 'height', 'build', 'build_detail', 'gait', 'features', 'marks', 'gistFrom', 'notes'],
+    outfit: ['worn', 'carried', 'note'],
+    personality: ['manner', 'speech', 'says', 'wants'],
+};
+/** A value with its empty parts dropped (blank strings, empty lists and objects), strings trimmed; undefined when nothing is left. */
+function tidyValue(v) {
+    if (typeof v === 'string') { const t = v.trim(); return t ? t : undefined; }
+    if (Array.isArray(v)) { const l = v.map(tidyValue).filter(x => x !== undefined); return l.length ? l : undefined; }
+    if (isObj(v)) {
+        const o = {};
+        for (const [k, x] of Object.entries(v)) { const t = tidyValue(x); if (t !== undefined) o[k] = t; }
+        return Object.keys(o).length ? o : undefined;
+    }
+    return v === null ? undefined : v;
+}
+const SCHEDULE_ORDER = ['place', 'might', 'activity', 'where', 'near', 'from', 'to', 'importance', 'wandering', 'anywhere'];
+/**
+ * Drop empty fields so an editor save writes a tidy v2 cast file, keys in tier order (the same shape as a hand-written
+ * one). `schema` is kept as given (a v1 save is rejected by the validator, never upgraded), and keys the file may not hold
+ * (a pattern key, a v1 key) are kept too, so the validator names them instead of a save dropping them silently.
+ */
+/** A might-be-at entry as written (its key order), with blank options dropped and only boolean flags kept. */
+function tidyMight(e) {
+    const x = {};
+    for (const k of Object.keys(e)) {
+        if (k === 'might') x.might = e.might.filter(o => typeof o === 'string').map(o => o.trim()).filter(Boolean);
+        else if (['activity', 'from', 'to', 'importance'].includes(k)) { if (typeof e[k] === 'string' && e[k].trim()) x[k] = e[k].trim(); }
+        else if (k === 'wandering' || k === 'anywhere') { if (typeof e[k] === 'boolean') x[k] = e[k]; }
+        else x[k] = e[k];
+    }
+    return x;
+}
 export function tidyRecord(raw) {
     const out = {};
-    const s = v => (typeof v === 'string' ? v.trim() : '');
-    for (const k of ['id', 'name', 'unknownAs']) if (s(raw[k])) out[k] = s(raw[k]);
-    if (Array.isArray(raw.aliases)) { const a = raw.aliases.map(s).filter(Boolean); if (a.length) out.aliases = a; }
-    for (const [k, keys] of [['personality', ['summary', 'manner', 'speech']], ['appearance', ['summary', 'body', 'outfit']]]) {
-        const sub = {};
-        if (isObj(raw[k])) for (const x of keys) if (s(raw[k][x])) sub[x] = s(raw[k][x]);
-        if (Object.keys(sub).length) out[k] = sub;
-    }
-    if (s(raw.history)) out.history = s(raw.history);
-    const deep = {};
-    if (isObj(raw.deep)) {
-        const secrets = Array.isArray(raw.deep.secrets) ? raw.deep.secrets.map(s).filter(Boolean) : [];
-        if (secrets.length) deep.secrets = secrets;
-        const rel = {};
-        if (isObj(raw.deep.relationships)) for (const [k, v] of Object.entries(raw.deep.relationships)) if (s(k) && s(v)) rel[s(k)] = s(v);
-        if (Object.keys(rel).length) deep.relationships = rel;
-    }
-    if (Object.keys(deep).length) out.deep = deep;
-    for (const k of ['facts', 'memory']) { const l = Array.isArray(raw[k]) ? raw[k].map(s).filter(Boolean) : []; if (l.length) out[k] = l; }
-    if (isObj(raw.disposition)) {
-        const d = {};
-        for (const [who, row] of Object.entries(raw.disposition)) if (isObj(row) && s(row.value)) d[who] = { value: s(row.value), ...(s(row.reason) ? { reason: s(row.reason) } : {}) };
-        if (Object.keys(d).length) out.disposition = d;
-    }
-    if (Array.isArray(raw.schedule)) {
-        const sched = raw.schedule.filter(isObj).map(e => {
-            if (Array.isArray(e.might)) { // a might-be-at entry is kept as written
-                const x = {};
-                for (const k of Object.keys(e)) { // in the order written
-                    if (k === 'might') x.might = e.might.filter(o => typeof o === 'string').map(o => o.trim()).filter(Boolean);
-                    else if (['activity', 'from', 'to', 'importance'].includes(k) && s(e[k])) x[k] = s(e[k]);
-                    else if ((k === 'wandering' || k === 'anywhere') && typeof e[k] === 'boolean') x[k] = e[k];
-                }
-                return x;
-            }
-            const x = { activity: s(e.activity) };
-            if (s(e.place)) x.place = s(e.place);
-            else {
-                if (s(e.where)) x.where = s(e.where);
-                if (s(e.near)) x.near = s(e.near);
-            }
-            if (s(e.from)) x.from = s(e.from);
-            if (s(e.to)) x.to = s(e.to);
-            if (s(e.importance)) x.importance = s(e.importance);
-            if (x.place) { const { place, activity, ...rest } = x; return { place, activity, ...rest }; }
-            return x;
-        }).filter(e => e.activity);
-        if (sched.length) out.schedule = sched;
+    const ordered = [...FILE_ORDER, ...Object.keys(raw ?? {}).filter(k => !FILE_ORDER.includes(k))];
+    for (const k of ordered) {
+        if (!(k in (raw ?? {}))) continue;
+        if (k === 'stats' || k === 'schema') { if (raw[k] !== undefined) out[k] = raw[k]; continue; } // stats: kept as written (reserved, ignored)
+        let v = tidyValue(raw[k]);
+        if (v === undefined) continue;
+        if (SUB_ORDER[k] && isObj(v)) v = Object.fromEntries([...SUB_ORDER[k], ...Object.keys(v).filter(x => !SUB_ORDER[k].includes(x))].filter(x => x in v).map(x => [x, v[x]]));
+        if (k === 'schedule' && Array.isArray(v)) {
+            v = v.filter(isObj).map(e => (Array.isArray(e.might) ? tidyMight(e) // a might-be-at entry is kept as written
+                : Object.fromEntries([...SCHEDULE_ORDER, ...Object.keys(e).filter(x => !SCHEDULE_ORDER.includes(x))].filter(x => x in e).map(x => [x, e[x]]))));
+            if (!v.length) continue;
+        }
+        out[k] = v;
     }
     return out;
 }
