@@ -1,5 +1,6 @@
-// Rebuilds are never silent, never titled with a raw id, and one rebuild is one card. Through the production paths: the
-// generation interceptor, the shared card buttons (Turn off, Check again, Edit, Approve edited), the in-process map
+// Rebuilds are never silent, never titled with a raw id, and one rebuild is one card. Expiry and Turn off of a set/add
+// are engine-only (no model, no job card). A failed uncached full still shows Check again. Through the production paths:
+// the generation interceptor, the shared card buttons (Turn off, Check again, Edit, Approve edited), the in-process map
 // server and a stubbed model held at a gate so the cards can be looked at while a call runs.
 import './ststub.mjs';
 import test from 'node:test';
@@ -26,7 +27,7 @@ await loadCalendar();
 
 const PROMPTS = JSON.parse(fs.readFileSync(new URL('../../plugin/prompts/default.json', import.meta.url), 'utf8'));
 const server = clientDir(path.dirname(RIVERTON));
-const HESK = { ok: true, id: 'hesk', name: 'Hesk', line: 'landlady', looks: 'copper braids', body: 'sturdy', outfit: 'wool', file: 'hesk.json' };
+const HESK = { ok: true, id: 'hesk', name: 'Hesk', line: 'landlady', gist: 'a sturdy landlady with copper braids', looks: 'a sturdy landlady with copper braids', body: 'sturdy', outfit: 'wool', file: 'hesk.json' };
 const flush = (ms = 20) => new Promise(r => setTimeout(r, ms));
 const until = async (f, n = 150) => { for (let i = 0; i < n && !f(); i++) await flush(10); };
 let failContext = false;
@@ -55,7 +56,7 @@ function boot() {
     globalThis.document = makeDoc([]);
     return { c, blocks };
 }
-const kindOf = args => { const p = String(args?.prompt ?? ''); return isTrackerCall(args) ? 'tracker' : /Looks line/.test(p) ? 'looks' : /Before the temporary change it read:/.test(p) ? 'revert' : /body/i.test(p) ? 'fields' : 'other'; };
+const kindOf = args => { const p = String(args?.prompt ?? ''); return isTrackerCall(args) ? 'tracker' : /Before the temporary change it read:/.test(p) ? 'revert' : /full-scope rewrite/.test(p) ? 'full' : /looks now|notes light-edit|edit_light/i.test(p) ? 'notes' : 'other'; };
 /** Stubbed model. answers[kind]: a string, a function, or 'gate' (held until release(kind)). */
 function model(c, answers) {
     const calls = [], gates = {};
@@ -72,16 +73,20 @@ function model(c, answers) {
 function gate() { let release; const p = new Promise(r => { release = r; }); return { p, release: v => release(v) }; }
 const user = (mes, extra = {}) => ({ is_user: true, mes, swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_intent_checked: true, ...extra } });
 const reply = (mes, extra = {}) => ({ is_user: false, mes, swipe_id: 0, swipes: [mes], swipe_info: [{ extra: {} }], extra });
-const own = (owner, intent, lasts, extra = {}) => ({ swipe: 0, type: 'npc_appearance', v: 2, id: 'hesk', intent, owner, start: 0, lasts, contentId: `c_${owner}`, candidate: null, decisionRev: 1,
-    identity: { owner, message: 'm', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, committed: { kind: 'appearance', intent, fields: 'body', layer: {} }, ...extra });
+const own = (owner, intent, lasts, extra = {}) => {
+    const op = extra.op || 'set', target = extra.target || 'appearance.notes', text = extra.text ?? intent;
+    const { op: _o, target: _t, text: _x, ...rest } = extra;
+    return { swipe: 0, type: 'npc_appearance', v: 2, id: 'hesk', intent, op, target, text, owner, start: 0, lasts, contentId: `c_${owner}`, candidate: null, decisionRev: 1,
+        identity: { owner, message: 'm', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, committed: { kind: 'appearance', intent, op, target, text }, ...rest };
+};
 /** Hesk with `temps` (temporary for an hour) and a scar for good on top; then the player waits two hours. */
-function heskChat(temps = [['og', 'turned into a gnoll']]) {
+function heskChat(temps = [['og', 'turned into a gnoll', { text: 'a gnoll frame' }]]) {
     return [
         user('I step into the inn.', { worldscrawl_move: { to: TAVERN } }),
         reply('A flash, and a beam scars her cheek.', { worldscrawl_mid: 'm', [NPC_KEY]: [
-            { swipe: 0, type: 'npc_create', v: 2, id: 'hesk', name: 'Hesk', line: 'landlady', looks: 'copper braids', body: 'sturdy', outfit: 'wool' },
+            { swipe: 0, type: 'npc_create', v: 2, id: 'hesk', name: 'Hesk', line: 'landlady', gist: 'a sturdy landlady with copper braids', looks: 'a sturdy landlady with copper braids', body: 'sturdy', outfit: 'wool' },
             { swipe: 0, type: 'npc_appear', v: 2, id: 'hesk', at: TAVERN },
-            ...temps.map(([o, i]) => own(o, i, 60)), own('os', 'a scar across her cheek', null),
+            ...temps.map(([o, i, x]) => own(o, i, 60, x || {})), own('os', 'a scar across her cheek', null, { text: 'sturdy, a scar across her cheek' }),
         ] }),
         user('I [wait] two hours.', { worldscrawl_wait: { seconds: 7200 } }),
     ];
@@ -96,71 +101,52 @@ const narrate = () => globalThis.worldscrawlInterceptor([], 0, () => {}, 'normal
 const SCARRED = '{"body":"sturdy, a scar across her cheek","outfit":"wool"}';
 
 // ---- 1. people: visible while working
-test('an expiry: the notice comes first; its card shows the appearance rebuild working, then the Looks line working; no job card; the notice line is redone after', async () => {
+test('an expiry of a temporary set: the notice comes first; Looks is assembled; no model and no job card', async () => {
     const { c } = boot();
     c.chat = heskChat();
-    const f = gate(), l = gate();
-    const m = model(c, { fields: () => f.p, looks: () => l.p });
-    const turn = narrate();
-    await until(() => m.count('fields') === 1);
+    const m = model(c, {});
+    await narrate();
     const at = noticeOf(c, NPC_EXPIRED_KIND);
-    assert.equal(at, 3, 'the notice sits right after the player message, before the rebuild');
-    await flush(10);
-    let doc = draw(c);
-    let card = mesEl(doc, at).querySelector('.worldscrawl_npcexpired');
-    assert.match(card.textContent, /Appearance rebuild for Hesk: working…/);
-    assert.equal(jobCards(doc).length, 0, 'no second card');
-    f.release(SCARRED);
-    await until(() => m.count('looks') === 1);
-    doc = draw(c);
-    card = mesEl(doc, at).querySelector('.worldscrawl_npcexpired');
-    assert.match(card.textContent, /Looks line for Hesk: working…/);
-    assert.doesNotMatch(card.textContent, /Appearance rebuild/);
-    l.release('{"looks":"a scarred landlady"}');
-    await turn;
-    doc = draw(c);
-    card = mesEl(doc, at).querySelector('.worldscrawl_npcexpired');
-    assert.doesNotMatch(card.textContent, /working|failed/);
+    assert.equal(at, 3, 'the notice sits right after the player message');
+    assert.equal(m.count('full') + m.count('notes') + m.count('other'), 0, 'deleted: expiry of a set is engine-only');
+    const doc = draw(c);
+    const card = mesEl(doc, at).querySelector('.worldscrawl_npcexpired');
+    assert.doesNotMatch(card.textContent, /Appearance rebuild|Looks line|working|failed/);
+    assert.equal(jobCards(doc).length, 0, 'no job card');
     assert.deepEqual(btns(card), ['Edit']);
-    assert.match(c.chat[at].mes, /Looks now: a scarred landlady/, 'the notice line has how she looks after the rebuild');
+    assert.match(c.chat[at].mes, /Looks now: a sturdy landlady with copper braids/, 'the notice line has assembled Looks');
+    assert.equal(npcAt(c.chat, c.chat.length - 1, [HESK], 'hesk', i => scene.npcClock(c.chat, i)).body, 'sturdy, a scar across her cheek');
 });
 
-test('Turn off on a kept change: the rebuild shows on the job card (her name, working), then goes', async () => {
+test('Turn off on a kept set is engine-only: no model, no job card; the remaining phrase stays', async () => {
     const { c } = boot();
     c.chat = heskChat();
     c.chat[2] = user('I look at her.'); // no wait: the gnoll is still on
-    const f = gate();
-    const m = model(c, { fields: () => f.p, looks: '{"looks":"a gnoll"}' });
+    const m = model(c, {});
     let doc = draw(c);
     const kept = mesEl(doc, 1).querySelectorAll('.worldscrawl_npcchange').find(x => /scar/.test(x.textContent));
     byText(kept, 'Turn off').click();
-    await until(() => m.count('fields') === 1);
-    await flush(10);
-    doc = draw(c);
-    const jobs = jobCards(doc);
-    assert.equal(jobs.length, 1);
-    assert.match(jobs[0].textContent, /Appearance rebuild for Hesk: working…/);
-    f.release('{"body":"a gnoll","outfit":"wool"}');
-    await until(() => m.count('looks') === 1);
     await flush(40);
     doc = draw(c);
-    assert.equal(jobCards(doc).length, 0);
+    assert.equal(jobCards(doc).length, 0, 'deleted: Turn off of a set does not start a rebuild');
+    assert.equal(m.count('full') + m.count('notes') + m.count('other'), 0);
+    assert.equal(npcAt(c.chat, c.chat.length - 1, [HESK], 'hesk', i => scene.npcClock(c.chat, i)).body, 'a gnoll frame');
 });
 
 test('a proposal\'s own rewrite shows on the proposal card (preparing), never a job card; a failure shows its reason there', async () => {
     const { c } = boot();
     c.chat = heskChat([]);
     c.chat[2] = user('I look at her.');
-    const cand = { token: 't1', epoch: 0, proposedLasts: null, kind: 'appearance', intent: 'paint on her face', fields: 'body', layer: {}, scope: 'light', phase: 'failed', lastingKey: '', liveKey: '', lastingPreview: null, livePreview: null };
-    c.chat[1].extra[NPC_KEY].push({ ...own('op', 'paint on her face', null), committed: null, candidate: cand });
+    const cand = { token: 't1', epoch: 0, proposedLasts: null, kind: 'appearance', op: 'full', target: 'appearance', intent: 'paint on her face', text: '', scope: 'full', phase: 'failed', lastingKey: '', liveKey: '', lastingPreview: null, livePreview: null };
+    c.chat[1].extra[NPC_KEY].push({ ...own('op', 'paint on her face', null, { op: 'full', target: 'appearance', text: '' }), committed: null, candidate: cand });
     let fail = false;
     const f = gate();
-    const m = model(c, { fields: () => (fail ? Promise.reject(new Error('backend down')) : f.p) });
+    const m = model(c, { full: () => (fail ? Promise.reject(new Error('backend down')) : f.p) });
     let doc = draw(c);
     let prop = mesEl(doc, 1).querySelector('.worldscrawl_npcpending');
     assert.match(prop.textContent, /did not resolve/);
     byText(prop, 'Check again').click();
-    await until(() => m.count('fields') === 1);
+    await until(() => m.count('full') === 1);
     await flush(10);
     doc = draw(c);
     prop = mesEl(doc, 1).querySelector('.worldscrawl_npcpending');
@@ -168,7 +154,7 @@ test('a proposal\'s own rewrite shows on the proposal card (preparing), never a 
     assert.equal(jobCards(doc).length, 0);
     fail = true;
     f.release(Promise.reject(new Error('backend down')));
-    await until(() => m.count('fields') >= 2);
+    await until(() => m.count('full') >= 2);
     await flush(60);
     doc = draw(c);
     prop = mesEl(doc, 1).querySelector('.worldscrawl_npcpending');
@@ -267,30 +253,17 @@ test('two place changes that wrote the same text run out together: one card, one
     assert.deepEqual(btns(mesEl(doc, at).querySelector('.worldscrawl_placeexpired')), [], 'the one card gives way to the kept change');
 });
 
-test('two of a person\'s changes run out together: one card for her, one status, one Check again; Edit saves one change naming both', async () => {
+test('two of a person\'s temporary sets run out together: one notice, no rebuild, Edit names both', async () => {
     const { c } = boot();
-    c.chat = heskChat([['og', 'turned into a gnoll'], ['oh', 'grew horns']]);
-    let fail = true;
-    const m = model(c, { fields: () => { if (fail) throw new Error('backend down'); return SCARRED; }, looks: '{"looks":"a scarred landlady"}' });
+    c.chat = heskChat([['og', 'turned into a gnoll', { text: 'a gnoll frame' }], ['oh', 'grew horns', { text: 'horns on her brow' }]]);
+    const m = model(c, {});
     await narrate();
-    assert.equal(m.count('fields'), 2, 'one rebuild (two tries)');
+    assert.equal(m.count('full') + m.count('notes') + m.count('other'), 0, 'deleted: expiry of a set is engine-only');
     const at = noticeOf(c, NPC_EXPIRED_KIND);
-    assert.equal(c.chat[at].extra.worldscrawl_notice_people.length, 2);
     let doc = draw(c);
     let cards = mesEl(doc, at).querySelectorAll('.worldscrawl_npcexpired');
-    assert.equal(cards.length, 1, 'one card for Hesk');
-    const sum = cards[0].querySelector('.worldscrawl_card_summary').textContent;
-    assert.match(sum, /Hesk: "turned into a gnoll" ran out/);
-    assert.match(sum, /Hesk: "grew horns" ran out/);
-    assert.equal((cards[0].textContent.match(/Appearance rebuild for Hesk failed/g) ?? []).length, 1);
-    assert.deepEqual(btns(cards[0]), ['Check again', 'Edit']);
-    assert.equal(jobCards(doc).length, 0);
-    fail = false;
-    byText(cards[0], 'Check again').click();
-    await until(() => m.count('fields') === 3 && !scene.appearJobs(c.chat[2]).length);
-    await flush(40);
-    doc = draw(c);
-    cards = mesEl(doc, at).querySelectorAll('.worldscrawl_npcexpired');
+    assert.equal(cards.length, 1, 'one card for her');
+    assert.doesNotMatch(cards[0].textContent, /Appearance rebuild|Check again|failed/);
     assert.deepEqual(btns(cards[0]), ['Edit']);
     byText(cards[0], 'Edit').click();
     await flush(20);
@@ -312,28 +285,23 @@ test('the collapse rule is one shared function: groups by any shared key, in ord
     assert.deepEqual(C.groupExpiries([{ k: ['a'] }, { k: ['b'] }, { k: ['a', 'b'] }], x => x.k).map(x => x.length), [3]);
 });
 
-test('a narrator wait kept on its card: the person notice comes at once and the rebuild after it runs on that reply, shown on the notice', async () => {
+test('a narrator wait kept on its card: the person notice comes at once; a set expiry is engine-only', async () => {
     const { c } = boot();
     const { proposeWait, keepWait } = await import('../../extension/waits.mjs');
     c.chat = heskChat();
     c.chat[2] = user('I sit down.');
     c.chat.push(reply('You wait as the hours pass.'));
     proposeWait(c.chat[3], { seconds: 7200, label: '2 hours', sleep: false, reason: 'waiting' });
-    const f = gate();
-    const m = model(c, { fields: () => f.p, looks: '{"looks":"a scarred landlady"}' });
-    const keeping = keepWait(3);
-    await until(() => m.count('fields') === 1);
+    const m = model(c, {});
+    await keepWait(3);
     const at = noticeOf(c, NPC_EXPIRED_KIND);
     assert.equal(at, 4, 'right after the reply that waited');
-    await flush(10);
-    let doc = draw(c);
-    assert.match(mesEl(doc, at).querySelector('.worldscrawl_npcexpired').textContent, /Appearance rebuild for Hesk: working…/);
+    const doc = draw(c);
+    const card = mesEl(doc, at).querySelector('.worldscrawl_npcexpired');
+    assert.ok(card);
+    assert.doesNotMatch(card.textContent, /Appearance rebuild|working|failed/);
+    assert.equal(m.count('full') + m.count('notes') + m.count('other'), 0, 'deleted: expiry of a set is engine-only');
     assert.equal(jobCards(doc).length, 0);
-    f.release(Promise.reject(new Error('backend down')));
-    await until(() => m.count('fields') === 2);
-    await keeping;
-    doc = draw(c);
-    assert.match(mesEl(doc, at).querySelector('.worldscrawl_npcexpired').textContent, /Appearance rebuild for Hesk failed/);
-    assert.ok(scene.appearJobs(c.chat[3]).some(j => j.status === 'failed'), 'stored on the reply');
-    assert.equal(jobCards(doc).length, 0);
+    assert.match(c.chat[at].mes, /Looks now: a sturdy landlady with copper braids/);
+    assert.equal(npcAt(c.chat, c.chat.length - 1, [HESK], 'hesk', i => scene.npcClock(c.chat, i)).body, 'sturdy, a scar across her cheek');
 });

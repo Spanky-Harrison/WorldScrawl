@@ -1,4 +1,4 @@
-// Check again on the expiry notice (a failed appearance rebuild after a temporary change ran out) and the small
+// Check again on the expiry notice (a failed uncached full rewrite after a temporary set ran out) and the small
 // "tracking…" / "tracked" marker under the latest reply, through the production paths: the generation interceptor,
 // the after-reply hook (onReplyForFlags), a swipe (onStorySwipe), the in-process map server, a stubbed model, and the
 // shared card layer's buttons.
@@ -23,7 +23,7 @@ await loadCalendar();
 
 const PROMPTS = JSON.parse(fs.readFileSync(new URL('../../plugin/prompts/default.json', import.meta.url), 'utf8'));
 const server = clientDir(path.dirname(RIVERTON));
-const HESK = { ok: true, id: 'hesk', name: 'Hesk', gist: 'landlady', looks: 'copper braids', body: 'sturdy', outfit: 'wool', file: 'hesk.json' };
+const HESK = { ok: true, id: 'hesk', name: 'Hesk', gist: 'a sturdy landlady with copper braids', looks: 'a sturdy landlady with copper braids', body: 'sturdy', outfit: 'wool', file: 'hesk.json' };
 const flush = (ms = 20) => new Promise(r => setTimeout(r, ms));
 
 globalThis.fetch = async (url, opts = {}) => {
@@ -58,17 +58,21 @@ const btns = root => root.querySelectorAll('.worldscrawl_card_btn').map(b => b.t
 const byText = (root, t) => root.querySelectorAll('.worldscrawl_card_btn').find(b => b.textContent === t);
 
 // ---- 1. Check again on the expiry notice
-/** Hesk: a gnoll for an hour, and a scar for good on top; then the player waits two hours (the gnoll runs out, so
- *  the scar has to be written again on her own body: one model call). */
+/** Hesk: a temporary set (a gnoll for an hour) and a lasting uncached full rewrite (the scar) on top; then the player
+ *  waits two hours. The set expires engine-only; the remaining full has no cache, so the expiry turn asks the model. */
 function heskChat() {
-    const own = (owner, intent, lasts) => ({ swipe: 0, type: 'npc_appearance', v: 2, id: 'hesk', intent, owner, start: 0, lasts, contentId: `c_${owner}`, candidate: null,
-        identity: { owner, message: 'm', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, committed: { kind: 'appearance', intent, fields: 'body', layer: {} } });
+    const own = (owner, intent, lasts, extra = {}) => {
+        const op = extra.op || 'set', target = extra.target || 'appearance.notes', text = extra.text ?? intent;
+        return { swipe: 0, type: 'npc_appearance', v: 2, id: 'hesk', intent, op, target, text, owner, start: 0, lasts, contentId: `c_${owner}`, candidate: null,
+            identity: { owner, message: 'm', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, committed: { kind: 'appearance', intent, op, target, text } };
+    };
     return [
         user('I step into the inn.', { worldscrawl_move: { to: TAVERN } }),
         { ...reply('A flash: Hesk turns into a gnoll, and a beam scars her cheek.'), extra: { worldscrawl_mid: 'm', [NPC_KEY]: [
-            { swipe: 0, ...createStamp('hesk', { name: 'Hesk', gist: 'landlady', looks: 'copper braids', body: 'sturdy', outfit: 'wool' }) },
+            { swipe: 0, ...createStamp('hesk', { name: 'Hesk', gist: 'a sturdy landlady with copper braids', looks: 'a sturdy landlady with copper braids', body: 'sturdy', outfit: 'wool' }) },
             { swipe: 0, type: 'npc_appear', v: 2, id: 'hesk', at: TAVERN },
-            own('og', 'turned into a gnoll', 60), own('os', 'a scar across her cheek', null),
+            own('og', 'turned into a gnoll', 60, { text: 'a gnoll frame' }),
+            own('os', 'a scar across her cheek', null, { op: 'full', target: 'appearance', text: '' }),
         ] } },
         user('I [wait] two hours.', { worldscrawl_wait: { seconds: 7200 } }),
     ];
@@ -79,11 +83,10 @@ test('a failed rebuild after an expiry: the notice shows the failure and Check a
     let fail = true, calls = 0;
     c.generateRaw = async args => {
         const p = String(args?.prompt ?? '');
-        if (/Looks line/.test(p)) return '{"looks":"a scarred landlady"}';
         if (isTrackerCall(args)) return '{"place": null, "people": [], "wait": null}';
         calls++;
         if (fail) throw new Error('backend down');
-        return '{"body":"sturdy, a scar across her cheek","outfit":"wool"}';
+        return '{"appearance":{"gist":"a scarred landlady","notes":"sturdy, a scar across her cheek"},"outfit":{"note":"wool"}}';
     };
     await globalThis.worldscrawlInterceptor([], 0, () => {}, 'normal');
     assert.equal(calls, 2, 'the rebuild was asked (two tries) and failed');
