@@ -614,8 +614,5 @@ export async function askSplitFeatures({ name = '', notes = '', features = {} } 
     } });
 }
 
-/** Looks is engine-assembled (M2); there is no looks_summary call. */
-async function ensureLooks() {}
-
 
 export { personOps, writeCompose, setJob, clearJob, exhausted };
