@@ -477,7 +477,8 @@ const HAS_ARTICLE = /^(?:the|a|an|his|her|their|its|one|some)\s/i;
 /**
  * Who a saved person is, for the line after the not-found line: {role, the} or null. The role is their identity.role (v2),
  * else their unknownAs, then their work place (workPlaceOf: read from the schedule entries, highest importance then entry
- * order; a room or area by its building's label, off-map text as written). No " of X" when it already names that place.
+ * order; a room or area by its building's label, off-map text as written). No " of X" when it already names that place
+ * or already says where (" of "/" at ").
  * `the`: a bare identity.role ("landlady of the Drowned Rat"), drawn with narration.npc_identity_the ("Hesk is the …").
  * null when there is neither or the player does not know the name yet (the not-found line already calls them by the unknownAs).
  */
@@ -489,7 +490,8 @@ export function identityRole(p) {
     const work = Npc.workPlaceOf(p.schedule ?? []);
     const place = !work ? '' : work.kind === 'offmap' ? work.value : buildingLabel(work.value);
     const lc = t => t.toLowerCase();
-    if (!place || lc(as).includes(lc(place).replace(/^the\s+/, '')) || lc(place).includes(lc(as).replace(/^the\s+/, ''))) return { role: as, the };
+    // No suffix when the role already says where ("landlady of the Drowned Rat"): an authored role is never doubled.
+    if (!place || /\s(?:of|at)\s/i.test(as) || lc(as).includes(lc(place).replace(/^the\s+/, '')) || lc(place).includes(lc(as).replace(/^the\s+/, ''))) return { role: as, the };
     return { role: `${as} of ${place.replace(/^The\s/, 'the ')}`, the };
 }
 /** The not-found line and, when the player knows who they are, one identity line, for each person a [find] turned down. */

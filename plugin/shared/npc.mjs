@@ -704,7 +704,8 @@ export function workPlaceOf(schedule) {
         const r = IMPORTANCE_RANK[e.importance] ?? IMPORTANCE_RANK.normal;
         if (isMight(e)) {
             if (e.importance !== 'high') return;
-            const top = (e.options ?? []).filter(o => o && !isNowhere(o.text)).reduce((a, o) => (!a || (o.share ?? 0) > (a.share ?? 0) ? o : a), null);
+            const opts = e.options ?? readMightEntry(e).entry?.options ?? []; // raw entries (a stamp, a file) carry no parsed table
+            const top = opts.filter(o => o && !isNowhere(o.text)).reduce((a, o) => (!a || (o.share ?? 0) > (a.share ?? 0) ? o : a), null);
             if (top) rows.push({ kind: 'place', value: top.text, entry: e, index: i, r });
             return;
         }
@@ -727,7 +728,7 @@ export function scheduleLine(schedule, { nameOf = a => a } = {}) {
     const work = workPlaceOf(list);
     if (!work) return `(${count})`;
     const same = list.filter(e => !e.broken && (e.importance ?? 'normal') === (work.entry.importance ?? 'normal')
-        && (isMight(e) ? e === work.entry || (e.options ?? []).some(o => o.text === work.value) : (e.place ?? (offmapText(e.near ?? '') ?? e.near)) === work.value));
+        && (isMight(e) ? e === work.entry || (e.options ?? readMightEntry(e).entry?.options ?? []).some(o => o.text === work.value) : (e.place ?? (offmapText(e.near ?? '') ?? e.near)) === work.value));
     const first = same[0] ?? work.entry, last = same.at(-1) ?? work.entry;
     const hours = first.from && last.to ? ` ${first.from}–${last.to}` : '';
     const where = work.kind === 'offmap' ? work.value : (nameOf(work.value) || work.value);
