@@ -189,3 +189,69 @@ test('normalizeAppearanceItem: fields/scope leftovers, intent as text, passing m
     assert.equal(moment.text, '');
     assert.equal(moment.target, 'appearance.notes');
 });
+
+test('fullSetKey is the full ops only: a later set or an expiring set does not change the key', () => {
+    const full = { op: 'full', intent: 'turned into a gnoll', start: 0, lasts: 240 };
+    const hair = set('hair', 'soaked and plastered', 10, 60);
+    const eyes = set('eyes', 'bright gold', 20, 120);
+    const addOn = add('hair', 'tied back', 15, 30);
+    assert.equal(fullSetKey([full, hair]), fullSetKey([full]));
+    assert.equal(fullSetKey([full, eyes]), fullSetKey([full]));
+    assert.equal(fullSetKey([full, hair, addOn]), fullSetKey([full]));
+    assert.notEqual(fullSetKey([full]), fullSetKey([{ ...full, intent: 'turned into a centaur' }]));
+});
+
+const GNOLL = { gist: 'a hyena-headed woman', notes: 'a furred gnoll', features: { hair: 'a dark mane', eyes: 'amber' } };
+
+test('pending-card cache: an approved full then a later temporary hair set stays a cache hit; when the set expires the transformation is still visible, not the base', () => {
+    const full = { op: 'full', intent: 'turned into a gnoll', start: 0, lasts: 240 };
+    const hair = set('hair', 'soaked and plastered', 10, 60);
+    // Cache written the way production writes it: fullSetKey of the ops present at write time.
+    const writtenWithSet = { [fullSetKey([full, hair])]: { appearance: GNOLL } };
+    const during = composeAppearance(HESK, [full, hair], { elapsed: 10 + 30 * 60, caches: writtenWithSet, person: HESK });
+    assert.equal(during.needsModel, false, 'a later set does not miss the cache');
+    assert.equal(during.how, 'reuse');
+    assert.equal(during.appearance.gist, 'a hyena-headed woman');
+    assert.equal(featureText(during.appearance.features.hair), 'soaked and plastered');
+
+    const after = composeAppearance(HESK, [full, hair], { elapsed: 10 + 60 * 60, caches: writtenWithSet, person: HESK });
+    assert.equal(after.needsModel, false, 'an expiring set does not bust the cache');
+    assert.equal(after.how, 'reuse');
+    assert.equal(after.appearance.gist, 'a hyena-headed woman', 'the transformation stays; the view does not fall back to the base');
+    assert.equal(featureText(after.appearance.features.hair), 'a dark mane', 'hair returns to the full payload, not the base copper braids');
+    assert.doesNotMatch(after.looks, /copper braids/);
+});
+
+test('pending-card cache: an unrelated later eyes set does not need a second rewrite', () => {
+    const full = { op: 'full', intent: 'turned into a gnoll', start: 0, lasts: 240 };
+    const eyes = set('eyes', 'bright gold', 20, 120);
+    const cache = { [fullSetKey([full])]: { appearance: GNOLL } };
+    const later = composeAppearance(HESK, [full, eyes], { elapsed: 20 + 10 * 60, caches: cache, person: HESK });
+    assert.equal(later.needsModel, false, 'a later eyes set does not trigger a second call');
+    assert.equal(later.how, 'reuse');
+    assert.equal(later.appearance.gist, 'a hyena-headed woman');
+    assert.equal(featureText(later.appearance.features.eyes), 'bright gold');
+});
+
+test('replay explicitResult: an approved full then a later temporary set, then that set expiring, keeps the transformation with no model', async () => {
+    const { explicitResult } = await import('../../extension/replay.mjs');
+    const full = { op: 'full', intent: 'turned into a gnoll', start: 0, lasts: 240, result: { appearance: GNOLL } };
+    const hair = set('hair', 'soaked and plastered', 10, 60);
+    const during = explicitResult(HESK, [full, hair]);
+    assert.ok(during, 'explicitResult is replayable while the set is active');
+    assert.equal(during.appearance.gist, 'a hyena-headed woman');
+    assert.equal(featureText(during.appearance.features.hair), 'soaked and plastered');
+    assert.match(during.looks, /soaked and plastered/);
+
+    const after = explicitResult(HESK, [full]); // the set has expired; liveOps would drop it
+    assert.ok(after, 'explicitResult is replayable after the set expires; no model');
+    assert.equal(after.appearance.gist, 'a hyena-headed woman', 'the transformation stays');
+    assert.equal(featureText(after.appearance.features.hair), 'a dark mane', 'hair returns to the full payload, not the base');
+    assert.doesNotMatch(after.looks, /copper braids/);
+
+    const eyes = set('eyes', 'bright gold', 20, 120);
+    const later = explicitResult(HESK, [full, eyes]);
+    assert.ok(later, 'a later eyes set does not make explicitResult need a model');
+    assert.equal(later.appearance.gist, 'a hyena-headed woman');
+    assert.equal(featureText(later.appearance.features.eyes), 'bright gold');
+});

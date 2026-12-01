@@ -90,3 +90,49 @@ test('an unknown tracker target falls back to notes and warns', async () => {
     const warns = c.chat[0].extra.worldscrawl_npcwarn ?? [];
     assert.match(warns[0]?.text ?? '', /unknown target "fins"/);
 });
+
+function heskRec() {
+    return { ok: true, ...DRESSED, looks: DRESSED.appearance.gist, body: DRESSED.appearance.notes, outfit: DRESSED.outfit.note, worn: DRESSED.outfit.worn, carried: DRESSED.outfit.carried };
+}
+const ownerOn = (c, i = 0) => (c.chat[i].extra[NPC_KEY] ?? []).find(s => s.type === 'npc_appearance' && s.candidate);
+const rebuildAsks = calls => calls.filter(a => /full-scope rewrite/.test(String(a.prompt ?? '')));
+
+test('an approved full, then a later temporary set, then that set expiring: 0 extra model calls and the transformation stays; a later eyes set does not ask again', async () => {
+    const { c, calls } = boot();
+    c.generateRaw = async args => {
+        calls.push(args);
+        return '{"appearance":{"gist":"a hyena-headed woman","notes":"a furred gnoll","features":{"hair":"a dark mane","eyes":"amber"}},"outfit":{"note":"a dusty pelt"}}';
+    };
+    await applyTrackerResult(0, { place: null, wait: null, people: [{ id: 'hesk', action: 'appearance', op: 'full', target: 'appearance', intent: 'turned into a gnoll' }] });
+    const gnoll = ownerOn(c, 0);
+    assert.equal(gnoll?.candidate?.phase, 'review');
+    assert.equal(rebuildAsks(calls).length, 1, 'the uncached full is asked once');
+    assert.match(rebuildAsks(calls)[0].prompt, /turned into a gnoll/);
+    assert.ok(decideNpc(c.chat, gnoll.identity, gnoll.decisionRev, 'approve', { token: gnoll.candidate.token, elapsed: 0 }).ok);
+
+    c.chat.push({ mes: 'Rain soaks her mane.', is_user: false, swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_mid: 'm3' } });
+    await applyTrackerResult(1, { place: null, wait: null, people: [{ id: 'hesk', action: 'appearance', op: 'set', target: 'hair', text: 'soaked and plastered', lasts: '1h' }] });
+    const hair = ownerOn(c, 1);
+    assert.equal(hair?.candidate?.phase, 'review', 'the hair set is a pending card');
+    assert.equal(rebuildAsks(calls).length, 1, 'the hair set does not ask a second rewrite');
+    assert.equal(rebuildAsks(calls).every(a => !/soaked and plastered/.test(String(a.prompt ?? ''))), true, 'set intents are not in the full-rewrite prompt');
+    assert.equal(hair.candidate.livePreview.appearance?.gist ?? hair.candidate.livePreview.looks, 'a hyena-headed woman', 'pending card: the transformation is still visible');
+    assert.equal(hair.candidate.lastingPreview.appearance?.gist ?? hair.candidate.lastingPreview.looks, 'a hyena-headed woman');
+    assert.ok(decideNpc(c.chat, hair.identity, hair.decisionRev, 'approve', { token: hair.candidate.token, elapsed: 10 }).ok);
+
+    const mid = npcAt(c.chat, 1, [heskRec()], 'hesk', () => ({ elapsed: 10 }));
+    assert.equal(mid.appearance?.gist ?? mid.looks, 'a hyena-headed woman');
+    assert.match(mid.looks, /soaked and plastered/);
+
+    const expired = npcAt(c.chat, 1, [heskRec()], 'hesk', () => ({ elapsed: 10 + 3600 }));
+    assert.equal(rebuildAsks(calls).length, 1, 'expiry does not ask a rewrite');
+    assert.equal(expired.appearance?.gist ?? expired.looks, 'a hyena-headed woman', 'after the set expires the transformation is still visible, not the base');
+    assert.doesNotMatch(expired.looks, /soaked and plastered/);
+    assert.doesNotMatch(expired.looks, /copper braids/);
+
+    c.chat.push({ mes: 'Her eyes flash gold.', is_user: false, swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_mid: 'm4' } });
+    const asksBeforeEyes = rebuildAsks(calls).length;
+    await applyTrackerResult(2, { place: null, wait: null, people: [{ id: 'hesk', action: 'appearance', op: 'set', target: 'eyes', text: 'bright gold', lasts: '2h' }] });
+    assert.equal(rebuildAsks(calls).length, asksBeforeEyes, 'an unrelated later eyes set does not trigger a second call');
+    assert.equal(rebuildAsks(calls).length, 1);
+});
