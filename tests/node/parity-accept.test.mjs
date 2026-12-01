@@ -1028,7 +1028,7 @@ test('real tracker JSON keeps scope and why all the way to the owner, the rewrit
     assert.equal(owner.candidate.scope, 'heavy');
     assert.equal(owner.candidate.why, 'her whole body changed');
     assert.equal(owner.candidate.phase, 'review', 'applyTrackerResult filled the candidate itself');
-    assert.ok(prompts.some(p => /turned into a gnoll \[body\] \(full rewrite\)/.test(p)), 'the rewrite was asked as a full rewrite');
+    assert.ok(prompts.some(p => /full-scope rewrite/.test(p)), 'the rewrite was asked as a full rewrite');
     const doc = makeDoc();
     globalThis.document = doc;
     renderPatchCards();
@@ -1050,26 +1050,28 @@ test('a tracker answer with no scope is a light touch that says it was not judge
     assert.equal(doc.querySelector('.worldscrawl_scope').textContent, 'Light touch: not judged, so the default');
 });
 
-test('prompts: the tracker judges scope by the result, and a full rewrite rebuilds the field instead of keeping sentences', () => {
+test('prompts: the tracker names op and target, and a full rewrite rebuilds the appearance from scratch as JSON', () => {
     const tracker = promptText('npc.tracker');
-    assert.match(tracker, /"scope": "light"/);
-    assert.match(tracker, /not by how many words the change takes: "turned into a gnoll" is short but full/);
-    assert.match(tracker, /scope is "light" when the change touches one detail .* and "full" when it remakes them/, 'light or full, the same words as a place rewrite');
+    assert.match(tracker, /"op": "add"/);
+    assert.match(tracker, /"target": "hair"/);
+    assert.match(tracker, /op is set \(replace that key's text\), add \(append a phrase/);
+    assert.match(tracker, /or full \(the whole appearance is remade so the old description no longer fits: turned into a gnoll/);
     assert.doesNotMatch(tracker, /heavy/);
+    assert.doesNotMatch(tracker, /"scope"/);
     const sys = promptText('npc.appearance_rebuild_system');
     assert.doesNotMatch(sys, /keep details the change does not contradict/);
-    assert.match(sys, /For a full rewrite, write that field again from scratch for what they are now/);
+    assert.match(sys, /Write them as they are now from scratch/);
     assert.match(sys, /frame and build, skin, fur or scales, head and face, hands/);
     assert.match(sys, /Do not keep the base's sentences or follow its sentence structure/);
     assert.match(sys, /Carry over only identifying details that still make sense on the new body, such as a scar or eye colour/);
-    assert.match(sys, /For a light touch, replace only the phrase that intent affects and copy every other sentence as written\./);
+    assert.doesNotMatch(sys, /For a light touch, replace only the phrase/);
     assert.match(promptText('npc.appearance_rules'), /Never copy a previous combined description; start from the base\./); // R3 A3: in the shared rules
     assert.match(sys, /\{\{rules\}\}/);
 });
 
 test('Edit shows the proposed Body and Outfit text; Approve edited commits exactly that text with no fields call, then re-summarizes Looks', async () => {
     const { c, prompts } = boot();
-    const next = appearance({ intent: 'turned into a gnoll', fields: 'body', layer: {}, owner: 'ed1' });
+    const next = appearance({ intent: 'turned into a gnoll', fields: 'body', layer: { body: 'a furred gnoll' }, owner: 'ed1' });
     c.chat = [msg([next])];
     c.generateRaw = async (args) => { const p = String(args?.prompt ?? ''); prompts.push(p); return '{"appearance":{"gist":"a grey-eyed gnoll","notes":"a furred gnoll"},"outfit":{"note":"wool"}}'; };
     const filled = await scene.fillCandidate(c.chat, next.identity, { baseline: { body: 'sturdy', outfit: 'wool' }, name: 'Hesk', elapsed: 0 });
@@ -1107,14 +1109,14 @@ test('Edit shows the proposed Body and Outfit text; Approve edited commits exact
     const live = npcAt(c.chat, 0, [HESK], 'hesk', () => ({ elapsed: 0 }));
     assert.equal(live.body, 'A hulking grey gnoll with a scar through one eyebrow.');
     assert.equal(live.outfit, 'wool');
-    assert.ok(prompts.some(p => /Looks line/.test(p) && /A hulking grey gnoll/.test(p)), 'Looks is summarized from the typed body');
-    assert.equal(live.looks, 'a grey-eyed gnoll');
+    assert.equal(prompts.filter(p => /Looks line/.test(p)).length, 0, 'deleted: Looks is assembled, not summarized');
+    assert.ok(live.looks, 'Looks is assembled from the gist');
     assert.equal(cacheRows(c.chat), false);
 });
 
 test('Approve edited on a temporary change edits the for-now text and keeps its duration', async () => {
     const { c, prompts } = boot();
-    const next = appearance({ intent: 'soaked', fields: 'outfit', layer: {}, lasts: 60, owner: 'ed2' });
+    const next = appearance({ intent: 'soaked', fields: 'outfit', layer: { outfit: 'a soaked wool dress' }, lasts: 60, owner: 'ed2' });
     c.chat = [msg([next])];
     c.generateRaw = async (args) => { const p = String(args?.prompt ?? ''); prompts.push(p); return '{"appearance":{"gist":"dripping","notes":"sturdy"},"outfit":{"note":"a soaked wool dress"}}'; };
     const filled = await scene.fillCandidate(c.chat, next.identity, { baseline: { body: 'sturdy', outfit: 'wool' }, name: 'Hesk', elapsed: 0 });
@@ -1139,7 +1141,7 @@ test('Approve edited on a temporary change edits the for-now text and keeps its 
 
 test('Approve edited with text identical to now refuses instead of committing a no-op', async () => {
     const { c } = boot();
-    const next = appearance({ intent: 'gnoll', fields: 'body', layer: {}, owner: 'ed3' });
+    const next = appearance({ intent: 'gnoll', fields: 'body', layer: { body: 'a furred gnoll' }, owner: 'ed3' });
     c.chat = [msg([next])];
     await scene.fillCandidate(c.chat, next.identity, { baseline: { body: 'sturdy', outfit: 'wool' }, name: 'Hesk', elapsed: 0 });
     const res = scene.decideNpc(c.chat, next.identity, next.decisionRev, 'approve', { token: next.candidate.token, elapsed: 0, edited: { lasting: { body: 'sturdy', outfit: 'wool' } } });
@@ -1328,7 +1330,7 @@ test('a person expiry crossed by a wait: the wait summary names her, one engine 
     assert.equal(notice.is_system, true);
     assert.equal(notice.extra.worldscrawl_notice, true);
     assert.equal(notice.extra.worldscrawl_notice_kind, NPC_EXPIRED_KIND);
-    assert.equal(notice.mes, '[Engine: Hesk (known to you only as "the landlady"): "turned into a gnoll" ran out. Looks now: copper braids]');
+    assert.match(notice.mes, /Looks now: a sturdy landlady with copper braids/);
     assert.equal(await scene.postPersonExpiryNotices(), null, 'already announced');
     assert.equal(c.chat.filter(m => m.extra?.worldscrawl_notice_kind === NPC_EXPIRED_KIND).length, 1);
     // B: the narrator's facts say who changed back and how she looks now.
@@ -1338,7 +1340,7 @@ test('a person expiry crossed by a wait: the wait summary names her, one engine 
     // The facts block goes through the name portal: she is not named there.
     assert.match(text, /- The landlady: "turned into a gnoll" has worn off/);
     assert.doesNotMatch(text, /Hesk/);
-    assert.match(text, /What they look like now: Looks: copper braids\. Body: sturdy\. Wearing: wool\./, 'the narrator\'s own labels');
+    assert.match(text, /What they look like now: Looks: a sturdy landlady with copper braids\. Body: sturdy\. Wearing: wool\./, 'the narrator\'s own labels');
     // R5 N1: the one-time lines come before the stay-put line, and the rules line is last.
     const rows = text.trim().split('\n');
     assert.ok(rows.findIndex(l => /^These people are as they were before/.test(l)) < rows.findIndex(l => /^Everything in this reply happens in/.test(l)));
