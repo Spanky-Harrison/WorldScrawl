@@ -265,11 +265,9 @@ export function opActive(op, elapsed = null) {
 
 /** Stable cache key for the active full-scope set only (npc_appearance_cache). */
 export function fullSetKey(ops) {
-    const fulls = (ops ?? []).filter(o => o && o.op === 'full').map(o => String(o.intent ?? o.text ?? '').trim().toLowerCase()).filter(Boolean);
-    // Sets that were inputs to the rewrite are part of the key (so a set ending misses the cache).
-    // Adds compose on top of a cached full and must not bust it.
-    const sets = (ops ?? []).filter(o => o && o.op === 'set').map(o => `set|${o.target}|${String(o.intent ?? o.text ?? '').trim().toLowerCase()}`);
-    return [...fulls, ...sets].join('||');
+    // Full ops only. Sets and adds are applied by the engine on top of the cached payload;
+    // putting them in the key would miss the cache when a set expires or a later set arrives.
+    return (ops ?? []).filter(o => o && o.op === 'full').map(o => String(o.intent ?? o.text ?? '').trim().toLowerCase()).filter(Boolean).join('||');
 }
 
 /** Looks: the gist (or fallback) plus up to 3 modifier phrases. No model call. */
