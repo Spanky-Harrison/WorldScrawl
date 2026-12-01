@@ -558,7 +558,7 @@ export function readRecordFields(raw, { file = 'npc', fail = () => {}, warn = ()
     // Patterns are engine-only (t508u): a pattern key anywhere in the file, or in a schedule entry, is an error naming the rule.
     for (const k of PATTERN_KEYS) if (raw[k] !== undefined) fail(`${file}: "${k}" is not a cast file key (${PATTERN_RULE})`);
     for (const [k, home] of Object.entries(V1_KEYS)) if (raw[k] !== undefined) fail(`${file}: "${k}" is a v1 key; v2 writes ${home}`);
-    for (const k of Object.keys(raw)) if (!FILE_KEYS.includes(k) && !PATTERN_KEYS.includes(k) && !V1_KEYS[k]) warn(`${file}: unknown field "${k}" (ignored)`);
+    for (const k of Object.keys(raw)) if (!FILE_KEYS.includes(k) && !PATTERN_KEYS.includes(k) && !V1_KEYS[k]) warn(`${file}: unknown field "${k}" (ignored${k === 'seen_at' ? '; use a "might" schedule entry instead' : ''})`);
     const unknownAs = text(raw, 'unknownAs', 80, 'unknownAs');
     const pronouns = text(raw, 'pronouns', CAPS.pronouns, 'pronouns');
     const kind = text(raw, 'kind', CAPS.kind, 'kind');

@@ -102,12 +102,16 @@ const ITEM_TEXT = ['garment', 'text', 'color', 'material', 'note', 'where'];
 const itemRow = x => {
     const row = Object.fromEntries(ITEM_TEXT.map(k => [k, s(x?.[k])]));
     const rest = Object.fromEntries(Object.entries(x ?? {}).filter(([k]) => !ITEM_TEXT.includes(k)).map(([k, v]) => [k, JSON.parse(JSON.stringify(v))]));
-    return { ...row, rest };
+    return { ...row, rest, order: Object.keys(x ?? {}) };
 };
+/** The row back as a file item, its keys in the order the file had them (an unchanged save is byte-identical). */
 const itemFromRow = r => {
-    const out = { ...(r?.rest ?? {}) };
-    for (const k of ITEM_TEXT) if (s(r?.[k])) out[k] = s(r[k]);
-    return out.garment || out.text ? out : null;
+    const got = { ...(r?.rest ?? {}) };
+    for (const k of ITEM_TEXT) if (s(r?.[k])) got[k] = s(r[k]);
+    if (!got.garment && !got.text) return null;
+    const out = {};
+    for (const k of r?.order ?? []) if (k in got) out[k] = got[k];
+    return Object.assign(out, got);
 };
 export const ITEM_FIELDS = ITEM_TEXT;
 export function formFromRecord(rec = null) {

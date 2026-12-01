@@ -22,7 +22,7 @@ import { NPC_EXPIRED_KIND, changeLabel } from './npcexpiry.mjs';
 import { reviewFields } from './replay.mjs';
 import { placeExpiryTurn } from './placerevert.mjs';
 import { busyLines, onCallChange, onWorkChange, workingOn } from './work.mjs';
-import { prefetchSchedule, scheduleErrors, scheduleFields, scheduleView, scheduleWarnings } from './schedulepick.mjs';
+import { placeName, prefetchSchedule, scheduleErrors, scheduleFields, scheduleView, scheduleWarnings } from './schedulepick.mjs';
 
 // ---- Waiting and sleeping: time passes without moving. The seconds are stamped on a message (WAIT_KEY) exactly like
 // a move's travel time, so the clock counts them, deleting the message undoes them and swipes keep them. Triggers:
@@ -304,7 +304,7 @@ function personNoteEl(msg, id, s, who) {
     // A kept schedule is entries only (no pick): it is edited in the Cast pane's schedule grid, never on this card.
     else if (NOTE_FIELD[s.type] && editing) { const [k, label] = NOTE_FIELD[s.type]; fields = [{ key: k, label, value: s[k] ?? '', kind: 'text', cls: 'worldscrawl_note_text' }]; }
     if (pending) rows = [{ field: 'text', label: 'Fact', before: '', after: s.text ?? '' }];
-    const title = pending ? `Lasting change for ${who}: ${s.text}` : s.off ? `Character change turned off: ${stampSummary(s, who)}` : `Character changed here: ${stampSummary(s, who)}`;
+    const title = pending ? `Lasting change for ${who}: ${s.text}` : s.off ? `Character change turned off: ${stampSummary(s, who, { nameOf: placeName })}` : `Character changed here: ${stampSummary(s, who, { nameOf: placeName })}`;
     const desc = C.personNote({ key, state: pending ? 'review' : s.off ? 'off' : 'kept', title, who, editing, editable: !s.off && (pending || s.type === 'npc_create' || !!NOTE_FIELD[s.type]), fields: s.off ? [] : fields, rows, tag: s.type === 'npc_create' ? 'new person' : 'person', invented });
     return drawCard(desc, 'personNote', ticketFor('personNote', { id, msg, s, key }));
 }
@@ -342,7 +342,7 @@ function personKeptEl(msg, id, s, who) {
         fields = String(s.committed?.fields || 'body,outfit').split(',').map(f => f.trim()).filter(f => f === 'body' || f === 'outfit')
             .map(f => ({ key: f, label: label(f), value: at?.[f] ?? '', cls: 'worldscrawl_npc_text', data: { part: s.lasts > 0 ? 'live' : 'lasting', field: f } }));
     }
-    const text = s.off ? `Character change turned off: ${stampSummary(s, who)}` : `Character changed here: ${stampSummary(s, who)}`;
+    const text = s.off ? `Character change turned off: ${stampSummary(s, who, { nameOf: placeName })}` : `Character changed here: ${stampSummary(s, who, { nameOf: placeName })}`;
     return drawCard(C.personKept({ key, state: s.off ? 'off' : 'kept', text, editing, field: C.personField(base ? [s.committed?.field] : String(s.committed?.fields || 'body,outfit').split(',')), intent: s.committed?.intent ?? '', hasIntent: !base, fields }), 'person', ticketFor('person', { msg, s, who }));
 }
 

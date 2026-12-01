@@ -63,7 +63,8 @@ function swipeOk(msg, identity) {
 }
 
 export function policyFor(type) {
-    const edit = ['npc_fact', 'npc_memory', 'npc_disposition', 'npc_create', 'npc_found', 'npc_appearance', 'npc_baseline', 'npc_schedule'];
+    // A kept npc_schedule has no Edit (LD-7 M1): its entries are edited in the Cast pane grid only.
+    const edit = ['npc_fact', 'npc_memory', 'npc_disposition', 'npc_create', 'npc_found', 'npc_appearance', 'npc_baseline'];
     const approve = ['npc_fact', 'npc_appearance', 'npc_baseline'];
     return {
         approve: approve.includes(type),

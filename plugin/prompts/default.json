@@ -2853,7 +2853,7 @@
       "group": "narration",
       "piece": true,
       "locked": "A label in the people-here block; the game fills the text from the cast and the stamps.",
-      "text": "Pronouns: {{pronouns}}",
+      "text": "Pronouns: {{pronouns}}.",
       "placeholders": [
         {
           "name": "pronouns"
@@ -2867,7 +2867,7 @@
       "group": "narration",
       "piece": true,
       "locked": "A label in the people-here block; the game fills the text from the cast and the stamps.",
-      "text": "Kind: {{kind}}",
+      "text": "Kind: {{kind}}.",
       "placeholders": [
         {
           "name": "kind"
@@ -2881,7 +2881,7 @@
       "group": "narration",
       "piece": true,
       "locked": "A label in the people-here block; the game fills the text from the cast and the stamps.",
-      "text": "Role: {{role}}",
+      "text": "Role: {{role}}.",
       "placeholders": [
         {
           "name": "role"
@@ -2895,7 +2895,7 @@
       "group": "narration",
       "piece": true,
       "locked": "A label in the people-here block; the game fills the text from the cast and the stamps.",
-      "text": "Who: {{gist}}",
+      "text": "Who: {{gist}}.",
       "placeholders": [
         {
           "name": "gist"
@@ -2923,7 +2923,7 @@
       "group": "narration",
       "piece": true,
       "locked": "A label in the people-here block; the game fills the text from the cast and the stamps.",
-      "text": "Features: {{features}}",
+      "text": "Features: {{features}}.",
       "placeholders": [
         {
           "name": "features"
@@ -3101,7 +3101,7 @@
       "group": "narration",
       "piece": true,
       "locked": "A label in the people-here block; the game fills the text from the cast and the stamps.",
-      "text": "Also true: {{facts}}",
+      "text": "Also true: {{facts}}.",
       "placeholders": [
         {
           "name": "facts"
