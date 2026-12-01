@@ -31,7 +31,7 @@ const flush = (ms = 30) => new Promise(r => setTimeout(r, ms));
 
 // ---- the cast: guards who share a label, each always at one place (or off the map near one).
 const guard = (id, name, place, extra = {}) => ({
-    id, name, unknownAs: 'a guard', identity: { gist: `${name}, a town guard.` },
+    schema: 2, id, name, unknownAs: 'a guard', identity: { gist: `${name}, a town guard.` },
     schedule: [{ place, activity: 'standing guard', from: '00:00', to: '23:59', importance: 'high' }], ...extra,
 });
 const BRAN = (place = SQUARE) => guard('guard_a', 'Bran', place);
