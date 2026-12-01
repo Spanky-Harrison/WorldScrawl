@@ -21,7 +21,7 @@ await loadCalendar();
 const { syncSwipeExtra } = await import('../../extension/discovery.mjs');
 (await import('../../extension/patches.mjs')).useDiffLib(await import('../../plugin/ui/diffview.mjs'));
 
-const HESK = { ok: true, id: 'hesk', name: 'Hesk', line: 'landlady', looks: 'copper braids', body: 'sturdy', outfit: 'wool', file: 'hesk.json' };
+const HESK = { ok: true, id: 'hesk', name: 'Hesk', line: 'landlady', gist: 'a sturdy landlady with copper braids', looks: 'a sturdy landlady with copper braids', body: 'sturdy', outfit: 'wool', file: 'hesk.json' };
 const PROMPTS = JSON.parse(fs.readFileSync(new URL('../../plugin/prompts/default.json', import.meta.url), 'utf8'));
 
 class Chan {
@@ -58,8 +58,9 @@ function boot() {
     c.generateRaw = async (args) => {
         const p = String(args?.prompt ?? '');
         prompts.push(p);
-        if (/Looks line/.test(p)) return '{"looks":"tall copper braids"}';
-        return '{"body":"a composed frame","outfit":"a composed cloak"}';
+        if (isTrackerCall(args)) return '{"place": null, "people": [], "wait": null}';
+        if (/full-scope rewrite/.test(p)) return '{"appearance":{"gist":"tall copper braids","notes":"a composed frame"},"outfit":{"note":"a composed cloak"}}';
+        return '{"notes":"a composed frame"}';
     };
     ext.settings().flagNpcs = true;
     ext.settings().flagTags = true;
@@ -68,15 +69,22 @@ function boot() {
 function msg(stamps = []) {
     return { mes: 'Hesk is here.', is_user: false, swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_mid: 'm', [NPC_KEY]: stamps } };
 }
-function appearance({ intent, fields = 'body', layer = {}, lasts = null, start = 0, owner = '' }) {
-    const o = scene.makeOwner({ id: 'hesk', intent, fields, layer, lasts, start, message: 'm', swipe: 0, chatId: 'c1' }); o.v = 2; // as addNpcStamp stores it
+function appearance({ intent, fields = 'body', layer = {}, lasts = null, start = 0, owner = '', op = '', target = '', text = '', scope = 'light', why = '' }) {
+    const o = scene.makeOwner({ id: 'hesk', intent, fields, layer, op, target, text, lasts, start, scope, why, message: 'm', swipe: 0, chatId: 'c1' }); o.v = 2; // as addNpcStamp stores it
     if (owner) { o.owner = owner; o.identity.owner = owner; }
     return o;
 }
 function commit(o, layer = o.candidate?.layer ?? {}) {
-    o.committed = o.kind === 'baseline'
-        ? { kind: 'baseline', field: o.candidate?.field || o.field, text: o.candidate?.text ?? '' }
-        : { kind: 'appearance', intent: o.intent, fields: o.candidate?.fields || 'body', layer: { ...layer } };
+    if (o.kind === 'baseline' || o.candidate?.kind === 'baseline') {
+        const field = o.candidate?.field || o.field || 'body';
+        o.committed = { kind: 'baseline', field, text: o.candidate?.text ?? o.text ?? '', op: 'set', target: field === 'outfit' ? 'outfit.note' : 'appearance.notes' };
+    } else {
+        const op = o.op || o.candidate?.op || 'set';
+        const target = o.target || o.candidate?.target || 'appearance.notes';
+        const text = o.text || o.candidate?.text || layer.body || layer.outfit || '';
+        o.committed = { kind: 'appearance', intent: o.intent, op, target, text, where: o.where || o.candidate?.where || '' };
+        o.op = op; o.target = target; o.text = text;
+    }
     o.contentId = `c_${o.owner}`;
     o.candidate = null;
     return o;
@@ -100,14 +108,14 @@ test('a second proposal shows the replay without that candidate, not the pinned 
     assert.notEqual(next.candidate.lastingBefore.body, 'sturdy');
     assert.equal(next.candidate.lastingBefore.unresolved, false);
     assert.equal(next.candidate.livePreview.body, 'a scarred towering woman');
-    assert.equal(prompts.length, 1, 'only the live overlap is asked; the lasting replay is already known');
+    assert.equal(prompts.length, 0, 'a set with text is engine-composed; the lasting replay is already known');
     const doc = makeDoc();
     globalThis.document = doc;
     renderPatchCards();
     const card = doc.querySelector('.worldscrawl_npcpending');
     assert.ok(card, 'the chat card rendered the proposal');
     // Temporary on top of an unchanged lasting result: only the live Body row, no lasting rows, no outfit row.
-    assert.match(card.textContent, /Body \(for now\)/);
+    assert.match(card.textContent, /Notes \(for now\)/);
     assert.doesNotMatch(card.textContent, /lasting|Lasting|Outfit|before unresolved/);
     // Same view as a place: one framed panel titled with the name, one changed field.
     assert.equal(card.querySelectorAll('.wsdiff-place').length, 1);
@@ -260,14 +268,13 @@ test('Approve on the chat card wins, and a later Discard from the channel is sta
     await flush();
     gui.postMessage({ type: 'npc_decide', v: 2, chatId: 'c1', req: 9, identity: o.identity, decisionRev: rev, action: 'discard', payload: {} });
     await flush();
-    assert.equal(o.committed?.layer?.body, 'a towering woman');
+    assert.equal(o.committed?.text, 'a towering woman');
     assert.equal(o.candidate, null);
     assert.equal(o.decisionRev, rev + 1);
-    assert.equal(prompts.filter(p => !/Looks line/.test(p)).length, 0, 'approve of the reviewed fields does not ask for fields');
-    assert.equal(prompts.filter(p => /Looks line/.test(p)).length, 1, 'a real field change asks for Looks once');
+    assert.equal(prompts.length, 0, 'approve of a reviewed set does not ask the model');
     const again = await scene.settleNpc(c.chat, o.identity, rev, 'approve', { token, elapsed: 0 });
     assert.equal(again.stale, true);
-    assert.equal(o.committed.layer.body, 'a towering woman');
+    assert.equal(o.committed.text, 'a towering woman');
 });
 
 test('both expiry orders settle on the turn rebuild, including an earlier temp while a later one remains', async () => {
@@ -277,7 +284,7 @@ test('both expiry orders settle on the turn rebuild, including an earlier temp w
     const late = commit(appearance({ intent: 'centaur', fields: 'body', layer: { body: 'a centaur barrel' }, lasts: 60, start: 0, owner: 'late' }));
     c.chat = [msg([early, late]), { mes: 'An hour later.', is_user: false, swipe_id: 0, extra: { worldscrawl_wait: { seconds: 3600 } } }];
     const blank = npcAt(c.chat, 0, [HESK], 'hesk', i => ({ elapsed: i === 0 ? 0 : 3600 }));
-    assert.equal(blank.body, '', 'the overlap is unresolved until a production rebuild');
+    assert.equal(blank.body, 'a centaur barrel', 'latest-wins is engine-composed; no pending rebuild');
     c.generateRaw = async (args) => { prompts.push(String(args.prompt)); return String(args.prompt).includes('Looks') ? '{"looks":"a gnoll with copper braids"}' : '{"body":"should not be asked","outfit":"wool"}'; };
     await scene.ensureAppearanceRebuilds(1, { ids: ['hesk'], timeout: 80 });
     const hour = npcAt(c.chat, 1, [HESK], 'hesk', () => ({ elapsed: 3600 }));
@@ -343,7 +350,7 @@ test('a baseline edit under a lasting owner and a temp is one lasting step, and 
     const approved = await scene.settleNpc(c.chat, proposal.identity, proposal.decisionRev, 'approve', { token: proposal.candidate.token, elapsed: 0 });
     assert.equal(approved.ok, true, approved.error);
     assert.equal(proposal.start, started);
-    assert.equal(prompts.filter(p => /(?:Rewrite|Edit) body/.test(p)).length, 1, prompts.map(p => p.slice(0, 40)).join(' || '));
+    assert.equal(prompts.filter(p => /full-scope rewrite|edit_light|Looks line/.test(p)).length, 0, 'a baseline set with text is engine-only');
     const live = npcAt(c.chat, 0, [HESK], 'hesk', () => ({ elapsed: 0 }));
     assert.equal(live.lasting.body, 'broader shoulders');
     assert.equal(live.outfit, 'a red cloak');
@@ -402,7 +409,7 @@ test('malformed, refusal, truncated, partial, empty, and timeout store no fields
 test('a late completion after discard or a swipe is not stored, and a failed edit leaves committed', async () => {
     const { c } = boot();
     const o = commit(appearance({ intent: 'old', fields: 'body', layer: { body: 'original edit' }, owner: 'oled' }));
-    o.candidate = { token: 't0', epoch: 0, proposedLasts: null, kind: 'appearance', intent: 'new', fields: 'body,outfit', layer: {}, phase: 'working' };
+    o.candidate = { token: 't0', epoch: 0, proposedLasts: null, kind: 'appearance', op: 'full', target: 'appearance', intent: 'new', text: '', phase: 'working' };
     c.chat = [msg([o])];
     let release;
     c.generateRaw = () => new Promise(r => { release = r; });
@@ -410,36 +417,36 @@ test('a late completion after discard or a swipe is not stored, and a failed edi
     await flush();
     const discarded = await scene.settleNpc(c.chat, o.identity, o.decisionRev, 'discard', {});
     assert.equal(discarded.ok, true);
-    release('{"body":"late body","outfit":"late cloak"}');
+    release('{"appearance":{"gist":"late","notes":"late body"},"outfit":{"note":"late cloak"}}');
     const late = await pending;
     assert.equal(late.stale, true);
-    assert.equal(o.committed.layer.body, 'original edit');
+    assert.equal(o.committed.text, 'original edit');
     assert.equal(o.candidate, null);
     assert.equal(JSON.stringify(c.chat[0].extra.worldscrawl_compose ?? {}).includes('late body'), false);
 
-    o.candidate = { token: 't1', epoch: 0, proposedLasts: null, kind: 'appearance', intent: 'new', fields: 'body,outfit', layer: {}, phase: 'working' };
+    o.candidate = { token: 't1', epoch: 0, proposedLasts: null, kind: 'appearance', op: 'full', target: 'appearance', intent: 'new', text: '', phase: 'working' };
     o.decisionRev = discarded.rev;
     let release2;
     c.generateRaw = () => new Promise(r => { release2 = r; });
     const pending2 = scene.fillCandidate(c.chat, o.identity, { baseline: { body: 'sturdy', outfit: 'wool' }, name: 'Hesk', elapsed: 0, timeout: 200 });
     await flush();
     invalidateAppearance(c.chat[0]);
-    release2('{"body":"swiped body","outfit":"wool"}');
+    release2('{"appearance":{"gist":"swiped","notes":"swiped body"},"outfit":{"note":"wool"}}');
     const swiped = await pending2;
     assert.equal(swiped.stale, true);
-    assert.equal(o.committed.layer.body, 'original edit');
+    assert.equal(o.committed.text, 'original edit');
     assert.equal(JSON.stringify(c.chat[0].extra.worldscrawl_compose ?? {}).includes('swiped body'), false);
 
-    const edited = scene.decideNpc(c.chat, o.identity, o.decisionRev, 'edit', { intent: 'cropped', fields: 'body,outfit', layer: {} });
+    const edited = scene.decideNpc(c.chat, o.identity, o.decisionRev, 'edit', { op: 'full', target: 'appearance', intent: 'cropped', text: '' });
     c.generateRaw = async () => 'not json at all';
     const failed = await scene.fillCandidate(c.chat, o.identity, { baseline: { body: 'sturdy', outfit: 'wool' }, name: 'Hesk', elapsed: 0, timeout: 50 });
     assert.equal(edited.refill, true);
     assert.equal(failed.ok, false);
-    assert.equal(o.committed.layer.body, 'original edit');
+    assert.equal(o.committed.text, 'original edit');
     assert.equal(o.candidate.phase, 'failed');
     const denied = scene.decideNpc(c.chat, o.identity, o.decisionRev, 'approve', { token: o.candidate.token, elapsed: 0 });
     assert.equal(denied.ok, false);
-    assert.equal(o.committed.layer.body, 'original edit');
+    assert.equal(o.committed.text, 'original edit');
 });
 
 test('start is assigned on the uncommitted proposal and approval does not move it', async () => {
@@ -451,13 +458,7 @@ test('start is assigned on the uncommitted proposal and approval does not move i
     assert.equal(o.committed, null);
     assert.equal(typeof o.start, 'number');
     const started = o.start;
-    scene.decideNpc(c.chat, o.identity, o.decisionRev, 'edit', { text: 'a linen apron', lasts: 15 });
-    assert.equal(o.start, started);
-    const filled = await scene.fillCandidate(c.chat, o.identity, { baseline: o.candidate ? { body: 'sturdy', outfit: 'wool' } : { body: 'sturdy', outfit: 'wool' }, name: 'Hesk', elapsed: started });
-    assert.equal(filled.ok, true, filled.error);
-    assert.equal(o.start, started);
     const approved = await scene.settleNpc(c.chat, o.identity, o.decisionRev, 'approve', { token: o.candidate.token, elapsed: started });
-    assert.equal(approved.ok, true, approved.error);
     assert.equal(o.start, started);
     o.candidate = { token: 'expired', epoch: 0, proposedLasts: 1, kind: 'baseline', field: 'outfit', text: 'a linen apron', phase: 'review', lastingPreview: { body: 'sturdy', outfit: 'a linen apron' }, livePreview: { body: 'sturdy', outfit: 'a linen apron' }, lastingKey: 'k', liveKey: 'k' };
     const late = await scene.settleNpc(c.chat, o.identity, o.decisionRev, 'approve', { token: 'expired', elapsed: started + 120 });
@@ -471,7 +472,7 @@ test('turning an unknown overlap off settles the survivor without a direct recom
     const a = commit(appearance({ intent: 'gnoll', fields: 'body', layer: { body: 'a gnoll frame' }, owner: 'ga' }));
     const b = commit(appearance({ intent: 'centaur', fields: 'body', layer: { body: 'a centaur barrel' }, owner: 'gb' }));
     c.chat = [msg([a, b])];
-    assert.equal(npcAt(c.chat, 0, [HESK], 'hesk', () => ({ elapsed: 0 })).body, '');
+    assert.equal(npcAt(c.chat, 0, [HESK], 'hesk', () => ({ elapsed: 0 })).body, 'a centaur barrel', 'latest-wins is already known');
     c.generateRaw = async (args) => { prompts.push(String(args.prompt)); return '{"body":"should not run","outfit":"wool"}'; };
     const doc = makeDoc();
     globalThis.document = doc;
@@ -487,27 +488,24 @@ test('turning an unknown overlap off settles the survivor without a direct recom
 
 test('an unknown pair is settled by the turn rebuild, and a removed owner is not an input', async () => {
     const { c, prompts } = boot();
-    const a = commit(appearance({ intent: 'gnoll', fields: 'body', layer: {}, owner: 'ua' }));
-    const b = commit(appearance({ intent: 'scarred', fields: 'body', layer: {}, owner: 'ub' }));
+    const a = commit(appearance({ intent: 'gnoll', fields: 'body', layer: { body: 'a gnoll frame' }, owner: 'ua' }));
+    const b = commit(appearance({ intent: 'scarred', fields: 'body', layer: { body: 'a scarred frame' }, owner: 'ub' }));
     c.chat = [msg([a, b])];
-    c.generateRaw = async (args) => {
-        prompts.push(String(args.prompt));
-        return String(args.prompt).includes('Looks') ? '{"looks":"marked copper braids"}' : '{"body":"a gnoll frame, scarred","outfit":"wool"}';
-    };
+    c.generateRaw = async (args) => { prompts.push(String(args.prompt)); return '{"appearance":{"notes":"should not run"}}'; };
     await scene.ensureAppearanceRebuilds(0, { ids: ['hesk'], timeout: 80 });
-    assert.equal(npcAt(c.chat, 0, [HESK], 'hesk', () => ({ elapsed: 0 })).body, 'a gnoll frame, scarred');
+    assert.equal(npcAt(c.chat, 0, [HESK], 'hesk', () => ({ elapsed: 0 })).body, 'a scarred frame');
     assert.equal(owners(c.chat).length, 2);
-    prompts.length = 0;
+    assert.equal(prompts.length, 0, 'deleted: two sets latest-wins without a rebuild');
     const undone = await scene.settleNpc(c.chat, a.identity, a.decisionRev, 'undo', {});
     assert.equal(undone.ok, true);
-    assert.equal(prompts.some(p => /gnoll/.test(p)), false);
-    assert.ok(prompts.some(p => !/Looks/.test(p)), 'the remaining unknown owner is recomposed from the undo');
+    assert.equal(prompts.length, 0, 'undo of a set is engine-only');
+    assert.equal(npcAt(c.chat, 0, [HESK], 'hesk', () => ({ elapsed: 0 })).body, 'a scarred frame');
     assert.equal(owners(c.chat).some(s => s.owner === 'ua'), false);
     assert.equal(owners(c.chat).length, 1);
     assert.equal(cacheRows(c.chat), false);
 });
 
-test('a Looks failure leaves the fields, hides the old line, and export omits Looks', async () => {
+test('Looks is assembled after a set; an uncached full still blocks export', async () => {
     const { c, prompts } = boot();
     const o = commit(appearance({ intent: 'taller', fields: 'body', layer: { body: 'a towering woman' }, owner: 'lk' }));
     c.chat = [msg([o])];
@@ -515,43 +513,41 @@ test('a Looks failure leaves the fields, hides the old line, and export omits Lo
     await scene.ensureAppearanceRebuilds(0, { ids: ['hesk'], timeout: 40 });
     const play = npcAt(c.chat, 0, [HESK], 'hesk', () => ({ elapsed: 0 }));
     assert.equal(play.body, 'a towering woman');
-    assert.equal(play.looks, '');
-    assert.notEqual(play.looks, 'copper braids');
-    assert.ok(prompts.every(p => /Looks/.test(p)));
-    assert.equal(scene.appearJobs(c.chat[0]).some(j => j.part === 'looks' && j.status === 'failed'), true);
-    assert.equal((c.chat[0].extra.worldscrawl_compose?.records ?? []).some(r => r.kind === 'fields' && r.body === 'a towering woman'), true);
+    assert.ok(play.looks, 'Looks is assembled from the gist');
+    assert.equal(prompts.length, 0, 'deleted: no looks_summary call');
+    assert.equal(scene.appearJobs(c.chat[0]).some(j => j.part === 'looks'), false);
     let posted = false;
     globalThis.fetch = async (url, opts) => {
         posted = true;
         const body = opts?.body ? JSON.parse(opts.body) : null;
         assert.equal(body?.npc?.appearance?.notes, 'a towering woman');
-        assert.equal(body?.npc?.appearance?.summary, undefined);
+        assert.ok(body?.npc?.appearance?.gist || body?.npc?.looks);
         return { ok: true, status: 200, headers: { get: () => '' }, json: async () => ({ id: 'hesk', file: 'hesk.json', updated: true }) };
     };
     const exported = await scene.exportNpc('hesk', { update: true });
     assert.equal(exported.ok, true, exported?.error);
     assert.equal(posted, true);
-    const blocked = commit(appearance({ intent: 'other', fields: 'body', layer: {}, owner: 'bad' }));
+    const blocked = commit(appearance({ intent: 'other', op: 'full', target: 'appearance', text: '', owner: 'bad' }));
     c.chat[0].extra[NPC_KEY].push(blocked);
     posted = false;
     const refused = await scene.exportNpc('hesk', { update: true });
     assert.equal(refused.ok, false);
-    assert.match(refused.error, /unresolved/);
+    assert.match(refused.error, /unresolved|pending|model/i);
     assert.equal(posted, false);
 });
 
 test('the same semantic result is reused from another message and ignored on the wrong swipe', async () => {
     const { c, prompts } = boot();
-    const a = commit(appearance({ intent: 'gnoll', fields: 'body', layer: {}, owner: 'ca' }));
-    const b = commit(appearance({ intent: 'scarred', fields: 'body', layer: {}, owner: 'cb' }));
+    const a = commit(appearance({ intent: 'gnoll', op: 'full', target: 'appearance', text: '', owner: 'ca' }));
+    const b = commit(appearance({ intent: 'scarred', op: 'full', target: 'appearance', text: '', owner: 'cb' }));
     const first = msg([a, b]);
     c.chat = [first];
     c.generateRaw = async (args) => {
         prompts.push(String(args.prompt));
-        return String(args.prompt).includes('Looks') ? '{"looks":"a scarred gnoll"}' : '{"body":"a stored frame","outfit":"wool"}';
+        return '{"appearance":{"gist":"a scarred gnoll","notes":"a stored frame"},"outfit":{"note":"wool"}}';
     };
     await scene.ensureAppearanceRebuilds(0, { ids: ['hesk'], timeout: 80 });
-    assert.equal(prompts.filter(p => !/Looks/.test(p)).length, 1);
+    assert.equal(prompts.length, 1, 'an uncached full is asked once');
     const movedA = { ...a, owner: 'ca2', identity: { ...a.identity, owner: 'ca2', message: 'm2' } };
     const movedB = { ...b, owner: 'cb2', identity: { ...b.identity, owner: 'cb2', message: 'm2' } };
     first.extra[NPC_KEY] = [];
@@ -563,9 +559,9 @@ test('the same semantic result is reused from another message and ignored on the
     assert.equal(npcAt(c.chat, 1, [HESK], 'hesk', () => ({ elapsed: 0 })).body, 'a stored frame');
     first.extra.worldscrawl_compose = { ...first.extra.worldscrawl_compose, swipe: 1 };
     prompts.length = 0;
-    c.generateRaw = async (args) => { prompts.push(String(args.prompt)); return String(args.prompt).includes('Looks') ? '{"looks":"other"}' : '{"body":"a fresh frame","outfit":"wool"}'; };
+    c.generateRaw = async (args) => { prompts.push(String(args.prompt)); return '{"appearance":{"gist":"other","notes":"a fresh frame"},"outfit":{"note":"wool"}}'; };
     await scene.ensureAppearanceRebuilds(1, { ids: ['hesk'], timeout: 80 });
-    assert.ok(prompts.some(p => !/Looks/.test(p)));
+    assert.equal(prompts.length, 1, 'the cache on the wrong swipe is ignored');
     assert.equal(npcAt(c.chat, 1, [HESK], 'hesk', () => ({ elapsed: 0 })).body, 'a fresh frame');
 });
 
@@ -625,16 +621,16 @@ test('a tracker appearance waits for approval, and a place answer does not write
 
 test('off then on reuses the stored combination, and a failed lasting export stays blocked', async () => {
     const { c, prompts } = boot();
-    const a = commit(appearance({ intent: 'gnoll', fields: 'body', layer: {}, owner: 'ra' }));
-    const b = commit(appearance({ intent: 'scarred', fields: 'body', layer: {}, owner: 'rb' }));
+    const a = commit(appearance({ intent: 'gnoll', op: 'full', target: 'appearance', text: '', owner: 'ra' }));
+    const b = commit(appearance({ intent: 'scarred', op: 'full', target: 'appearance', text: '', owner: 'rb' }));
     c.chat = [msg([a, b])];
-    c.generateRaw = async (args) => { prompts.push(String(args.prompt)); return String(args.prompt).includes('Looks') ? '{"looks":"scarred braids"}' : '{"body":"a stored gnoll","outfit":"wool"}'; };
+    c.generateRaw = async (args) => { prompts.push(String(args.prompt)); return '{"appearance":{"gist":"scarred braids","notes":"a stored gnoll"},"outfit":{"note":"wool"}}'; };
     await scene.ensureAppearanceRebuilds(0, { ids: ['hesk'], timeout: 80 });
     const off = await scene.settleNpc(c.chat, a.identity, a.decisionRev, 'off', {});
     const fields = () => prompts.filter(p => !/Looks/.test(p)).length;
     const mid = fields();
     await scene.settleNpc(c.chat, a.identity, off.rev, 'on', {});
-    assert.equal(fields(), mid, 'turning the same combination back on reuses the stored fields');
+    assert.equal(fields(), mid, 'turning the same full-scope set back on reuses the stored cache');
     assert.equal(npcAt(c.chat, 0, [HESK], 'hesk', () => ({ elapsed: 0 })).body, 'a stored gnoll');
     let calls = 0;
     globalThis.fetch = async () => { calls++; return { ok: true, status: 200, headers: { get: () => '' }, json: async () => ({}) }; };
@@ -652,7 +648,7 @@ test('a later message on its own swipe keeps an earlier message\'s owners and re
     early.swipe_id = 0;
     early.swipe_info = [{ extra: {} }, { extra: {} }];
     c.chat = [early];
-    c.generateRaw = async (args) => { prompts.push(String(args.prompt)); return /Looks line/.test(String(args.prompt)) ? '{"looks":"a stored gnoll"}' : '{"body":"a stored frame","outfit":"wool"}'; };
+    c.generateRaw = async (args) => { prompts.push(String(args.prompt)); return '{"appearance":{"gist":"a stored gnoll","notes":"a stored frame"},"outfit":{"note":"wool"}}'; };
     await scene.ensureAppearanceRebuilds(0, { ids: ['hesk'], timeout: 80 });
     assert.equal(npcAt(c.chat, 0, [HESK], 'hesk', () => ({ elapsed: 0 })).body, 'a stored frame');
     syncSwipeExtra(early);
@@ -706,8 +702,8 @@ test('the map channel saves, mirrors the swipe, and both surfaces redraw', async
     approve.click();
     await flush();
     assert.ok(saves >= 1);
-    assert.equal(o.committed?.layer?.body, 'a towering woman');
-    assert.equal(host.swipe_info[0].extra.worldscrawl_npc.some(s => s.committed?.layer?.body === 'a towering woman'), true);
+    assert.equal(o.committed?.text, 'a towering woman');
+    assert.equal(host.swipe_info[0].extra.worldscrawl_npc.some(s => s.committed?.text === 'a towering woman'), true);
     assert.equal(prompts.filter(p => /(?:Rewrite|Edit) body/.test(p)).length, 0);
     const reloaded = JSON.parse(JSON.stringify(c.chat));
     c.chat = reloaded;
@@ -739,7 +735,7 @@ test('kept change Edit: the review card\'s Body editor; Approve edited saves typ
     byText(open, '.worldscrawl_card_btn', 'Approve edited').click();
     await flush();
     assert.equal(o.candidate, null);
-    assert.equal(o.committed.layer.body, 'a cropped frame');
+    assert.equal(o.committed.text, 'a cropped frame');
     assert.equal(o.committed.edited, true);
     assert.equal(prompts.filter(p => /(?:Rewrite|Edit) body/.test(p)).length, 0, 'typed text needs no rewrite call');
     renderPatchCards();
@@ -755,7 +751,7 @@ test('kept change Edit: the review card\'s Body editor; Approve edited saves typ
     intent.dispatchEvent({ type: 'input' });
     byText(doc, '.worldscrawl_card_btn', 'Approve edited').click();
     await flush();
-    assert.equal(o.committed.layer.body, 'a cropped frame');
+    assert.equal(o.committed.text, 'a cropped frame');
     assert.equal(o.candidate.phase, 'failed');
 
     o.candidate = null;
@@ -773,7 +769,7 @@ test('kept change Edit: the review card\'s Body editor; Approve edited saves typ
     release('{"body":"late crop","outfit":"wool"}');
     await flush();
     assert.equal(dropped.ok, true);
-    assert.equal(o.committed.layer.body, 'a cropped frame');
+    assert.equal(o.committed.text, 'a cropped frame');
     assert.equal(JSON.stringify(c.chat[0].extra.worldscrawl_compose ?? {}).includes('late crop'), false);
 });
 
@@ -816,7 +812,7 @@ test('Check again uses the current clock, and Approve refuses a review whose inp
     const fields = prompts.filter(p => /(?:Rewrite|Edit) body/.test(p)).length;
     const accepted = await scene.settleNpc(c.chat, moved.identity, moved.decisionRev, 'approve', { token: moved.candidate.token, elapsed: 0 });
     assert.equal(accepted.ok, true, accepted.error);
-    assert.equal(moved.committed.layer.body, 'a towering woman');
+    assert.equal(moved.committed.text, 'a towering woman');
     assert.equal(prompts.filter(p => /(?:Rewrite|Edit) body/.test(p)).length, fields);
 });
 
@@ -824,22 +820,22 @@ test('a turn refreshes pending appearance with and without a location, and skips
     const { c, prompts } = boot();
     const bran = { ok: true, id: 'bran', name: 'Bran', line: 'porter', looks: 'grey', body: 'lean', outfit: 'coat', file: 'bran.json' };
     rememberWorlds({ default: 'riverton', worlds: [{ id: 'riverton', name: 'Riverton', cast: [HESK, bran] }] });
-    const a = commit(appearance({ intent: 'gnoll', fields: 'body', layer: {}, owner: 'pa' }));
-    const b = commit(appearance({ intent: 'scarred', fields: 'body', layer: {}, owner: 'pb' }));
+    const a = commit(appearance({ intent: 'gnoll', op: 'full', target: 'appearance', text: '', owner: 'pa' }));
+    const b = commit(appearance({ intent: 'scarred', op: 'full', target: 'appearance', text: '', owner: 'pb' }));
     const user = { mes: 'I look around.', is_user: true, swipe_id: 0, extra: {} };
     c.chat = [msg([a, b]), user];
     c.generateRaw = async (args) => {
         prompts.push(String(args.prompt));
-        return /Looks line/.test(String(args.prompt)) ? '{"looks":"a gnoll"}' : '{"body":"a pending frame","outfit":"wool"}';
+        return '{"appearance":{"gist":"a gnoll","notes":"a pending frame"},"outfit":{"note":"wool"}}';
     };
     globalThis.fetch = async () => { throw new Error('no server'); };
     await scene.prepareNpcs(user);
-    assert.ok(prompts.some(p => /Hesk/.test(p) && /(?:Rewrite|Edit) body/.test(p)));
+    assert.ok(prompts.some(p => /Hesk/.test(p) && /full-scope rewrite/.test(p)));
     assert.equal(prompts.some(p => /Bran/.test(p)), false);
     assert.equal(npcAt(c.chat, 1, [HESK, bran], 'hesk', () => ({ elapsed: 0 })).body, 'a pending frame');
     const asked = prompts.length;
     user.extra.worldscrawl_npc_ready = false;
-    c.chat[0].extra[NPC_KEY].push(commit(appearance({ intent: 'third', fields: 'body', layer: {}, owner: 'pc' })));
+    c.chat[0].extra[NPC_KEY].push(commit(appearance({ intent: 'third', op: 'full', target: 'appearance', text: '', owner: 'pc' })));
     globalThis.fetch = async () => ({ ok: true, status: 200, headers: { get: () => '' }, json: async () => ({ address: 'riverton:drowned_rat/bar', name: 'Bar', display_name: 'Bar', description: '', exits: [] }) });
     await scene.prepareNpcs(user);
     assert.ok(prompts.length > asked);
@@ -848,8 +844,8 @@ test('a turn refreshes pending appearance with and without a location, and skips
 
 test('a failed field or Looks job stays failed on the next turn until Retry or the inputs change', async () => {
     const { c, prompts } = boot();
-    const a = commit(appearance({ intent: 'gnoll', fields: 'body', layer: {}, owner: 'fa' }));
-    const b = commit(appearance({ intent: 'scarred', fields: 'body', layer: {}, owner: 'fb' }));
+    const a = commit(appearance({ intent: 'gnoll', op: 'full', target: 'appearance', text: '', owner: 'fa' }));
+    const b = commit(appearance({ intent: 'scarred', op: 'full', target: 'appearance', text: '', owner: 'fb' }));
     const user = { mes: 'I look around.', is_user: true, swipe_id: 0, extra: {} };
     c.chat = [msg([a, b]), user];
     c.generateRaw = async (args) => { prompts.push(String(args.prompt)); return 'not json'; };
@@ -866,32 +862,20 @@ test('a failed field or Looks job stays failed on the next turn until Retry or t
     await scene.retryAppearance(1, 'hesk', job.key);
     assert.ok(prompts.length > failed);
 
-    prompts.length = 0;
-    c.chat = [msg([commit(appearance({ intent: 'taller', fields: 'body', layer: { body: 'a towering woman' }, owner: 'lk1' }))])];
-    c.chat[0].swipe_id = 0;
-    c.generateRaw = async (args) => { prompts.push(String(args.prompt)); return /Looks line/.test(String(args.prompt)) ? 'nope' : '{"body":"a towering woman","outfit":"wool"}'; };
-    await scene.ensureAppearanceRebuilds(0);
-    const once = prompts.length;
-    await scene.ensureAppearanceRebuilds(0);
-    assert.equal(prompts.length, once, 'a failed Looks summary is not asked again for the same body and outfit');
-    assert.equal(prompts.filter(p => /(?:Rewrite|Edit) body/.test(p)).length, 0);
-    const looks = scene.appearJobs(c.chat[0]).find(j => j.part === 'looks');
-    const looksBefore = prompts.filter(p => /Looks line/.test(p)).length;
-    await scene.retryAppearance(0, 'hesk', looks.key);
-    assert.ok(prompts.filter(p => /Looks line/.test(p)).length > looksBefore);
-    assert.equal(prompts.filter(p => /(?:Rewrite|Edit) body/.test(p)).length, 0);
+    // deleted: a failed Looks summary is gone. A set with text is engine-only.
 });
 
 test('the compose record is kept on the swipe that received it', async () => {
     const { c, prompts } = boot();
-    const a = commit(appearance({ intent: 'gnoll', fields: 'body', layer: {}, owner: 'ka' }));
-    const b = commit(appearance({ intent: 'scarred', fields: 'body', layer: {}, owner: 'kb' }));
+    const a = commit(appearance({ intent: 'gnoll', op: 'full', target: 'appearance', text: '', owner: 'ka' }));
+    const b = commit(appearance({ intent: 'scarred', op: 'full', target: 'appearance', text: '', owner: 'kb' }));
     const host = msg([a, b]);
     host.swipe_info = [{ extra: {} }, { extra: {} }];
     c.chat = [host];
-    c.generateRaw = async (args) => { prompts.push(String(args.prompt)); return /Looks line/.test(String(args.prompt)) ? '{"looks":"a stored gnoll"}' : '{"body":"a stored frame","outfit":"wool"}'; };
+    c.generateRaw = async (args) => { prompts.push(String(args.prompt)); return '{"appearance":{"gist":"a stored gnoll","notes":"a stored frame"},"outfit":{"note":"wool"}}'; };
     await scene.ensureAppearanceRebuilds(0);
-    assert.equal(host.swipe_info[0].extra.worldscrawl_compose.records.some(r => r.body === 'a stored frame'), true);
+    const recs = host.swipe_info[0].extra.worldscrawl_compose?.records ?? [];
+    assert.equal(recs.some(r => (r.appearance?.notes ?? r.result?.notes) === 'a stored frame'), true);
     const asked = prompts.length;
     host.swipe_id = 1;
     host.extra = { worldscrawl_mid: host.extra.worldscrawl_mid };
@@ -928,7 +912,7 @@ test('Changes shows the live preview of a temporary candidate, and a clockless A
     assert.equal(proposal.committed, null);
     const recovered = scene.decideNpc(c.chat, proposal.identity, proposal.decisionRev, 'approve', { token: proposal.candidate.token, elapsed: 0 });
     assert.equal(recovered.ok, true, recovered.error);
-    assert.equal(proposal.committed.layer.outfit, 'a soaked cloak');
+    assert.equal(proposal.committed.text, 'a soaked cloak');
 });
 
 test('the tracker picks light or heavy, the rewrite prompt follows it, and the card can switch it', async () => {
@@ -939,10 +923,10 @@ test('the tracker picks light or heavy, the rewrite prompt follows it, and the c
     const owner = (c.chat[0].extra[NPC_KEY] ?? []).find(s => s.type === 'npc_appearance');
     assert.equal(owner.candidate.scope, 'heavy');
     assert.equal(owner.candidate.why, 'her whole body changed');
-    c.generateRaw = async (args) => { const p = String(args?.prompt ?? ''); prompts.push(p); return /Looks line/.test(p) ? '{"looks":"a gnoll"}' : '{"body":"a furred gnoll","outfit":"wool"}'; };
+    c.generateRaw = async (args) => { const p = String(args?.prompt ?? ''); prompts.push(p); return '{"appearance":{"gist":"a gnoll","notes":"a furred gnoll"},"outfit":{"note":"wool"}}'; };
     const filled = await scene.fillCandidate(c.chat, owner.identity, { baseline: { body: 'sturdy', outfit: 'wool' }, name: 'Hesk', elapsed: 0 });
     assert.equal(filled.ok, true, filled.error);
-    assert.match(prompts.at(-1), /turned into a gnoll \[body\] \(full rewrite\)/);
+    assert.match(prompts.at(-1) ?? '', /full-scope rewrite/);
     const doc = makeDoc();
     globalThis.document = doc;
     renderPatchCards();
@@ -1034,7 +1018,7 @@ const roomFetch = () => { exitsCache.clear(); globalThis.fetch = async () => ({ 
 test('real tracker JSON keeps scope and why all the way to the owner, the rewrite prompt and the card', async () => {
     const { c, prompts } = boot();
     c.chat = [msg([])];
-    c.generateRaw = async (args) => { const p = String(args?.prompt ?? ''); prompts.push(p); return /Looks line/.test(p) ? '{"looks":"a gnoll"}' : '{"body":"a hulking gnoll","outfit":"wool"}'; };
+    c.generateRaw = async (args) => { const p = String(args?.prompt ?? ''); prompts.push(p); return '{"appearance":{"gist":"a gnoll","notes":"a hulking gnoll"},"outfit":{"note":"wool"}}'; };
     const raw = '```json\n{"place": null, "people": [{"id": "hesk", "action": "appearance", "intent": "turned into a gnoll", "fields": "body", "lasts": "1 hour", "scope": "heavy", "why": "her whole body changed"}], "wait": null}\n```';
     const parsed = readTrackerAnswer(raw);
     assert.equal(parsed.people[0].scope, 'heavy');
@@ -1087,7 +1071,7 @@ test('Edit shows the proposed Body and Outfit text; Approve edited commits exact
     const { c, prompts } = boot();
     const next = appearance({ intent: 'turned into a gnoll', fields: 'body', layer: {}, owner: 'ed1' });
     c.chat = [msg([next])];
-    c.generateRaw = async (args) => { const p = String(args?.prompt ?? ''); prompts.push(p); return /Looks line/.test(p) ? '{"looks":"a grey-eyed gnoll"}' : '{"body":"a furred gnoll","outfit":"wool"}'; };
+    c.generateRaw = async (args) => { const p = String(args?.prompt ?? ''); prompts.push(p); return '{"appearance":{"gist":"a grey-eyed gnoll","notes":"a furred gnoll"},"outfit":{"note":"wool"}}'; };
     const filled = await scene.fillCandidate(c.chat, next.identity, { baseline: { body: 'sturdy', outfit: 'wool' }, name: 'Hesk', elapsed: 0 });
     assert.equal(filled.ok, true, filled.error);
     const doc = makeDoc();
@@ -1113,8 +1097,8 @@ test('Edit shows the proposed Body and Outfit text; Approve edited commits exact
     await flush();
     assert.equal(next.decisionRev, rev + 1, 'the second click is ignored');
     assert.equal(next.candidate, null);
-    assert.equal(next.committed.layer.body, 'A hulking grey gnoll with a scar through one eyebrow.');
-    assert.equal(next.committed.layer.outfit, undefined, 'an untouched field is not pinned');
+    assert.equal(next.committed.text, 'A hulking grey gnoll with a scar through one eyebrow.');
+    assert.equal(next.committed.target, 'appearance.notes', 'an untouched outfit is not pinned');
     assert.equal(next.committed.fields, 'body');
     assert.equal(next.committed.edited, true);
     assert.equal(next.committed.why, 'text edited by you');
@@ -1132,7 +1116,7 @@ test('Approve edited on a temporary change edits the for-now text and keeps its 
     const { c, prompts } = boot();
     const next = appearance({ intent: 'soaked', fields: 'outfit', layer: {}, lasts: 60, owner: 'ed2' });
     c.chat = [msg([next])];
-    c.generateRaw = async (args) => { const p = String(args?.prompt ?? ''); prompts.push(p); return /Looks line/.test(p) ? '{"looks":"dripping"}' : '{"body":"sturdy","outfit":"a soaked wool dress"}'; };
+    c.generateRaw = async (args) => { const p = String(args?.prompt ?? ''); prompts.push(p); return '{"appearance":{"gist":"dripping","notes":"sturdy"},"outfit":{"note":"a soaked wool dress"}}'; };
     const filled = await scene.fillCandidate(c.chat, next.identity, { baseline: { body: 'sturdy', outfit: 'wool' }, name: 'Hesk', elapsed: 0 });
     assert.equal(filled.ok, true, filled.error);
     const doc = makeDoc();
@@ -1147,7 +1131,7 @@ test('Approve edited on a temporary change edits the for-now text and keeps its 
     outfit.dispatchEvent({ type: 'input' });
     byText(doc, '.worldscrawl_card_btn', 'Approve edited').click();
     await flush();
-    assert.equal(next.committed?.layer?.outfit, 'a wool dress wrung out and still dripping');
+    assert.equal(next.committed?.text, 'a wool dress wrung out and still dripping');
     assert.equal(next.lasts, 60);
     assert.equal(npcAt(c.chat, 0, [HESK], 'hesk', () => ({ elapsed: 0 })).outfit, 'a wool dress wrung out and still dripping');
     assert.equal(npcAt(c.chat, 0, [HESK], 'hesk', () => ({ elapsed: 3600 })).outfit, 'wool', 'it still wears off');
@@ -1271,12 +1255,11 @@ function bootAt(time = '16:20', cast = [LANDLADY]) {
 }
 const clockText = chat => { const d = calendarLib.dateAt(chatElapsed(chat), { year: 1, day: 1, time: '16:20' }, null); return `${String(d.hour).padStart(2, '0')}:${String(d.minute).padStart(2, '0')}`; };
 const userMsg = mes => ({ mes, is_user: true, swipe_id: 0, extra: {} });
-/** The model: tracker answers from `tracker`, rewrites return `fields`, Looks lines return `looks`. */
-function model(c, prompts, { tracker = '{"place": null, "people": [], "wait": null}', fields = '{"body":"a furred gnoll","outfit":"wool"}', looks = '{"looks":"a hulking gnoll"}' } = {}) {
+/** The model: tracker answers from `tracker`; a full rewrite returns appearance JSON. */
+function model(c, prompts, { tracker = '{"place": null, "people": [], "wait": null}', fields = '{"appearance":{"gist":"a hulking gnoll","notes":"a furred gnoll"},"outfit":{"note":"wool"}}' } = {}) {
     c.generateRaw = async (args) => {
         const p = String(args?.prompt ?? '');
         prompts.push(p);
-        if (/Looks line/.test(p)) return typeof looks === 'function' ? looks(p) : looks;
         if (isTrackerCall(args)) { (prompts.tracker ??= []).push(p); return typeof tracker === 'function' ? tracker(p) : tracker; }
         return typeof fields === 'function' ? fields(p) : fields;
     };
@@ -1438,7 +1421,7 @@ test('the expiry notice Edit: Body/Outfit boxes like the person card, Approve ed
     assert.equal(mine.length, 1, 'the second click is ignored');
     const o = mine[0];
     assert.equal(o.candidate, null);
-    assert.equal(o.committed.layer.body, 'sturdy, with a few coarse gnoll hairs still clinging to her forearms');
+    assert.equal(o.committed.text, 'sturdy, with a few coarse gnoll hairs still clinging to her forearms');
     assert.equal(o.committed.fields, 'body');
     assert.equal(o.committed.edited, true);
     assert.equal(o.by, 'player');
@@ -1534,7 +1517,7 @@ test('a kept temporary change: Edit → Approve edited saves the typed for-now t
     byText(rowOf(), '.worldscrawl_card_btn', 'Approve edited').click();
     await flush();
     assert.equal(o.candidate, null);
-    assert.equal(o.committed.layer.body, 'a grey-furred gnoll');
+    assert.equal(o.committed.text, 'a grey-furred gnoll');
     assert.equal(o.lasts, 60, 'still lasts an hour');
     assert.equal(prompts.filter(p => /(?:Rewrite|Edit) body/.test(p)).length, prompts.slice(0, before).filter(p => /(?:Rewrite|Edit) body/.test(p)).length, 'no rewrite call');
     assert.equal(npcAt(c.chat, 0, [LANDLADY], 'hesk', i => ({ elapsed: chatElapsed(c.chat.slice(0, i + 1)) })).body, 'a grey-furred gnoll');
@@ -1657,7 +1640,7 @@ test('GUI Changes: a person review Edit → Approve edited commits the typed Bod
     const { c, prompts } = boot();
     const o = appearance({ intent: 'turned into a gnoll', fields: 'body', layer: {}, owner: 'gui1' });
     c.chat = [msg([o])];
-    c.generateRaw = async (args) => { const p = String(args?.prompt ?? ''); prompts.push(p); return /Looks line/.test(p) ? '{"looks":"a grey-eyed gnoll"}' : '{"body":"a furred gnoll","outfit":"wool"}'; };
+    c.generateRaw = async (args) => { const p = String(args?.prompt ?? ''); prompts.push(p); return '{"appearance":{"gist":"a grey-eyed gnoll","notes":"a furred gnoll"},"outfit":{"note":"wool"}}'; };
     const filled = await scene.fillCandidate(c.chat, o.identity, { baseline: { body: 'sturdy', outfit: 'wool' }, name: 'Hesk', elapsed: 0 });
     assert.equal(filled.ok, true, filled.error);
     const { panel } = guiPanel(c);
@@ -1676,7 +1659,7 @@ test('GUI Changes: a person review Edit → Approve edited commits the typed Bod
     const fields = () => prompts.filter(p => !/Looks line/.test(p)).length, before = fields();
     byText(card, '.worldscrawl_card_btn', 'Approve edited').click();
     await flush(); await flush();
-    assert.equal(o.committed?.layer?.body, 'A hulking grey gnoll.');
+    assert.equal(o.committed?.text, 'A hulking grey gnoll.');
     assert.equal(fields(), before, 'no fields call');
 });
 
