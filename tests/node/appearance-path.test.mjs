@@ -20,7 +20,7 @@ const DRESSED = hesk({
         gist: 'big woman, copper braids',
         gistFrom: ['build', 'hair'],
         features: { build: 'a big, raw-boned woman', hair: 'two copper braids wound tight at the crown', eyes: 'pale and watchful' },
-        marks: [{ id: 'brow', at: 'brow', text: 'a thin brow-scar' }],
+        marks: [{ id: 'brow', at: ['eye_l'], text: 'a thin brow-scar' }],
         notes: 'Tall and raw-boned.',
     },
     outfit: { note: "Widow's black, leather apron.", worn: [{ id: 'dress', garment: 'peasant_dress', color: 'black' }, { id: 'apron', garment: 'apron', color: 'brown' }], carried: [{ id: 'keys', text: 'a ring of keys' }] },

@@ -167,6 +167,34 @@
     await cw.locator('.cast-delyes').click();
     await cw.waitForTimeout(600);
     check('the test copy is removed again', !(await (await stFetch(`/cast?world=${encodeURIComponent(exportWorld || '')}`)).json()).npcs?.some(n => n.id === 'hesk-2'));
+    // M3a slice 1: a mark's zones are picked on the paper doll (real browser: SVG clicks, Symmetrical on by default), written as plain zones.
+    await cw.evaluate(() => wsCast.selectId('hesk', 'resolved')); await cw.waitForTimeout(200);
+    await cw.locator('.cast-saveas').click(); await cw.waitForTimeout(300);
+    const pdWhere = await cw.evaluate(() => [...document.querySelectorAll('.castform .cf-marks-at .cf-zones-btn')].map(b => b.textContent));
+    const pdNotes = await cw.evaluate(() => document.querySelector('.castform [data-field="body"] textarea')?.getAttribute('placeholder'));
+    const pdFrom = await cw.evaluate(() => [...document.querySelectorAll('.castform [data-field="gistFrom"] .cf-gistfrom-cb')].map(c => c.getAttribute('data-key') + (c.checked ? '*' : '')));
+    check('the mark rows say where in words (no free-text area box); Notes has the new placeholder; Written from offers age, build, size, gait, marks and notes (notes on)',
+        pdWhere.length === 2 && /^Where: Left eye/.test(pdWhere[0]) && /^Where: Chest/.test(pdWhere[1]) && !(await cw.locator('.castform .cf-marks-at input[type=text]').count())
+        && /missing arm, a hunched back, a burn$/.test(pdNotes) && pdFrom.join() === 'hair*,face,eyes,age,build*,size,gait,marks,notes*', JSON.stringify([pdWhere, pdNotes, pdFrom]));
+    await cw.locator('.castform .cf-marks-at').first().locator('.cf-zones-btn').click();
+    const pdOpen = await cw.evaluate(() => ({ figs: document.querySelectorAll('.castform .paperdoll .pd-figure').length, zones: document.querySelectorAll('.castform .paperdoll .pd-zone').length, sym: document.querySelector('.castform .paperdoll .pd-sym')?.checked, left: document.querySelector('.castform .paperdoll .pd-zone[data-zone="eye_l"]')?.classList.contains('on') }));
+    check('the doll opens under the row: a front and a back figure (42 and 35 zone shapes), Symmetrical on, the stored zone lit', pdOpen.figs === 2 && pdOpen.zones === 77 && pdOpen.sym === true && pdOpen.left === true, JSON.stringify(pdOpen));
+    await cw.locator('.castform .paperdoll .pd-front .pd-zone[data-zone="hand_l"]').click();
+    await cw.locator('.castform .paperdoll .pd-back .pd-zone[data-zone="finger_r"]').click();
+    const pdOn = await cw.evaluate(() => [...new Set([...document.querySelectorAll('.castform .paperdoll .pd-zone.on')].map(g => g.getAttribute('data-zone')))].sort().join());
+    check('a click on a left or right zone picks both sides (front or back view); the picked zones are lit in both views', pdOn === 'eye_l,finger_l,finger_r,hand_l,hand_r', pdOn);
+    await cw.locator('.castform .paperdoll .pd-sym').uncheck();
+    await cw.locator('.castform .paperdoll .pd-region[data-region="neck"]').click();
+    await cw.locator('.castform .cast-save').click();
+    await cw.locator('.cast-review .cast-confirm').click();
+    await cw.waitForTimeout(1200);
+    const pdCast = await (await stFetch(`/cast?world=${encodeURIComponent(exportWorld || '')}`)).json();
+    const pdMarks = pdCast.npcs?.find(n => n.id === 'hesk-2')?.appearance?.marks;
+    check('saving writes the mark as a list of plain zones (body order), and the Cast list reads it back with no warnings',
+        JSON.stringify(pdMarks?.[0]?.at) === JSON.stringify(['eye_l', 'neck_front', 'neck_back', 'hand_l', 'hand_r', 'finger_l', 'finger_r']) && !(pdCast.npcs?.find(n => n.id === 'hesk-2')?.warnings ?? []).length, JSON.stringify(pdMarks));
+    await cw.locator('.cast-del').click();
+    await cw.locator('.cast-delyes').click();
+    await cw.waitForTimeout(600);
     // Cancel in a multi pick adds nothing.
     await cw.evaluate(() => wsCast.selectId('hesk', 'resolved')); await cw.waitForTimeout(200);
     await cw.locator('.cast-saveas').click(); await cw.waitForTimeout(300);
