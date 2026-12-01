@@ -901,7 +901,7 @@ test('Changes shows the live preview of a temporary candidate, and a clockless A
     await panel.refresh();
     panel.selectId('hesk', 'changes');
     // Changes shows the same changed-only word diff as the chat card.
-    assert.match(panel.el.textContent, /Outfit \(for now\)/);
+    assert.match(panel.el.textContent, /Outfit note \(for now\)/);
     assert.match(panel.el.textContent, /a soaked cloak/);
     assert.doesNotMatch(panel.el.textContent, /lasting body|live body|Body \(/);
     assert.ok(panel.el.querySelectorAll('.wsdiff-wins').length >= 1);

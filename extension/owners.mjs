@@ -376,7 +376,7 @@ export function decideNpc(chat, identity, decisionRev, action, payload = {}) {
         stamp.decisionRev += 1;
         stamp.committed = c.kind === 'baseline' || stamp.kind === 'baseline'
             ? { kind: 'baseline', field: c.field, text: c.text ?? '', op: 'set', target: c.target || (c.field === 'outfit' ? 'outfit.note' : 'appearance.notes') }
-            : { kind: 'appearance', op: c.op || stamp.op || 'set', target: c.target || stamp.target || 'appearance.notes', text: (c.text ?? stamp.text ?? '') || ((c.op || stamp.op || 'set') === 'set' && (c.target || stamp.target || 'appearance.notes') === 'appearance.notes' ? (c.lastingPreview?.body ?? c.lastingPreview?.appearance?.notes ?? '') : ''), where: c.where ?? stamp.where ?? '', intent: c.intent ?? '', result: c.result, why: c.why || '', ...(c.edited ? { edited: true } : {}) };
+            : { kind: 'appearance', op: c.op || stamp.op || 'set', target: c.target || stamp.target || 'appearance.notes', text: (c.text || stamp.text || ((c.op || stamp.op || 'set') === 'set' && /notes$|outfit\.note/.test(c.target || stamp.target || 'appearance.notes') ? (c.target?.includes('outfit') || stamp.target?.includes('outfit') ? (c.livePreview?.outfit ?? c.lastingPreview?.outfit ?? '') : (c.lastingPreview?.body ?? c.livePreview?.body ?? c.lastingPreview?.appearance?.notes ?? '')) : '')), where: c.where ?? stamp.where ?? '', intent: c.intent ?? '', result: c.result, why: c.why || '', scope: c.scope, ...(c.edited ? { edited: true } : {}) };
         if (c.edited) stamp.by = 'player';
         stamp.kind = stamp.committed.kind;
         stamp.lasts = lasts;
@@ -476,7 +476,9 @@ function editedCandidate(chat, stamp, c, edited, elapsed) {
     const touched = ['body', 'outfit'].filter(f => own[f].trim() && own[f].trim() !== String(before[f] ?? '').trim());
     if (!touched.length) return { error: 'The edited text is the same as now. Discard the change instead.' };
     const layer = Object.fromEntries(touched.map(f => [f, own[f].trim()]));
-    const next = { ...c, fields: touched.join(','), layer, why: 'text edited by you', edited: true };
+    const target = touched.length === 1 && touched[0] === 'outfit' ? 'outfit.note' : (c.target || 'appearance.notes');
+    const text = target === 'outfit.note' ? own.outfit.trim() : own.body.trim();
+    const next = { ...c, op: 'set', target, text, fields: touched.join(','), layer, why: 'text edited by you', edited: true };
     const keys = replayKeys(chat, stamp, next, elapsed);
     const lastingPreview = temp ? { ...c.lastingPreview } : { body: own.body.trim() || String(before.body ?? ''), outfit: own.outfit.trim() || String(before.outfit ?? '') };
     const livePreview = temp ? { body: own.body.trim() || String(before.body ?? ''), outfit: own.outfit.trim() || String(before.outfit ?? '') }
