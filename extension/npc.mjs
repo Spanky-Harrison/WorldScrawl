@@ -5,7 +5,7 @@
 import { npc, render as P } from './shared.mjs';
 import { capFirst, knows, shownName } from './names.mjs';
 import { durationWords } from './words.mjs';
-import { APPEARANCE_FIELDS, alreadyShown, appearanceFieldsChanged, appearanceIntent, effectFields, effectSetKey, judgeAppearance, junkAppearanceIntent, noopAppearance, resolveAppearance, rebuildInputs, readAppearanceAnswer, sameAppearanceBase, planAppearanceRebuild, acceptAppearanceRebuild, classifyAppearanceReply, planLooksSummary, acceptLooksSummary, looksInputKey } from './npceffects.mjs';
+import { APPEARANCE_FIELDS, alreadyShown, appearanceFieldsChanged, appearanceIntent, effectFields, effectSetKey, judgeAppearance, junkAppearanceIntent, noopAppearance, resolveAppearance, rebuildInputs, readAppearanceAnswer, sameAppearanceBase, planAppearanceRebuild, acceptAppearanceRebuild, classifyAppearanceReply, planLooksSummary, acceptLooksSummary, looksInputKey, featureText, renderValue, firstClause } from './npceffects.mjs';
 import { composeRecords, isOwnerStamp, pinBaseline, projectAppearance, readBaselineMap, reviewFields } from './replay.mjs';
 export { APPEARANCE_FIELDS, alreadyShown, appearanceFieldsChanged, appearanceIntent, effectFields, effectSetKey, judgeAppearance, junkAppearanceIntent, noopAppearance, resolveAppearance, rebuildInputs, readAppearanceAnswer, sameAppearanceBase, planAppearanceRebuild, acceptAppearanceRebuild, classifyAppearanceReply, planLooksSummary, acceptLooksSummary, looksInputKey };
 
@@ -1102,7 +1102,7 @@ export function narratorView(chat, reply, cast, env, focusKey = 'worldscrawl_foc
     let asked = [];
     try { asked = askedLoreNames(chat, before, i => env.playerAt(i)); } catch { asked = []; }
     const tiers = npcTiers(present, focus, { chat, index: before, said: ui >= 0 ? chat[ui]?.mes ?? '' : '', asked });
-    const slices = npcSlices(present, focus, { tiers, pc: env?.pc || 'the player' });
+    const slices = npcSlices(present, focus, { tiers, pc: env?.pc || 'the player', lines: { said: ui >= 0 ? chat[ui]?.mes ?? '' : '' } });
     const listed = present.map(p => ({ id: p.id, name: p.name, depth: focus?.id === p.id && focus.depth !== 'present' ? focus.depth : 'present', // name-ok: inspector
         memories: focus?.id === p.id && focus.depth && focus.depth !== 'present' ? [...(p.memory ?? [])] : [],
         tier: tiers[p.id].tier, why: tiers[p.id].why, topical: tiers[p.id].topical ? tiers[p.id].topicalWhy : '',
@@ -1302,9 +1302,48 @@ function identityBits(p) {
     if (p.role) out.push(P('narration.npc_role', { role: p.role }));
     return out;
 }
-/** The interim (D2, until M2/M3a) T2 appearance: the feature keys as a labelled list ("hair: …; eyes: …"). */
-export const featureList = p => Object.entries(p?.appearance?.features ?? {}).map(([k, v]) => `${k.replace(/_/g, ' ')}: ${typeof v === 'string' ? v : v?.text ?? ''}`).filter(x => !/:\s*$/.test(x)).join('; ');
-/** The interim (D2, until M3a) worn and carried items as plain words ("white linen chemise, black wool peasant dress"). */
+/** T2 appearance: the feature keys as a labelled list, with active add phrases ("hair: two copper braids (now soaked)"). */
+export const featureList = p => {
+    const adds = new Map();
+    for (const m of p?.modifiers ?? []) {
+        const k = String(m.target ?? '').startsWith('appearance.features.') ? m.target.slice('appearance.features.'.length) : '';
+        if (k) adds.set(k, [...(adds.get(k) ?? []), m.text]);
+    }
+    return Object.entries(p?.appearance?.features ?? {}).map(([k, v]) => `${k.replace(/_/g, ' ')}: ${renderValue(featureText(v), adds.get(k) ?? [])}`).filter(x => !/:\s*$/.test(x)).join('; ');
+};
+/**
+ * Engaged-person target index for the tracker (§5.3, M2): `hair: …; eyes: …; marks: brow-scar`, about 60 characters per key.
+ * Worn/carried are names only (visibility composition is M3a).
+ */
+export function targetIndex(p, cap = 60) {
+    const clip = t => { t = String(t ?? '').replace(/\s+/g, ' ').trim(); return t.length > cap ? `${t.slice(0, cap - 1)}…` : t; };
+    const bits = [];
+    for (const [k, v] of Object.entries(p?.appearance?.features ?? {})) {
+        const t = featureText(v);
+        if (t) bits.push(`${k.replace(/_/g, ' ')}: ${clip(t)}`);
+    }
+    const marks = (p?.appearance?.marks ?? []).map(m => firstClause(m.text) || m.id).filter(Boolean);
+    if (marks.length) bits.push(`marks: ${clip(marks.join(', '))}`);
+    const nameOf = x => String(x?.garment ?? '').replace(/_/g, ' ') || String(x?.text ?? '').trim();
+    const worn = (p?.worn ?? []).map(nameOf).filter(Boolean);
+    if (worn.length) bits.push(`worn: ${clip(worn.join(', '))}`);
+    const carried = (p?.carried ?? []).map(nameOf).filter(Boolean);
+    if (carried.length) bits.push(`carried: ${clip(carried.join(', '))}`);
+    return bits.join('; ');
+}
+/** The feature key a look names, by key name or the feature's default `at`. Zone words come in M3a. */
+export function lookPartOf(said, person) {
+    const text = String(said ?? '');
+    if (!LOOK_AT_RE.test(text) && !LOOK_BRACKET_RE.test(text)) return null;
+    for (const [k, v] of Object.entries(person?.appearance?.features ?? {})) {
+        const label = k.replace(/_/g, ' ');
+        if (nameIn(text, k) || nameIn(text, label)) return k;
+        const at = typeof v === 'object' && v ? String(v.at ?? '').trim() : '';
+        if (at && nameIn(text, at)) return k;
+    }
+    return null;
+}
+/** Worn and carried items as plain words ("white linen chemise, black wool peasant dress"). Visibility is M3a. */
 export function itemWords(p) {
     const one = x => (x?.garment ? [x.color, x.material, String(x.garment).replace(/_/g, ' ')].filter(Boolean).join(' ') : x?.text ?? '');
     return [...(p?.worn ?? []), ...(p?.carried ?? [])].map(one).filter(Boolean).join(', ');
@@ -1344,7 +1383,7 @@ export function npcTiers(present, focus, { chat = [], index = -1, said = '', ask
 
 /**
  * Prompt slices by tier (see npcTiers). Everyone present gets one line: T0 (label, pronouns, kind when not human, role,
- * identity.gist), T1 Looks (appearance.gist; until M2 the gist alone, D2), activity. Engaged people (T2) add the feature
+ * identity.gist), T1 Looks (engine-assembled gist or stale-gist fallback plus up to 3 modifier phrases), activity. Engaged people (T2) add the feature
  * list, appearance notes, what they wear (item words + outfit note), manner, speech, says, disposition and their last few
  * memories; topical (D6) adds their non-core facts. The focus slice keeps facts, the full memory and (when deep) the
  * secrets' truth and the relations' bonds (interim until M6 / M4).
@@ -1372,6 +1411,11 @@ export function npcSlices(present, focus = {}, { tiers = null, pc = 'the player'
         bits.push(...identityBits(p));
         if (p.gist) bits.push(P('narration.npc_gist', { gist: p.gist }));
         if (p.looks) bits.push(P('narration.npc_looks', { looks: p.looks }));
+        const part = say.said ? lookPartOf(say.said, p) : null;
+        if (part && t.tier !== 'engaged') {
+            const one = featureList({ appearance: { features: { [part]: p.appearance?.features?.[part] } }, modifiers: p.modifiers });
+            if (one) bits.push(P('narration.npc_features', { features: one }));
+        }
         if (p.activity) bits.push(P('narration.npc_now', { activity: activityOf(p) }));
         if (p.overdue) bits.push(sayLine(p.overdue));
         if (p.alongDue && say.alongDue) bits.push(say.alongDue(p)); // 5C B1: from the narration.npc_along_due prompt

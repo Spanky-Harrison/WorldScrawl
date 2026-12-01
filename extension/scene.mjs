@@ -5,7 +5,7 @@ import { noticeIdOf, newNoticeId, decisionOf, markDecided, unmarkDecided, once }
 import { render as P, cards as C, npc as Npc } from './shared.mjs';
 import { PLAYER, positionOf } from './actors.mjs';
 import { authorRecord, freeId, nameIn, normName, resolveSchedulePlace } from './shared.mjs';
-import { NPC_KEY, NPC_STAMP_V, FOUND_KEY, SUGGEST_AFTER, personPlaces, declinesInScene, focusRules, framesOf, absentAt, npcAt, npcPlayState, npcSlices, npcWhy, narratorView, unsavedPeople, whoAt, presentAt, readBack, readRememberAnswer, rememberRecord, fileDiff, npcTiers, askedLoreNames,  judgeFound, appearanceFor, stampsOn, offMapReport, scheduleAt, flaggedPeople, sceneStartOf, loreFor, addLoreRequest, activeLore, loreRequests, lastsMinutes, FACT_NO_END, factHasEnd, comingsAndGoings, parseRelArg, alreadyShown, effectFields, effectSetKey, resolveAppearance, rebuildInputs, planAppearanceRebuild, acceptAppearanceRebuild, classifyAppearanceReply, planLooksSummary, acceptLooksSummary } from './npc.mjs';
+import { NPC_KEY, NPC_STAMP_V, FOUND_KEY, SUGGEST_AFTER, personPlaces, declinesInScene, focusRules, framesOf, absentAt, npcAt, npcPlayState, npcSlices, npcWhy, narratorView, unsavedPeople, whoAt, presentAt, readBack, readRememberAnswer, rememberRecord, fileDiff, npcTiers, askedLoreNames,  judgeFound, appearanceFor, stampsOn, offMapReport, scheduleAt, flaggedPeople, sceneStartOf, loreFor, addLoreRequest, activeLore, loreRequests, lastsMinutes, FACT_NO_END, factHasEnd, comingsAndGoings, parseRelArg, alreadyShown, effectFields, effectSetKey, resolveAppearance, rebuildInputs, planAppearanceRebuild, acceptAppearanceRebuild, classifyAppearanceReply, planLooksSummary, acceptLooksSummary, targetIndex } from './npc.mjs';
 import { bumpEpoch, decideNpc, epochOf as ownerEpoch, fillCandidate, makeOwner, recompose, refreshSiblings, reviewTyped } from './owners.mjs';
 import { NPC_EXPIRED_KIND, describeExpiries, expiryKey, expiryNarratorNote, expiryNoticeText, expiryWindow, noticedExpiries, personExpiriesBetween } from './npcexpiry.mjs';
 import { isOwnerStamp, messageKey } from './replay.mjs';
@@ -71,6 +71,7 @@ export function listedPeople(chat, id, loc) {
                 unknownAs: p.unknownAs || '', nameKnown: p.known?.known !== false,
                 facts: [...(p.facts ?? [])], memory: [...(p.memory ?? [])],
                 disposition: dispo?.value || '', dispositionReason: dispo?.reason || '',
+                targets: targetIndex(p), appearance: p.appearance, worn: p.worn, carried: p.carried,
             };
         });
     } catch (e) { console.warn('[WorldScrawl] tracker people', e.message); return []; }
@@ -539,7 +540,7 @@ function npcPromptBits(loc) {
         const asked = askedLoreNames(chat, chat.length - 1, i => env.playerAt(i));
         const gate = p => { gateLines.push(P('narration.name_gate', { shown: shownName(p), name: p.name })); return P('narration.name_gate', { shown: shownName(p), name: `{{npc!:${p.id}}}` }); }; // name-ok: the gated line itself
         const alongDue = p => P('narration.npc_along_due', { name: capFirst(shownName(p)), party: partyText(), where: p.alongDue.where, activity: p.alongDue.activity });
-        const sl = npcSlices(present, focus, { tiers: npcTiers(present, focus, { chat, index: chat.length - 1, said, asked }), pc: env.pc, gate, lines: { alongDue } });
+        const sl = npcSlices(present, focus, { tiers: npcTiers(present, focus, { chat, index: chat.length - 1, said, asked }), pc: env.pc, gate, lines: { alongDue, said } });
         return { ...sl, ...(absent.length ? { npcs_present: `${sl.npcs_present}\n${absent.join('\n')}` } : {}), after };
     } catch (e) { console.warn('[WorldScrawl] npcs', e.message); return {}; }
 }
@@ -965,17 +966,12 @@ function toolNpcStamp(args = {}) {
     if (action === 'follow') return { type: 'npc_follow', id, who: PLAYER };
     if (action === 'stay') return { type: 'npc_stay', id };
     if (action === 'came_along') return { type: 'npc_along', id };
-    if (action === 'appearance') {
+    if (action === 'appearance' || action === 'outfit') {
         // Keep an empty intent: the reply handler rejects it when nothing changed, instead of dropping it.
-        const intent = String(args.intent ?? args.text ?? '').trim();
+        const intent = String(args.intent ?? '').trim();
         const lasts = lastsMinutes(args.lasts);
-        const stamp = { type: 'npc_appearance', id, intent, ...(args.fields != null && args.fields !== '' ? { fields: args.fields } : {}), ...(lasts ? { lasts } : {}) };
-        for (const f of ['looks', 'body', 'outfit']) if (typeof args[f] === 'string' && args[f].trim()) stamp[f] = String(args[f]).trim();
-        // No scope given: light, and the card says it was not judged rather than showing a reason nobody gave.
-        const given = String(args.scope ?? '').trim();
-        stamp.scope = appearanceScope(given);
-        const why = given ? String(args.why ?? args.scope_reason ?? '').trim() : SCOPE_NOT_GIVEN;
-        if (why) stamp.why = why.slice(0, 200);
+        const op = String(args.op ?? '').trim().toLowerCase() || (action === 'outfit' && args.item ? 'add' : 'set');
+        const stamp = { type: 'npc_appearance', id, op, target: String(args.target ?? args.item ?? '').trim(), text: String(args.text ?? '').trim(), intent: intent || String(args.text ?? '').trim(), ...(args.where ? { where: String(args.where).trim() } : {}), ...(lasts ? { lasts } : {}) };
         return stamp;
     }
     return null;

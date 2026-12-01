@@ -1,0 +1,92 @@
+// LD-7 M2: tracker op/target, target index, [look] at a part, through the real handlers.
+import './ststub.mjs';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { hesk, person } from './fixtures/hesk.v2.mjs';
+import { targetIndex, lookPartOf, npcSlices, featureList } from '../../extension/npc.mjs';
+
+const ext = await import('../../extension/index.js');
+const { NPC_KEY } = await import('../../extension/npc.mjs');
+const { applyTrackerResult } = await import('../../extension/discovery.mjs');
+const { decideNpc } = await import('../../extension/scene.mjs');
+const { loadCalendar, rememberWorlds } = await import('../../extension/clock.mjs');
+const { npcAt } = await import('../../extension/npc.mjs');
+await loadCalendar();
+
+const PROMPTS = JSON.parse(fs.readFileSync(new URL('../../plugin/prompts/default.json', import.meta.url), 'utf8'));
+const DRESSED = hesk({
+    appearance: {
+        gist: 'big woman, copper braids',
+        gistFrom: ['build', 'hair'],
+        features: { build: 'a big, raw-boned woman', hair: 'two copper braids wound tight at the crown', eyes: 'pale and watchful' },
+        marks: [{ id: 'brow', at: 'brow', text: 'a thin brow-scar' }],
+        notes: 'Tall and raw-boned.',
+    },
+    outfit: { note: "Widow's black, leather apron.", worn: [{ id: 'dress', garment: 'peasant_dress', color: 'black' }, { id: 'apron', garment: 'apron', color: 'brown' }], carried: [{ id: 'keys', text: 'a ring of keys' }] },
+});
+
+function boot() {
+    ext.setPrompts(PROMPTS);
+    const rec = { ok: true, ...DRESSED, looks: DRESSED.appearance.gist, body: DRESSED.appearance.notes, outfit: DRESSED.outfit.note, worn: DRESSED.outfit.worn, carried: DRESSED.outfit.carried };
+    rememberWorlds({ default: 'riverton', worlds: [{ id: 'riverton', name: 'Riverton', cast: [rec] }] });
+    const c = SillyTavern.getContext();
+    c.chatId = 'm2'; c.getCurrentChatId = () => 'm2';
+    c.chatMetadata = { worldscrawl_enabled: true };
+    c.saveChat = async () => {}; c.saveSettingsDebounced = () => {}; c.updateMessageBlock = () => {}; c.setExtensionPrompt = () => {};
+    const calls = [];
+    c.generateRaw = async args => { calls.push(args); return '{"appearance":{"gist":"should not be used"}}'; };
+    Object.assign(ext.settings(), { flagNpcs: true, flagTags: true });
+    c.chat = [{ mes: 'The landlady is at the bar.', is_user: false, swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_mid: 'm2' } }];
+    return { c, calls, rec };
+}
+
+test('target index: hair, eyes, marks, worn, carried, clipped per key', () => {
+    const line = targetIndex({ appearance: DRESSED.appearance, worn: DRESSED.outfit.worn, carried: DRESSED.outfit.carried });
+    assert.match(line, /hair: two copper braids wound tight at the crown/);
+    assert.match(line, /eyes: pale and watchful/);
+    assert.match(line, /marks: a thin brow-scar/);
+    assert.match(line, /worn: peasant dress, apron/);
+    assert.match(line, /carried: a ring of keys/);
+    const long = targetIndex({ appearance: { features: { hair: 'x'.repeat(80) } } });
+    assert.ok(long.length < 80, 'clipped to about 60');
+    assert.match(long, /…$/);
+});
+
+test('[look] at a part feeds that one feature key (by key name or default at)', () => {
+    ext.setPrompts(PROMPTS);
+    const p = { id: 'hesk', name: 'Hesk', looks: 'big woman, copper braids', appearance: DRESSED.appearance, modifiers: [] };
+    assert.equal(lookPartOf('I look at her hair', p), 'hair');
+    assert.equal(lookPartOf('[look] at her brow', p), null); // brow is a mark's at, not a feature at; features have no at here
+    assert.equal(lookPartOf('[look] eyes', p), 'eyes');
+    const slices = npcSlices([p], { id: 'hesk', depth: 'present' }, { tiers: { hesk: { tier: 'present', why: 'background' } }, lines: { said: 'I look at her hair' } });
+    assert.match(slices.npcs_present, /hair: two copper braids/);
+    assert.doesNotMatch(slices.npcs_present, /eyes: pale/);
+});
+
+test('soaked hair add 2h through applyTrackerResult: no model call; Approve lands the phrase; it expires exactly', async () => {
+    const { c, calls } = boot();
+    await applyTrackerResult(0, { place: null, wait: null, people: [{ id: 'hesk', action: 'appearance', op: 'add', target: 'hair', text: 'soaked, plastered to her neck', lasts: '2h' }] });
+    assert.equal(calls.length, 0, 'add is engine-composed; no model');
+    const owner = (c.chat[0].extra[NPC_KEY] ?? []).find(s => s.type === 'npc_appearance');
+    assert.ok(owner?.candidate, 'a review card waits');
+    assert.equal(owner.op, 'add');
+    assert.equal(owner.target, 'appearance.features.hair');
+    const approved = decideNpc(c.chat, owner.identity, owner.decisionRev, 'approve', { token: owner.candidate.token, elapsed: 0 });
+    assert.equal(approved.ok, true, approved.error);
+    const play = npcAt(c.chat, 0, [ { ok: true, ...DRESSED, looks: DRESSED.appearance.gist, body: DRESSED.appearance.notes, outfit: DRESSED.outfit.note, worn: DRESSED.outfit.worn, carried: DRESSED.outfit.carried } ], 'hesk', () => ({ elapsed: 0 }));
+    assert.equal(calls.length, 0);
+    assert.match(play.looks, /soaked, plastered to her neck/);
+    const later = npcAt(c.chat, 0, [ { ok: true, ...DRESSED, looks: DRESSED.appearance.gist, body: DRESSED.appearance.notes, outfit: DRESSED.outfit.note } ], 'hesk', () => ({ elapsed: 2 * 3600 }));
+    assert.doesNotMatch(later.looks, /soaked/);
+});
+
+test('an unknown tracker target falls back to notes and warns', async () => {
+    const { c, calls } = boot();
+    await applyTrackerResult(0, { place: null, wait: null, people: [{ id: 'hesk', action: 'appearance', op: 'add', target: 'fins', text: 'wet and dripping' }] });
+    assert.equal(calls.length, 0);
+    const owner = (c.chat[0].extra[NPC_KEY] ?? []).find(s => s.type === 'npc_appearance');
+    assert.equal(owner?.target, 'appearance.notes');
+    const warns = c.chat[0].extra.worldscrawl_npcwarn ?? [];
+    assert.match(warns[0]?.text ?? '', /unknown target "fins"/);
+});

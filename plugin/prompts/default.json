@@ -3328,6 +3328,10 @@
           "name": "outfit"
         },
         {
+          "name": "targets",
+          "optional": true
+        },
+        {
           "name": "facts"
         },
         {
@@ -3337,7 +3341,21 @@
           "name": "disposition"
         }
       ],
-      "text": "{{name}} [{{handle}}]{{unnamed}}{{pronouns}}. Looks: {{looks}}. Body: {{body}}. Outfit: {{outfit}}. Known facts: {{facts}}. Memories: {{memories}}. Disposition: {{disposition}}"
+      "text": "{{name}} [{{handle}}]{{unnamed}}{{pronouns}}. Looks: {{looks}}. Body: {{body}}. Outfit: {{outfit}}.{{targets}} Known facts: {{facts}}. Memories: {{memories}}. Disposition: {{disposition}}"
+    },
+
+    {
+      "id": "npc.tracker_targets",
+      "title": "People: after-reply tracker, engaged target index",
+      "description": "Piece: the engaged person's target index so the tracker can name a key (hair, eyes, marks, worn). About 60 characters per key.",
+      "group": "npc",
+      "piece": true,
+      "placeholders": [
+        {
+          "name": "targets"
+        }
+      ],
+      "text": " Targets: {{targets}}."
     },
     {
       "id": "npc.tracker_left_person",
