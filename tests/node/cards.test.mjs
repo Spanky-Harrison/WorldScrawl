@@ -26,7 +26,7 @@ const { rememberWorlds, loadCalendar } = await import('../../extension/clock.mjs
 await loadCalendar();
 
 const PROMPTS = JSON.parse(fs.readFileSync(new URL('../../plugin/prompts/default.json', import.meta.url), 'utf8'));
-const HESK = { ok: true, id: 'hesk', name: 'Hesk', line: 'landlady', looks: 'copper braids', body: 'sturdy', outfit: 'wool', file: 'hesk.json' };
+const HESK = { ok: true, id: 'hesk', name: 'Hesk', gist: 'landlady', looks: 'copper braids', body: 'sturdy', outfit: 'wool', file: 'hesk.json' };
 const FLAG = 'worldscrawl_flag';
 const server = clientDir(path.dirname(RIVERTON));
 const flush = (ms = 30) => new Promise(r => setTimeout(r, ms));
@@ -77,7 +77,7 @@ async function placeProposal() {
 }
 /** A person proposal (Hesk, a lasting body change) on message 0, filled and in review. */
 async function personProposal(owner = 'pc1') {
-    const o = scene.makeOwner({ id: 'hesk', intent: 'taller', fields: 'body', layer: { body: 'a towering woman' }, message: 'm', swipe: 0, chatId: 'cards1' });
+    const o = scene.makeOwner({ id: 'hesk', intent: 'taller', fields: 'body', layer: { body: 'a towering woman' }, message: 'm', swipe: 0, chatId: 'cards1' }); o.v = 2; // as addNpcStamp stores it
     o.owner = owner; o.identity.owner = owner;
     const c = boot([{ mes: 'Hesk is here.', is_user: false, swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_mid: 'm', [NPC_KEY]: [o] } }]);
     model({ looks: '{"looks":"tall copper braids"}', fields: '{"body":"a composed frame","outfit":"wool"}' });
@@ -246,7 +246,7 @@ function commitOwner(o) {
     return o;
 }
 function owner(id, intent, fields, layer, lasts) {
-    const o = scene.makeOwner({ id: 'hesk', intent, fields, layer, lasts, start: 0, message: 'm', swipe: 0, chatId: 'cards1' });
+    const o = scene.makeOwner({ id: 'hesk', intent, fields, layer, lasts, start: 0, message: 'm', swipe: 0, chatId: 'cards1' }); o.v = 2; // as addNpcStamp stores it
     o.owner = id; o.identity.owner = id;
     return o;
 }
@@ -452,8 +452,8 @@ test('place expiry stale: a notice deleted before the click, or during the save,
 });
 
 // ---- S3: the Remember card
-const MAREN = { name: 'Maren', identity: { gist: 'A knife-grinder.' }, personality: { manner: 'Brisk.', speech: 'Clipped.' }, appearance: { gist: 'wiry woman', notes: 'Wiry, with grey eyes.' }, outfit: { note: 'A patched smock.' },
-    history: 'Came upriver years ago; a scar on the chin from a bad whetstone.', facts: ['Sharpens knives in the square'], invented: ['grey eyes', 'scar on the chin'], disposition: { value: 'friendly', reason: 'You paid.' } };
+const MAREN = { name: 'Maren', pronouns: 'she', identity: { role: 'knife-grinder', gist: 'A knife-grinder.' }, personality: { manner: 'Brisk.', speech: 'Clipped.' }, appearance: { gist: 'wiry woman', notes: 'Wiry, with grey eyes.' }, outfit: { note: 'A patched smock.' },
+    facts: ['Sharpens knives in the square', 'Came upriver years ago; a scar on the chin from a bad whetstone.'], unconfirmed: ['appearance.notes', 'facts[1]'], attitude: { value: 'friendly', reason: 'You paid.' } };
 const isRemember = p => /Remember this person/.test(p);
 /** A Remember card for Maren on message 1; `answer(prompt)` is the model's remember answer. */
 async function rememberCard(answer) {
@@ -486,8 +486,8 @@ test('Remember: Preparing… offers Approve, and Approve while the prefetch is i
     await flush(60);
     assert.equal(calls.length, 1, 'no second call');
     assert.equal(created(c).length, 1);
-    assert.equal(created(c)[0].name, 'Maren');
-    assert.equal(created(c)[0].line, 'A knife-grinder.');
+    assert.equal(created(c)[0].record.name, 'Maren');
+    assert.equal(created(c)[0].record.identity.gist, 'A knife-grinder.');
 });
 
 test('a double-click on Approve answers once: its second click is dropped, even on the next state\'s Turn off', async () => {
@@ -522,11 +522,11 @@ test('Remember: a failed card offers Check again, which asks again into review',
     el = remEl(doc);
     assert.equal(el.dataset.state, 'review');
     assert.equal(calls.length, 3);
-    assert.match(el.querySelector('.worldscrawl_card_summary').textContent, /New person: Maren — A knife-grinder\./);
+    assert.match(el.querySelector('.worldscrawl_card_summary').textContent, /New person: Maren — knife-grinder; A knife-grinder\./);
 });
 
 test('Remember review: the new-person panel marks made-up details; Edit opens every field; Rewrite with this keeps what was typed; Approve edited clears only changed fields\' marks', async () => {
-    const { c, calls, card } = await rememberCard((p, n) => JSON.stringify(n === 1 ? MAREN : { ...MAREN, personality: { ...MAREN.personality, summary: 'An old knife-grinder.' }, appearance: { ...MAREN.appearance, outfit: 'Fine robes.' } }));
+    const { c, calls, card } = await rememberCard((p, n) => JSON.stringify(n === 1 ? MAREN : { ...MAREN, identity: { ...MAREN.identity, gist: 'An old knife-grinder.' }, outfit: { note: 'Fine robes.' } }));
     const doc = draw([0, 1]);
     await flush(60);
     let el = remEl(doc);
@@ -535,16 +535,16 @@ test('Remember review: the new-person panel marks made-up details; Edit opens ev
     assert.deepEqual(btns(el), ['Check again', 'Edit', 'Check schedule again', 'Approve', 'Discard']);
     const panel = el.querySelector('.worldscrawl_diff').textContent;
     assert.match(panel, /new person/);
-    assert.match(panel, /Body ⚠ made up: grey eyes/);
-    assert.match(panel, /History ⚠ made up: scar on the chin/);
-    assert.match(el.querySelector('.worldscrawl_invented').textContent, /⚠ grey eyes; ⚠ scar on the chin/);
+    assert.match(panel, /Notes ⚠ made up: appearance\.notes/);
+    assert.match(panel, /Facts ⚠ made up: facts\[1\]/);
+    assert.match(el.querySelector('.worldscrawl_invented').textContent, /⚠ appearance\.notes; ⚠ facts\[1\]/);
     byText(el, 'Edit').click();
     await flush(10);
     el = remEl(doc);
     assert.deepEqual(btns(el), ['Check again', 'Close editor', 'Check schedule again', 'Rewrite with this', 'Approve edited', 'Discard']);
     const box = k => remEl(doc).querySelector(`.worldscrawl_remember_${k}`);
-    assert.deepEqual(['name', 'line', 'looks', 'manner', 'voice', 'body', 'outfit', 'history', 'starts', 'facts'].map(k => box(k)?.value),
-        ['Maren', 'A knife-grinder.', 'wiry woman', 'Brisk.', 'Clipped.', 'Wiry, with grey eyes.', 'A patched smock.', MAREN.history, 'friendly — You paid.', 'Sharpens knives in the square']);
+    assert.deepEqual(['name', 'pronouns', 'role', 'gist', 'looks', 'manner', 'speech', 'body', 'outfit', 'starts', 'facts'].map(k => box(k)?.value),
+        ['Maren', 'she', 'knife-grinder', 'A knife-grinder.', 'wiry woman', 'Brisk.', 'Clipped.', 'Wiry, with grey eyes.', 'A patched smock.', 'friendly — You paid.', MAREN.facts.join('\n')]);
     // Rewrite with this: the Change note goes to the model, the typed outfit stays exactly.
     box('outfit').value = 'A leather apron.'; box('outfit').dispatchEvent({ type: 'input' });
     const intent = remEl(doc).querySelector('.worldscrawl_remember_intent');
@@ -553,11 +553,11 @@ test('Remember review: the new-person panel marks made-up details; Edit opens ev
     await flush(60);
     assert.equal(calls.length, 2);
     assert.match(calls[1], /The player's note on the last card: older/);
-    assert.match(calls[1], /- Outfit: A leather apron\./); // R3 A4: side calls say Outfit
+    assert.match(calls[1], /- outfit\.note: A leather apron\./); // v2: kept lines name the answer's own paths
     assert.doesNotMatch(calls[1], /Wearing:/);
     assert.equal(card().proposal.got.outfit, 'A leather apron.', 'the typed field stays');
-    assert.equal(card().proposal.got.line, 'An old knife-grinder.', 'the model filled the rest');
-    // Approve edited: a changed Body drops its "grey eyes" mark; the History mark stays.
+    assert.equal(card().proposal.got.gist, 'An old knife-grinder.', 'the model filled the rest');
+    // Approve edited: a changed Notes box drops its appearance.notes mark; the facts mark stays.
     el = remEl(doc);
     assert.equal(el.dataset.state, 'review');
     byText(el, 'Edit').click();
@@ -568,9 +568,9 @@ test('Remember review: the new-person panel marks made-up details; Edit opens ev
     await flush(60);
     const [made] = created(c);
     assert.ok(made);
-    assert.equal(made.body, 'Wiry and stooped.');
-    assert.equal(made.outfit, 'A leather apron.');
-    assert.deepEqual(made.invented, ['scar on the chin']);
+    assert.equal(made.record.appearance.notes, 'Wiry and stooped.');
+    assert.equal(made.record.outfit.note, 'A leather apron.');
+    assert.deepEqual(made.record.unconfirmed, ['facts[1]']);
     const disp = (c.chat[1].extra[NPC_KEY] ?? []).find(s => s.type === 'npc_disposition');
     assert.equal(disp.value, 'helpful');
     assert.equal(disp.reason, 'she likes you');
@@ -770,7 +770,7 @@ test('committed notes: fact, memory and disposition Edit → Approve edited → 
 });
 
 test('a remembered person: the kept card is title and buttons only; Edit opens the new-person panel and every field and clears only the changed field\'s ⚠', async () => {
-    const { st } = notes([createStamp('maren', { name: 'Maren', gist: 'A knife-grinder.', looks: 'wiry woman', body: 'Wiry, with grey eyes.', outfit: 'A patched smock.', history: 'A scar on the chin.', facts: [], unconfirmed: ['grey eyes', 'scar on the chin'] })]);
+    const { st } = notes([createStamp('maren', { name: 'Maren', gist: 'A knife-grinder.', looks: 'wiry woman', body: 'Wiry, with grey eyes.', outfit: 'A patched smock.', facts: ['A scar on the chin.'], unconfirmed: ['appearance.notes', 'facts[0]'] })]);
     const s = st('npc_create');
     let doc = draw([0]);
     let el = noteEl(doc, /Maren remembered/);
@@ -781,15 +781,15 @@ test('a remembered person: the kept card is title and buttons only; Edit opens t
     await flush(10);
     el = noteEl(doc, /Maren remembered/);
     assert.match(el.querySelector('.worldscrawl_diff').textContent, /new person/);
-    assert.match(el.querySelector('.worldscrawl_invented').textContent, /grey eyes; scar on the chin/);
+    assert.match(el.querySelector('.worldscrawl_invented').textContent, /appearance\.notes; facts\[0\]/);
     assert.equal(el.querySelector('.worldscrawl_remember_memory'), null, 'kept: memory is edited as its own npc_memory rows');
     const box = k => noteEl(doc, /Maren remembered/).querySelector(`.worldscrawl_remember_${k}`);
-    assert.deepEqual(['name', 'line', 'looks', 'body', 'outfit', 'history'].map(k => box(k)?.value), ['Maren', 'A knife-grinder.', 'wiry woman', 'Wiry, with grey eyes.', 'A patched smock.', 'A scar on the chin.']);
+    assert.deepEqual(['name', 'gist', 'looks', 'body', 'outfit', 'facts'].map(k => box(k)?.value), ['Maren', 'A knife-grinder.', 'wiry woman', 'Wiry, with grey eyes.', 'A patched smock.', 'A scar on the chin.']);
     box('body').value = 'Wiry and stooped.'; box('body').dispatchEvent({ type: 'input' });
     byText(el, 'Approve edited').click();
     await flush(30);
-    assert.equal(s.body, 'Wiry and stooped.');
-    assert.deepEqual(s.invented, ['scar on the chin']);
+    assert.equal(s.record.appearance.notes, 'Wiry and stooped.');
+    assert.deepEqual(s.record.unconfirmed, ['facts[0]']);
 });
 
 const UPSTAIRS = 'riverton:drowned_rat/upstairs', STABLE = 'riverton:drowned_rat/stable';

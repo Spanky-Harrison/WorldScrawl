@@ -69,7 +69,7 @@ function msg(stamps = []) {
     return { mes: 'Hesk is here.', is_user: false, swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_mid: 'm', [NPC_KEY]: stamps } };
 }
 function appearance({ intent, fields = 'body', layer = {}, lasts = null, start = 0, owner = '' }) {
-    const o = scene.makeOwner({ id: 'hesk', intent, fields, layer, lasts, start, message: 'm', swipe: 0, chatId: 'c1' });
+    const o = scene.makeOwner({ id: 'hesk', intent, fields, layer, lasts, start, message: 'm', swipe: 0, chatId: 'c1' }); o.v = 2; // as addNpcStamp stores it
     if (owner) { o.owner = owner; o.identity.owner = owner; }
     return o;
 }
