@@ -43,7 +43,7 @@ const BOOTH = 'riverton:streets/stall';
 const FAIR = [{ op: 'create_place', area: 'riverton:streets', id: 'stall', name: 'Pop-up Stall', description: 'Canvas and crates.', lasts: '1h', exits: [{ direction: 'stall', to: SQUARE, return_direction: 'square' }] },
     { op: 'set_description', loc: TAVERN, text: 'Smoke from the fair drifts through the common room.', lasts: '1h' }];
 const HESK = { ok: true, id: 'hesk', name: 'Hesk', line: 'landlady', looks: 'copper braids', body: 'sturdy', outfit: 'wool', file: 'hesk.json' };
-const gnoll = { swipe: 0, type: 'npc_appearance', id: 'hesk', intent: 'turned into a gnoll', owner: 'og', start: 0, lasts: 60, contentId: 'c_og', candidate: null, decisionRev: 1,
+const gnoll = { swipe: 0, type: 'npc_appearance', v: 2, id: 'hesk', intent: 'turned into a gnoll', owner: 'og', start: 0, lasts: 60, contentId: 'c_og', candidate: null, decisionRev: 1,
     identity: { owner: 'og', message: 'm', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, committed: { kind: 'appearance', intent: 'turned into a gnoll', fields: 'body', layer: {} } };
 const ENDS = /has come to an end/;
 
@@ -134,7 +134,7 @@ function fresh({ narrate = true, group = false, delay = 300 } = {}) {
         user('I duck into the pop-up stall.'),
         { ...reply('The fair is in town; Hesk, a gnoll for the hour, hands you a mug.', group ? 'bo.png' : null),
             extra: { worldscrawl_mid: `m${id}`, worldscrawl_location: BOOTH, worldscrawl_patches: [{ type: 'patch', id: `fair${id}`, note: 'the fair comes to town', at: 0, swipe: 0, ops: FAIR, summary: ['Pop-up Stall', 'Common Room: smoke'] }],
-                [NPC_KEY]: [{ swipe: 0, type: 'npc_create', id: 'hesk', name: 'Hesk', line: 'landlady', looks: 'copper braids', body: 'sturdy', outfit: 'wool' }, gnoll] } },
+                [NPC_KEY]: [{ swipe: 0, type: 'npc_create', v: 2, id: 'hesk', name: 'Hesk', line: 'landlady', looks: 'copper braids', body: 'sturdy', outfit: 'wool' }, gnoll] } },
     ];
     c.chat[0].extra.worldscrawl_move = { to: BOOTH };
     globalThis.document = makeDoc(c.chat.map((_, i) => i));

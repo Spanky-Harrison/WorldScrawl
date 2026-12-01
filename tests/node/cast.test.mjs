@@ -17,8 +17,8 @@ const heskOf = dir => JSON.parse(fs.readFileSync(path.join(dir, 'cast', 'hesk.js
 
 test('castdata: rows, search and filters by place, status and disposition', () => {
     const cast = client(RIVERTON).get('/cast').json();
-    const play = [{ id: 'maren', name: 'Maren', line: 'A knife-grinder.', position: { place: SQUARE }, relations: { player: { attitude: 'friendly' } } }];
-    const broken = { ok: true, id: 'bad', name: 'Bad', line: 'x', file: 'bad.json', schedule: [{ place: 'riverton:nowhere', broken: true }] };
+    const play = [{ id: 'maren', name: 'Maren', gist: 'A knife-grinder.', position: { place: SQUARE }, relations: { player: { attitude: 'friendly' } } }];
+    const broken = { ok: true, id: 'bad', name: 'Bad', gist: 'x', file: 'bad.json', schedule: [{ place: 'riverton:nowhere', broken: true }] };
     const rows = castRows([...cast.npcs, broken], play);
     assert.deepEqual(rows.map(r => [r.id, r.status]), [['bad', 'broken'], ['hesk', 'cast'], ['maren', 'play']]);
     assert.equal(filterRows(rows, { q: 'landlady' }).map(r => r.id).join(), 'hesk');
@@ -149,15 +149,15 @@ test('inspector: why someone is where they are, who is at a place, the narrator 
 });
 
 test('editor diffs: base record changes and "In this chat" stamps', () => {
-    assert.deepEqual(recordChanges({ id: 'a', line: 'x' }, { id: 'a', line: 'y', manner: 'calm' }).map(x => x.field), ['line', 'manner']);
-    const play = { record: { schema: 2, id: 'm', name: 'M', identity: { gist: 'old' }, facts: ['f1'], memory: ['m1'] }, relations: { player: { attitude: 'indifferent' } } };
+    assert.deepEqual(recordChanges({ schema: 2, id: 'a', identity: { gist: 'x' } }, { schema: 2, id: 'a', identity: { gist: 'y' }, personality: { manner: 'calm' } }).map(x => x.field), ['identity.gist', 'personality.manner']);
+    const play = { record: { schema: 2, id: 'm', name: 'M', identity: { gist: 'old' }, facts: ['f1'], historical: ['m1'] }, relations: { player: { attitude: 'indifferent' } } };
     const f = formFromPlay(play);
-    f.line = 'new'; f.facts = ['f1', 'f2']; f.memory = []; f.disposition = 'friendly'; f.reason = 'saved her cat';
+    f.gist = 'new'; f.facts = ['f1', 'f2']; f.memory = []; f.disposition = 'friendly'; f.reason = 'saved her cat';
     const { stamps, cannot } = chatStamps(play, f);
     assert.deepEqual(stamps.map(s => s.type), ['npc_fact', 'npc_fact', 'npc_disposition']);
     assert.equal(stamps[2].dramatic, true);
     assert.ok(cannot.some(x => x.includes('m1')));
-    assert.equal(chatStampLines(stamps)[0], 'personality.summary: new');
+    assert.equal(chatStampLines(stamps)[0], 'identity.gist: new');
     assert.deepEqual(chatStamps(play, formFromPlay(play)).stamps, []);
 });
 
@@ -229,7 +229,7 @@ test('person pane: pending is not narrator text, and a temporary transformation 
     const env = { exists: () => true, relocate: {}, names: a => a, playerAt: () => BAR, clock: () => ({ day: 1, hour: 18, minute: 0, minutes: 1080, elapsed: 0 }) };
     const pending = npcPlayState(chat, cast, env).find(n => n.id === 'hesk');
     const pendingRows = resolvedCard(hesk, pending);
-    for (const key of ['Looks', 'Body', 'Outfit']) {
+    for (const key of ['Looks', 'Notes', 'Outfit note']) { // v2 rows: appearance.notes and outfit.note (interim D2 body/outfit)
         const row = pendingRows.find(r => r.key === key);
         assert.equal(row.value, 'pending rebuild', key);
         assert.match(row.source, /pending rebuild/);
@@ -249,16 +249,16 @@ test('person pane: pending is not narrator text, and a temporary transformation 
     chat[0].extra.worldscrawl_npc[0].committed.layer = { body: rewrite.body, outfit: rewrite.outfit };
     const fieldsOnly = npcPlayState(chat, cast, env).find(n => n.id === 'hesk');
     assert.equal(resolvedCard(hesk, fieldsOnly).find(r => r.key === 'Looks').value, 'pending summary');
-    assert.equal(resolvedCard(hesk, fieldsOnly).find(r => r.key === 'Body').value, rewrite.body);
+    assert.equal(resolvedCard(hesk, fieldsOnly).find(r => r.key === 'Notes').value, rewrite.body);
     chat[0].extra.worldscrawl_compose = { swipe: 0, records: [{ kind: 'looks', key: fieldsOnly.looksKey, inputsKey: fieldsOnly.looksKey, npc: 'hesk', body: fieldsOnly.body, outfit: fieldsOnly.outfit, looks: rewrite.looks }] };
     const play = npcPlayState(chat, cast, env).find(n => n.id === 'hesk');
     const landed = resolvedCard(hesk, play);
     assert.equal(landed.find(r => r.key === 'Looks').value, rewrite.looks);
-    assert.match(landed.find(r => r.key === 'Body').source, /effect: magically young/);
-    assert.match(landed.find(r => r.key === 'Body').source, /message #0/);
+    assert.match(landed.find(r => r.key === 'Notes').source, /effect: magically young/);
+    assert.match(landed.find(r => r.key === 'Notes').source, /message #0/);
     assert.equal(landed.filter(r => r.key === 'Looks').length, 1);
-    assert.equal(landed.filter(r => r.key === 'Body').length, 1);
-    assert.equal(landed.filter(r => r.key === 'Outfit').length, 1);
+    assert.equal(landed.filter(r => r.key === 'Notes').length, 1);
+    assert.equal(landed.filter(r => r.key === 'Outfit note').length, 1);
     assert.equal(landed.some(r => /^Base /.test(r.key)), false);
     assert.equal(authoringChanges(hesk, play).length, 0);
     assert.equal(fileDiff(hesk, play).changed, false);
@@ -268,12 +268,12 @@ test('person pane: pending is not narrator text, and a temporary transformation 
     assert.equal(seed.outfit, hesk.outfit);
 
     const edited = structuredClone(seed);
-    edited.line = 'kinder tonight';
-    assert.deepEqual(chatStamps(seed, edited).stamps.map(s => s.field ?? s.type), ['personality.summary']);
+    edited.gist = 'kinder tonight';
+    assert.deepEqual(chatStamps(seed, edited).stamps.map(s => s.field ?? s.type), ['identity.gist']);
     const againstLive = chatStamps(play, edited);
     assert.ok(againstLive.cannot.some(s => /Looks/.test(s)), 'Looks is derived and is not stamped from the form');
 
-    const withFact = [{ mes: 'x', is_user: false, extra: { [NPC_KEY]: [{ swipe: 0, type: 'npc_fact', id: 'hesk', field: 'fact', text: 'hates rats' }, { swipe: 0, ...tag }] } }];
+    const withFact = [{ mes: 'x', is_user: false, extra: { [NPC_KEY]: [{ swipe: 0, type: 'npc_fact', v: 2, id: 'hesk', field: 'fact', text: 'hates rats' }, { swipe: 0, ...tag }] } }];
     const both = npcPlayState(withFact, cast, env).find(n => n.id === 'hesk');
     const wrote = authoringChanges(hesk, both);
     assert.deepEqual(wrote.map(x => x.field), ['facts']);
@@ -283,13 +283,13 @@ test('person pane: pending is not narrator text, and a temporary transformation 
     assert.match(factRow.value, /hates rats/);
     assert.match(factRow.source, /message #0/);
 
-    const two = resolvedCard({ ...hesk, line: 'old' }, { line: 'new', stamps: [{ type: 'npc_fact', v: 2, field: 'personality.summary', msg: 2 }, { type: 'npc_fact', v: 2, field: 'personality.summary', msg: 5 }] });
-    assert.equal(two.find(r => r.key === 'Personality').source, 'message #2, message #5');
+    const two = resolvedCard({ ...hesk, gist: 'old' }, { gist: 'new', stamps: [{ type: 'npc_fact', v: 2, field: 'identity.gist', msg: 2 }, { type: 'npc_fact', v: 2, field: 'identity.gist', msg: 5 }] });
+    assert.equal(two.find(r => r.key === 'Who').source, 'message #2, message #5');
 
     const sched = structuredClone(seed);
     sched.schedule[0].activity = 'mopping';
     assert.equal(chatStamps(seed, sched).stamps[0].type, 'npc_schedule');
-    const applied = framesOf([{ mes: 's', is_user: false, swipe_id: 0, extra: { [NPC_KEY]: [{ swipe: 0, type: 'npc_schedule', id: 'hesk', schedule: [{ place: BAR, activity: 'mopping' }, { activity: 'asleep', where: 'her own room', near: 'riverton:drowned_rat' }, { activity: '' }] }] } }], 0, cast)[0].get('hesk');
+    const applied = framesOf([{ mes: 's', is_user: false, swipe_id: 0, extra: { [NPC_KEY]: [{ swipe: 0, type: 'npc_schedule', v: 2, id: 'hesk', schedule: [{ place: BAR, activity: 'mopping' }, { activity: 'asleep', where: 'her own room', near: 'riverton:drowned_rat' }, { activity: '' }] }] } }], 0, cast)[0].get('hesk');
     assert.equal(applied.schedule[0].activity, 'mopping');
     assert.equal(applied.schedule[0].place, BAR);
     assert.equal(applied.schedule[1].where, 'her own room');
