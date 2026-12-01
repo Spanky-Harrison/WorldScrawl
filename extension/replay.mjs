@@ -1,7 +1,7 @@
 // Appearance replay. The pinned baseline is the cast template copied once per person for this chat.
 // The lasting result is one ordered replay of committed lasting operations. The live result adds
 // surviving temporary owners. Composition keys are those inputs, never the decision counter.
-import { appearanceScope, effectFields, looksInputKey } from './npceffects.mjs';
+import { appearanceScope, composeAppearance, resolveTarget, fullSetKey } from './npceffects.mjs';
 
 export const BASELINE_KEY = 'worldscrawl_npc_baseline';
 export const COMPOSE_KEY = 'worldscrawl_compose';
@@ -22,27 +22,43 @@ export function messageKey(msg) {
     return msg.extra[MID_KEY];
 }
 
+/** Short label for a canonical target ("appearance.features.hair" → "Hair"). */
+export function targetLabel(target) {
+    const t = String(target ?? '');
+    if (t === 'appearance.notes') return 'Notes';
+    if (t === 'appearance.gist') return 'Looks gist';
+    if (t === 'outfit.note') return 'Outfit note';
+    if (t.startsWith('appearance.features.')) return t.slice('appearance.features.'.length).replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+    if (t === 'appearance.marks+' || t.startsWith('appearance.marks.')) return 'Marks';
+    if (t.startsWith('outfit.worn')) return 'Worn';
+    if (t.startsWith('outfit.carried')) return 'Carried';
+    const tail = t.split('.').pop() || t;
+    return tail.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+}
+
 /**
- * The fields an appearance review should show: only Body/Outfit that actually change.
+ * The rows an appearance review should show: the target this owner changes.
  * A temporary change leaves the lasting result alone, so it shows as "for now" only.
- * A lasting change with no temporary layer on top shows plain labels.
  */
 export function reviewFields(c, { all = false } = {}) {
     if (!c?.lastingPreview || !c?.livePreview) return [];
     const lb = c.lastingBefore || {}, vb = c.liveBefore || {};
     const sameKey = c.liveKey === c.lastingKey;
     const out = [];
+    const fields = c.reviewTargets ?? ['body', 'outfit', 'looks'];
     const add = (field, name, before, after, suffix) => {
         const b = before?.[field] || '', a = after?.[field] || '';
         const changed = !!before?.unresolved || b !== a;
         if (!changed && !all) return;
         out.push({ field, part: after === c.livePreview ? 'live' : 'lasting', label: `${name}${suffix}${before?.unresolved ? ' (before unresolved)' : ''}`, before: b, after: a, changed });
     };
-    const lastingChanges = ['body', 'outfit'].some(f => lb.unresolved || (lb[f] || '') !== (c.lastingPreview[f] || ''));
-    const liveChanges = !sameKey && ['body', 'outfit'].some(f => vb.unresolved || (vb[f] || '') !== (c.livePreview[f] || ''));
+    const changedIn = (before, after, keys) => !!before?.unresolved || keys.some(f => (before?.[f] || '') !== (after?.[f] || ''));
+    const lastingChanges = changedIn(lb, c.lastingPreview, fields);
+    const liveChanges = !sameKey && changedIn(vb, c.livePreview, fields);
     const lastSuffix = liveChanges ? ' (lasting)' : '';
-    if (lastingChanges || (all && !liveChanges)) { add('body', 'Body', lb, c.lastingPreview, lastSuffix); add('outfit', 'Outfit', lb, c.lastingPreview, lastSuffix); }
-    if (liveChanges) { add('body', 'Body', vb, c.livePreview, ' (for now)'); add('outfit', 'Outfit', vb, c.livePreview, ' (for now)'); }
+    const labelOf = f => (f === 'looks' ? 'Looks' : f === 'body' ? 'Notes' : f === 'outfit' ? 'Outfit note' : targetLabel(c.target || f));
+    if (lastingChanges || (all && !liveChanges)) for (const f of fields) add(f, labelOf(f), lb, c.lastingPreview, lastSuffix);
+    if (liveChanges) for (const f of fields) add(f, labelOf(f), vb, c.livePreview, ' (for now)');
     return out;
 }
 
@@ -50,23 +66,84 @@ export function contentIdOf(committed, start, lasts) {
     const c = committed ?? {};
     return `c_${hash(JSON.stringify({
         kind: c.kind || '',
+        op: c.op || '',
+        target: c.target || '',
         intent: c.intent || '',
-        fields: c.fields || '',
-        layer: c.layer || null,
-        ...(c.kind === 'appearance' && appearanceScope(c.scope) === 'heavy' ? { scope: 'heavy' } : {}),
-        field: c.field || '',
         text: c.text || '',
+        where: c.where || '',
+        field: c.field || '',
+        ...(c.op === 'full' || appearanceScope(c.scope) === 'heavy' ? { scope: 'full' } : {}),
         start: Number.isFinite(start) ? start : 0,
         lasts: lasts ?? null,
     }))}`;
 }
 
 export function fieldKeyOf(baseline, ops) {
-    return `fields:${hash(JSON.stringify({
-        body: baseline?.body ?? '',
-        outfit: baseline?.outfit ?? '',
-        ops: (ops ?? []).map(o => o.contentId),
+    return `ops:${hash(JSON.stringify({
+        notes: baseline?.appearance?.notes ?? baseline?.body ?? '',
+        gist: baseline?.appearance?.gist ?? '',
+        outfit: baseline?.outfitNote ?? baseline?.outfit ?? '',
+        ops: (ops ?? []).map(o => o.contentId || o),
     }))}`;
+}
+
+/** A committed (or preview-ghost) owner as a composer op. */
+export function ownerToOp(s) {
+    if (!s) return null;
+    const c = s.committed ?? {};
+    const lasts = s.lasts ?? null;
+    const start = s.start;
+    const meta = { lasts, start, off: s.off, owner: s.owner, identity: s.identity, decisionRev: s.decisionRev, intent: c.intent ?? s.intent ?? '' };
+    if (c.op || s.op) {
+        return { op: c.op || s.op, target: c.target || s.target, text: c.text ?? s.text ?? '', where: c.where ?? s.where ?? '', result: c.result, itemId: c.itemId, markId: c.markId, ...meta };
+    }
+    if (c.kind === 'baseline' || s.kind === 'baseline') {
+        const field = c.field || s.field || 'body';
+        const target = field === 'outfit' ? 'outfit.note' : field === 'looks' ? 'appearance.gist' : 'appearance.notes';
+        return { op: 'set', target, text: c.text ?? s.text ?? '', ...meta };
+    }
+    // A pre-M2 committed layer is one set on notes or the outfit note (tests and any leftover stamp).
+    if (c.layer && (c.layer.body || c.layer.outfit)) {
+        const target = c.layer.outfit && !c.layer.body ? 'outfit.note' : 'appearance.notes';
+        return { op: 'set', target, text: c.layer.body || c.layer.outfit, ...meta };
+    }
+    return null;
+}
+
+function cachesOf(records) {
+    const out = {};
+    for (const r of records ?? []) {
+        if (!r?.key) continue;
+        if (r.appearance || r.result) {
+            const payload = r.appearance ?? r.result;
+            out[r.key] = r.outfit ? { appearance: payload.appearance ?? payload, outfit: r.outfit, result: r.result } : payload;
+        }
+    }
+    return out;
+}
+
+function packView(composed, key) {
+    const body = composed.appearance?.notes ?? '';
+    const outfit = composed.outfitNote ?? '';
+    return {
+        body, outfit, looks: composed.looks ?? '',
+        appearance: composed.appearance, worn: composed.worn, carried: composed.carried, outfitNote: outfit,
+        how: composed.how, looksHow: composed.fallback ? 'fallback' : (composed.how === 'pending' ? 'pending' : composed.how),
+        unresolved: !!composed.needsModel, needsModel: !!composed.needsModel, key: key || composed.key || '',
+        staleGist: !!composed.staleGist, fallback: !!composed.fallback, modifiers: composed.modifiers ?? [], modifierRows: composed.modifierRows ?? [], warnings: composed.warnings ?? [],
+    };
+}
+
+function resultFor(baseline, ops, records, elapsed, person) {
+    const key = fieldKeyOf(baseline, ops);
+    if (!ops.length) {
+        const composed = composeAppearance(baseline, [], { elapsed, caches: cachesOf(records), person });
+        return packView(composed, key);
+    }
+    const composed = composeAppearance(baseline, ops.map(o => ownerToOp(o) || o).filter(Boolean), { elapsed, caches: cachesOf(records), person });
+    composed.key = composed.key || key;
+    const view = packView(composed, composed.needsModel ? (composed.key || key) : key);
+    return view;
 }
 
 export function isOwnerStamp(s) {
@@ -79,12 +156,33 @@ export function readBaselineMap(chat) {
 }
 
 /** Copy the cast template the first time this person is replayed. Never overwritten by export. */
+export function appearanceBaseOf(person = {}, body, outfit) {
+    if (person && typeof person === 'object' && (person.appearance || person.worn || person.outfitNote != null || person.outfit && typeof person.outfit === 'object')) {
+        const app = person.appearance ? JSON.parse(JSON.stringify(person.appearance)) : {};
+        if (app.notes == null && (person.body || body)) app.notes = person.body ?? body ?? '';
+        if (app.gist == null && person.looks) app.gist = person.looks;
+        return {
+            appearance: app,
+            worn: Array.isArray(person.worn) ? JSON.parse(JSON.stringify(person.worn)) : (person.outfit?.worn ?? []),
+            carried: Array.isArray(person.carried) ? JSON.parse(JSON.stringify(person.carried)) : (person.outfit?.carried ?? []),
+            outfitNote: person.outfitNote ?? person.outfit?.note ?? (typeof person.outfit === 'string' ? person.outfit : '') ?? outfit ?? '',
+            body: app.notes ?? person.body ?? body ?? '',
+            outfit: person.outfitNote ?? person.outfit?.note ?? (typeof person.outfit === 'string' ? person.outfit : '') ?? outfit ?? '',
+        };
+    }
+    const notes = body ?? (typeof person === 'string' ? person : (person.body ?? ''));
+    const outf = outfit ?? (typeof person === 'object' && person && typeof person.outfit === 'string' ? person.outfit : '') ?? '';
+    const gist = typeof person === 'object' && person ? (person.looks ?? person.gist ?? '') : '';
+    return { appearance: { notes, ...(gist ? { gist } : {}) }, worn: [], carried: [], outfitNote: outf, body: notes, outfit: outf };
+}
+
 export function pinBaseline(chat, id, body, outfit) {
-    if (!chat?.[0] || !id) return { body: body ?? '', outfit: outfit ?? '' };
+    const snap = appearanceBaseOf(typeof body === 'object' && body ? body : {}, typeof body === 'string' ? body : undefined, outfit);
+    if (!chat?.[0] || !id) return snap;
     const msg = chat[0];
     msg.extra = msg.extra ?? {};
     const map = { ...(msg.extra[BASELINE_KEY] ?? {}) };
-    if (!map[id]) map[id] = { body: body ?? '', outfit: outfit ?? '' };
+    if (!map[id]) map[id] = snap;
     msg.extra[BASELINE_KEY] = map;
     for (const si of msg.swipe_info ?? []) {
         if (!si) continue;
@@ -137,70 +235,34 @@ export function liveOps(stamps, elapsed) {
 }
 
 /**
- * Explicit text can be replayed without a model: each touched field is set by exactly one operation.
- * Overlap, or an intent with no layer text, returns null (unknown combination).
+ * Explicit text is always replayable for set/add/remove (the composer is the engine).
+ * A full-scope rewrite without a cache returns null (unknown until the model answers).
  */
 export function explicitResult(baseline, ops) {
-    let body = baseline?.body ?? '', outfit = baseline?.outfit ?? '';
-    const n = { body: 0, outfit: 0 };
-    for (const op of ops ?? []) {
-        const c = op.committed ?? {};
-        if (c.kind === 'baseline') {
-            if (c.field !== 'body' && c.field !== 'outfit') return null;
-            n[c.field]++;
-            if (c.field === 'body') body = c.text ?? '';
-            else outfit = c.text ?? '';
-            continue;
-        }
-        const fields = effectFields(c.fields).filter(f => f === 'body' || f === 'outfit');
-        if (!fields.length) return null;
-        for (const f of fields) {
-            const text = c.layer?.[f];
-            if (!text) return null;
-            n[f]++;
-            if (f === 'body') body = text;
-            else outfit = text;
-        }
+    const ops2 = (ops ?? []).map(o => ownerToOp(o) || o).filter(Boolean);
+    if (ops2.some(o => o.op === 'full')) {
+        const key = fullSetKey(ops2);
+        // A result already stored on the op is enough; otherwise the caller must look at caches.
+        if (!ops2.some(o => o.result || o.text && typeof o.text === 'object')) return null;
     }
-    if (n.body > 1 || n.outfit > 1) return null;
-    return { body, outfit };
-}
-
-function resultFor(baseline, ops, records) {
-    if (!ops.length) return { body: baseline.body ?? '', outfit: baseline.outfit ?? '', how: 'base', unresolved: false, key: fieldKeyOf(baseline, []) };
-    const key = fieldKeyOf(baseline, ops);
-    const hit = findCompose(records, key);
-    if (hit && hit.body != null && hit.outfit != null && hit.inputsKey === key) return { body: hit.body, outfit: hit.outfit, how: 'reuse', unresolved: false, key };
-    const explicit = explicitResult(baseline, ops);
-    if (explicit) return { ...explicit, how: 'engine', unresolved: false, key };
-    return { body: '', outfit: '', how: 'pending', unresolved: true, key };
+    const composed = composeAppearance(baseline, ops2, {});
+    if (composed.needsModel) return null;
+    return { body: composed.appearance?.notes ?? '', outfit: composed.outfitNote ?? '', looks: composed.looks, appearance: composed.appearance, worn: composed.worn, carried: composed.carried };
 }
 
 /**
- * Project one person. `owners` are this person's owner stamps in replay order.
- * Displayed body/outfit/looks are the live result. `lasting` is the export text.
+ * Project one person. Displayed looks/notes/outfit are the live composed result. `lasting` is the export text.
  */
 export function projectAppearance(person, owners, records, elapsed) {
-    const baseline = person.pinned ?? { body: person.body ?? '', outfit: person.outfit ?? '' };
-    const castLooks = person.castLooks ?? person.looks ?? '';
+    const baseline = appearanceBaseOf(person.pinned ?? person, person.body, person.outfit);
     const ops = liveOps(owners, elapsed);
     const lastingOps = ops.filter(o => !(o.lasts > 0));
-    const tempOps = ops.filter(o => o.lasts > 0);
-    const lasting = resultFor(baseline, lastingOps, records);
-    const live = resultFor(baseline, ops, records);
-    let looks = '', looksHow = 'pending';
-    if (!live.unresolved) {
-        const key = looksInputKey(live.body, live.outfit);
-        const hit = findCompose(records, key);
-        const same = live.body === (baseline.body ?? '') && live.outfit === (baseline.outfit ?? '');
-        if (hit && hit.looks && hit.body === live.body && hit.outfit === live.outfit) { looks = hit.looks; looksHow = 'reuse'; }
-        else if (same) { looks = castLooks; looksHow = 'base'; }
-        else { looks = ''; looksHow = 'pending'; }
-    }
+    const lasting = resultFor(baseline, lastingOps, records, elapsed, person);
+    const live = resultFor(baseline, ops, records, elapsed, person);
     return {
-        pinned: { body: baseline.body ?? '', outfit: baseline.outfit ?? '' },
-        lasting: { body: lasting.body, outfit: lasting.outfit, unresolved: lasting.unresolved, key: lasting.key },
-        live: { body: live.body, outfit: live.outfit, unresolved: live.unresolved, key: live.key, looks, looksHow, looksKey: looksInputKey(live.body, live.outfit) },
+        pinned: baseline,
+        lasting,
+        live,
     };
 }
 
@@ -208,8 +270,8 @@ export function projectAppearance(person, owners, records, elapsed) {
 export function previewOps(ordered, candidate, ownerId, start, elapsed = null) {
     const lasts = candidate?.proposedLasts ?? null;
     const committed = candidate?.kind === 'baseline'
-        ? { kind: 'baseline', field: candidate.field, text: candidate.text ?? '' }
-        : { kind: 'appearance', intent: candidate?.intent ?? '', fields: candidate?.fields ?? 'body,outfit', layer: candidate?.layer ?? {}, scope: appearanceScope(candidate?.scope) };
+        ? { kind: 'baseline', field: candidate.field, text: candidate.text ?? '', op: 'set', target: candidate.target || (candidate.field === 'outfit' ? 'outfit.note' : 'appearance.notes') }
+        : { kind: 'appearance', op: candidate?.op || 'set', target: candidate?.target || 'appearance.notes', text: candidate?.text ?? '', where: candidate?.where ?? '', intent: candidate?.intent ?? '', result: candidate?.result, scope: appearanceScope(candidate?.scope) };
     const ghost = {
         type: candidate?.kind === 'baseline' ? 'npc_baseline' : 'npc_appearance',
         identity: { owner: ownerId },

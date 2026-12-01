@@ -4,7 +4,7 @@ import { DECIDED_KEY, noticeIdOf, markDecided } from './notices.mjs';
 import { narratorNote } from './calllog.mjs';
 import { render as P } from './shared.mjs';
 import { PLAYER, positionOf } from './actors.mjs';
-import { NPC_KEY, NPC_WARN_KEY, FOUND_KEY, factHasEnd, presentAt, framesOf, takeNameFlags, takeFoundFlags, lastsMinutes, takeNpcTags, NPC_FLAG_KEY, takeNpcFlags, takeLoreFlags, LORE_KEY, alreadyShown, appearanceIntent, effectFields, judgeAppearance, npcAt, claimWarnings } from './npc.mjs';
+import { NPC_KEY, NPC_WARN_KEY, FOUND_KEY, factHasEnd, presentAt, framesOf, takeNameFlags, takeFoundFlags, lastsMinutes, takeNpcTags, NPC_FLAG_KEY, takeNpcFlags, takeLoreFlags, LORE_KEY, alreadyShown, appearanceIntent, judgeAppearance, npcAt, claimWarnings } from './npc.mjs';
 import { USER_FLAG_NOTE, analyzeFlag, askModel, clip, loadPatchLib, parseJsonAnswer, replyAfter, storyText, suggestStart } from './carriers.mjs';
 import { calendarLib, chatChanges, chatElapsed, gameDateAt, placeWeatherNow, worldCalendar } from './clock.mjs';
 import { baseReply, duplicatePlace, gen, nearbyRooms, noteCall } from './dig.mjs';
@@ -17,7 +17,7 @@ import { matchKey, optionLines, stamp } from './movement.mjs';
 import { FLAG_TAG, mapCtx, openEditor, openForms, previewOps, swipeOf } from './patches.mjs';
 import { APPEAR_KEY, REMEMBER_KEY, alongScopeOf, resolveAt, addNpcStamp, applyFacts, applyFound, castPack, ensureAppearanceRebuilds, freshPersonExpiries, personExpiryTurn, invalidateAppearance, learnName, learnSaidNames, leftBehind, listedPeople, maybeSuggest, npcClock, npcEnv, refreshLivePlaces, requestLore, toolNpcStamp } from './scene.mjs';
 import { decideNpc, epochOf, fillCandidate, findStamp, makeOwner } from './owners.mjs';
-import { appearanceScope, fieldUnchanged, junkAppearanceIntent } from './npceffects.mjs';
+import { appearanceScope, fieldUnchanged, junkAppearanceIntent, normalizeAppearanceItem, resolveTarget } from './npceffects.mjs';
 import { messageKey, pinBaseline, readBaselineMap, reviewFields } from './replay.mjs';
 import { trackerExpiryLines } from './npcexpiry.mjs';
 import { findPerson, handleOf, maskForModel, shownName } from './names.mjs';
@@ -282,18 +282,18 @@ function noteNpcWarning(id, text, source = '') {
  * with "; ", full if either is full (with the full one's why), and the longer lasts (permanent if either is).
  */
 export function mergeFieldItems(a, b) {
+    // One card per person per target: set keeps the later text; add phrases join; a full op wins; the longer lasts (permanent if either is).
     const intents = [a.intent, b.intent].map(x => String(x ?? '').trim()).filter(Boolean);
-    const heavyA = appearanceScope(a.scope) === 'heavy', heavyB = appearanceScope(b.scope) === 'heavy';
     const la = lastsMinutes(a.lasts), lb = lastsMinutes(b.lasts);
     const lasts = la == null || lb == null ? '' : `${Math.max(la, lb)}m`;
+    const op = a.op === 'full' || b.op === 'full' ? 'full' : (a.op === 'set' || b.op === 'set' ? 'set' : (a.op || b.op || 'add'));
+    const text = op === 'add' ? [a.text, b.text].map(x => String(x ?? '').trim()).filter(Boolean).join(', ') : String((b.text || a.text) ?? '').trim();
     return {
-        ...a,
-        intent: [...new Set(intents)].join('; '),
-        scope: heavyA || heavyB ? 'full' : 'light',
-        why: heavyA ? a.why : heavyB ? b.why : (a.why || b.why || ''),
+        ...a, ...b,
+        op, target: b.target || a.target,
+        text, intent: [...new Set(intents)].join('; '),
         lasts,
-        ...(a.body || b.body ? { body: a.body || b.body } : {}),
-        ...(a.outfit || b.outfit ? { outfit: a.outfit || b.outfit } : {}),
+        where: b.where || a.where || '',
     };
 }
 /** Today's person apply: no-op appearance (empty, "looks", "appeared") warns and does not stamp or rebuild. */
@@ -307,16 +307,17 @@ async function applyPersonStamps(id, stamped) {
     let along = null;
     const warn = (text, source = '') => noteNpcWarning(id, text, source);
     const fieldItems = new Map(); // 4-G: "person|field" -> the merged tracker appearance item for that field
-    const appearanceOwner = (s, cur) => {
-        const pin = readBaselineMap(c.chat)[s.id] || pinBaseline(c.chat, s.id, cur?.body ?? '', cur?.outfit ?? '');
-        const layer = { ...(s.body ? { body: s.body } : {}), ...(s.outfit ? { outfit: s.outfit } : {}) };
-        const namedFields = s.fields != null && String(s.fields).trim() !== '' ? String(s.fields) : '';
+    const appearanceOwner = (s0, cur) => {
+        const s = normalizeAppearanceItem(s0);
+        const pin = readBaselineMap(c.chat)[s.id] || pinBaseline(c.chat, s.id, { appearance: cur?.appearance, worn: cur?.worn, carried: cur?.carried, outfitNote: cur?.outfit, body: cur?.body, looks: cur?.looks });
+        const resolved = resolveTarget(s.target, cur);
+        if (resolved.warning) warn(`Warning: ${cur?.name || s.id}: ${resolved.warning}`, s.source === TRACKER_SOURCE ? TRACKER_SOURCE : '');
         const owner = makeOwner({
-            id: s.id, intent: s.intent || '', fields: namedFields || Object.keys(layer).join(',') || 'body,outfit',
-            layer,
+            id: s.id, op: s.op || 'set', target: resolved.target, text: s.text || '', where: s.where || '',
+            intent: s.intent || s.text || '', why: s.why || '',
             lasts: lastsMinutes(s.lasts), start: Number.isFinite(clock.elapsed) ? clock.elapsed : 0,
-            scope: s.scope, why: s.why || '',
             chatId: c.chatId ?? c.getCurrentChatId?.() ?? '', message: messageKey(msg), swipe: swipeOf(msg), source: s.source || '',
+            scope: s.op === 'full' ? 'full' : (s.scope || 'light'),
         });
         owner.candidate.epoch = epochOf(msg);
         addNpcStamp(msg, owner);
@@ -338,27 +339,23 @@ async function applyPersonStamps(id, stamped) {
         if (s.type === 'npc_appearance') {
             const withIntent = x => { const intent = appearanceIntent(x); return intent && intent !== x.intent ? { ...x, intent } : x; };
             if (s.source === 'tracker') {
-                // 4-G: one card per person per field. A tracker item naming Body and Outfit (or neither) is one item per
-                // field; items for the same person and field on this message merge into one (fieldItems, below).
-                // 5A (Ast call 5): "did not change" is judged per field (fieldUnchanged); the warning only when every
-                // field of the item was dropped.
+                // One card per person per target. Items for the same person and target on this message merge.
                 const who = cur?.name || t;
-                const named = s.fields != null && String(s.fields).trim() !== '';
-                const fields = (named ? effectFields(s.fields) : ['body', 'outfit'].filter(f => typeof s[f] === 'string' && s[f].trim())).filter(f => f !== 'looks');
-                if (!fields.length) {
+                s = normalizeAppearanceItem(s);
+                const resolved = resolveTarget(s.target, cur);
+                if (resolved.warning) warn(`Warning: ${who}: ${resolved.warning}`, warnFrom);
+                const op = s.op || 'set';
+                const text = String(s.text ?? '').trim();
+                const lightNotes = op === 'set' && resolved.target === 'appearance.notes' && !text;
+                if (!text && op !== 'full' && op !== 'remove' && !lightNotes) {
                     if (junkAppearanceIntent(s.intent)) warn(`Warning: a person update for ${who} did not land: appearance did not change.`, warnFrom);
-                    else noteCall(id, { kind: 'npc_appearance', status: 'skipped', reason: 'tracker does not set looks' });
+                    else noteCall(id, { kind: 'npc_appearance', status: 'skipped', reason: 'appearance did not change' });
                     continue;
                 }
-                const { looks, body, outfit, ...rest } = s;
-                const dropped = [];
-                for (const f of fields) {
-                    const one = { ...rest, fields: f, ...(f === 'body' && body ? { body } : {}), ...(f === 'outfit' && outfit ? { outfit } : {}) };
-                    if (fieldUnchanged(cur, one, f)) { dropped.push(f); noteCall(id, { kind: 'npc_appearance', status: 'skipped', reason: `the ${f} did not change` }); continue; }
-                    const k = `${t}|${f}`, had = fieldItems.get(k);
-                    fieldItems.set(k, had ? { ...had, s: mergeFieldItems(had.s, withIntent(one)) } : { s: withIntent(one), cur });
-                }
-                if (dropped.length === fields.length) warn(fields.length === 1 ? `Warning: a person update did not land: ${who}'s ${fields[0]} did not change.` : `Warning: a person update for ${who} did not land: appearance did not change.`, warnFrom);
+                const one = withIntent({ ...s, op, target: resolved.target, text });
+                const k = `${t}|${resolved.target}`;
+                const had = fieldItems.get(k);
+                fieldItems.set(k, had ? { ...had, s: mergeFieldItems(had.s, one) } : { s: one, cur });
                 continue;
             }
             if (judgeAppearance(cur, s) === 'reject') {

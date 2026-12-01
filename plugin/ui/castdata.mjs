@@ -1,7 +1,8 @@
 // The cast browser and editor's data side (pure, no DOM): the list (cast files plus people created in play), search and
 // filters, the editor form <-> cast record, inline validation, the in-play view's rows, and the map's NPC markers.
 // The server validates again on save (plugin/npc.mjs validateRecord); these checks are for showing problems inline.
-import { BUILDS, CAPS, NPC_ID, SIZES, authorRecord, exportRecord, isNowhere, mightTable, normName, parseHm, parseMightOption, windowsOverlap } from '../shared/npc.mjs';
+import { BUILDS, CAPS, NPC_ID, SIZES, authorRecord, exportRecord, isNowhere, mightTable, normName, parseHm, parseMightOption, suggestGistFrom, windowsOverlap } from '../shared/npc.mjs';
+export { suggestGistFrom };
 import * as C from '../shared/cards.mjs';
 export const DISPOSITIONS = ['hostile', 'unfriendly', 'indifferent', 'friendly', 'helpful'];
 export const IMPORTANCE = ['low', 'normal', 'high'];
@@ -404,7 +405,7 @@ export function cardAppearance(rec, play) {
 }
 
 const APP = ['looks', 'body', 'outfit'];
-// The folded looks/body/outfit are appearance.gist, appearance.notes and outfit.note (the interim D2 effect fields until M2).
+// The folded looks/body/outfit are appearance.gist, appearance.notes and outfit.note.
 const APP_NAME = { looks: 'Looks', body: 'Notes', outfit: 'Outfit note' };
 const APP_FACT = { looks: ['appearance.gist'], body: ['appearance.notes'], outfit: ['outfit.note'] };
 const TEXT_FACT = {
@@ -434,50 +435,92 @@ function factLabels(play, fields) {
     const want = new Set(fields);
     return onStamps(play).filter(s => s.type === 'npc_fact' && want.has(s.field || 'fact')).map(s => `message #${s.msg}`);
 }
+const stampTarget = s => s.committed?.target || s.target || '';
+function targetTouchesField(target, field) {
+    const t = String(target ?? '');
+    if (t === 'appearance' || t === 'full') return true; // a full-scope rewrite touches every folded field
+    if (field === 'looks') return t === 'appearance.gist' || t.startsWith('appearance.features.') || t === 'appearance.age' || t === 'appearance.build';
+    if (field === 'body') return t === 'appearance.notes' || t.startsWith('appearance.');
+    if (field === 'outfit') return t === 'outfit.note' || t.startsWith('outfit.');
+    return false;
+}
 function narrExtras(play, field) {
-    const active = activeEffectKeys(play);
     const out = factLabels(play, APP_FACT[field]);
     for (const s of onStamps(play)) {
-        if (s.type === 'npc_appearance' && (s.fields ?? APP).includes(field)) {
-            if (active.size && !active.has(effectKeyOf(s))) continue;
-            out.push(`message #${s.msg}`);
-            if (s.intent) out.push(`effect: ${s.intent}`);
-        }
-    }
-    // A body or outfit rewrite also belongs on the Looks row once that replay has landed.
-    if ((play?.appearanceHow === 'reuse' || play?.appearanceHow === 'model') && (play?.[field] ?? '') !== (play?.base?.[field] ?? '')) {
-        for (const e of play?.effects ?? []) if (e.intent) out.push(`effect: ${e.intent}`);
+        if (s.type !== 'npc_appearance') continue;
+        const t = stampTarget(s);
+        const legacy = !t && (s.fields ?? s.committed?.fields ?? APP).includes?.(field);
+        if (!legacy && !targetTouchesField(t, field)) continue;
+        out.push(`message #${s.msg}`);
+        const intent = s.committed?.intent || s.intent;
+        if (intent) out.push(`effect: ${intent}`);
     }
     return out;
+}
+/** A short Cast-pane label for an appearance target. */
+export function targetRowLabel(target) {
+    const t = String(target ?? '');
+    const now = s => `${s} (now)`;
+    if (t === 'appearance.gist') return now('Looks');
+    if (t === 'appearance.notes') return now('Notes');
+    if (t === 'appearance.age') return now('Age');
+    if (t === 'appearance.build') return now('Build');
+    if (t === 'outfit.note') return now('Outfit');
+    const feat = t.match(/^appearance\.features\.(.+)$/);
+    if (feat) return now(feat[1].replace(/_/g, ' '));
+    const mark = t.match(/^appearance\.marks\.(.+)$/);
+    if (mark) return now(`mark ${mark[1]}`);
+    if (t === 'appearance.marks+' || t === 'appearance.marks') return now('Mark');
+    const worn = t.match(/^outfit\.(worn|carried)\.(.+)$/);
+    if (worn) return now(`${worn[1]} ${worn[2]}`);
+    if (t === 'outfit.worn+' || t === 'outfit.worn') return now('Worn');
+    if (t === 'outfit.carried+' || t === 'outfit.carried') return now('Carried');
+    if (t.endsWith('-')) return now(t.replace(/-$/, ''));
+    return now(t || 'change');
+}
+function modifierRowList(play) {
+    return (play?.modifierRows ?? play?.modifiers ?? []).map(m => ({
+        key: targetRowLabel(m.target),
+        value: m.text || m.intent || m.op,
+        source: [m.intent && `effect: ${m.intent}`, m.lasts > 0 ? `temporary` : 'lasting'].filter(Boolean).join(', ') || 'this chat',
+        modifier: true,
+        undo: !!(m.identity || m.owner),
+        identity: m.identity,
+        decisionRev: m.decisionRev,
+        owner: m.owner,
+        target: m.target,
+        op: m.op,
+    }));
 }
 function appearanceRows(rec, play) {
     const file = { looks: rec?.looks ?? '', body: rec?.body ?? '', outfit: rec?.outfit ?? '' };
     if (play?.appearanceHow === 'pending') {
         const why = play.appearanceJob?.reason ? ` — ${play.appearanceJob.reason}` : '';
-        const rows = APP.map(k => ({ key: APP_NAME[k], value: 'pending rebuild', source: `pending rebuild${why}`, pending: true, landed: false }));
+        const rows = APP.map(k => ({ key: APP_NAME[k], value: 'pending rewrite', source: `pending rewrite${why}`, pending: true, landed: false }));
         const pendingFx = (play.effects ?? []).map(e => (e.intent ? `effect: ${e.intent}` : '')).filter(Boolean);
-        for (const row of rows) if (pendingFx.length) row.source = [`pending rebuild${why}`, ...pendingFx].join(', ');
+        for (const row of rows) if (pendingFx.length) row.source = [`pending rewrite${why}`, ...pendingFx].join(', ');
         return rows;
     }
-    const summaryPending = play && play.appearanceHow !== 'pending' && (play.looksHow === 'pending' || play.looksHow === 'failed');
     const eff = play ? { looks: play.looks ?? '', body: play.body ?? '', outfit: play.outfit ?? '' } : file;
     const rows = [];
     for (const k of APP) {
-        if (k === 'looks' && summaryPending) {
-            const why = play.appearanceJob?.part === 'looks' && play.appearanceJob?.reason ? ` — ${play.appearanceJob.reason}` : '';
-            rows.push({ key: 'Looks', value: 'pending summary', source: `pending summary${why}`, pending: true, landed: false });
-            continue;
-        }
         if (!(eff[k] || file[k])) continue;
-        rows.push({ key: APP_NAME[k], value: eff[k], source: fieldSource(play, rec, eff[k], file[k], play ? narrExtras(play, k) : []), landed: !!play });
+        const row = { key: APP_NAME[k], value: eff[k], source: fieldSource(play, rec, eff[k], file[k], play ? narrExtras(play, k) : []), landed: !!play };
+        if (k === 'looks' && play?.staleGist) {
+            row.stale = true;
+            row.rewriteGist = true;
+            row.source = [row.source, 'stale gist'].filter(Boolean).join(', ');
+        }
+        rows.push(row);
     }
+    if (play) rows.push(...modifierRowList(play));
     return rows;
 }
 const dispText = d => (!d?.value || d.value === 'unknown' ? 'unknown' : `${d.value}${d.reason ? ` (${d.reason})` : ''}`);
 /**
  * Resolved rows for one person: {key, value, source, landed?, pending?, stale?}.
  * Personality comes from the folded card when a chat is open. Looks/Body/Outfit are the live appearance.
- * While a rebuild is pending the row says so — cast-file prose is not labeled as narrator text.
+ * While a full-scope rewrite is pending the row says so — cast-file prose is not labeled as narrator text. A stale gist gets a badge; active modifiers get Undo rows.
  * Source labels describe that live row. The file's original text stays on Raw.
  */
 export function resolvedCard(rec, play) {
@@ -784,17 +827,19 @@ export function stampCard(x, { who = '', editing = false, play = null } = {}) {
         const rows = Array.isArray(x.diffs) ? x.diffs : [];
         const fields = editing && x.candidate === 'review' ? rows.filter(r => r.changed).map(r => ({ key: `${r.part}.${r.field}`, label: r.label, value: r.after ?? '', cls: 'worldscrawl_npc_text', data: { part: r.part, field: r.field } })) : [];
         const scoped = !!x.scopeLevel;
-        return { type: 'person', ref, seen, desc: C.personReview({ key, who, phase: x.candidate, field: scoped ? C.personField(x.fields) : '', summary: x.candidate === 'review' ? [text] : [], panelRows: rows,
+        return { type: 'person', ref, seen, desc: C.personReview({ key, who, phase: x.candidate, field: scoped ? C.personField(x.fields, x.target || x.committed?.target) : '', summary: x.candidate === 'review' ? [text] : [], panelRows: rows,
             scoped, heavy: x.scopeLevel === 'heavy', why: String(x.scope ?? '').replace(/^(full rewrite|light touch):? ?/, ''), editing, intent: x.intent ?? '', fields }) };
     }
     if (APPEARANCE.has(x.type)) {
         if (!x.identity) return null;
         const base = !!x.baseField;
-        const label = f => (f === 'outfit' ? 'Outfit' : 'Body');
-        const fs = base ? [x.baseField] : String(x.fields || 'body,outfit').split(',').map(f => f.trim()).filter(f => f === 'body' || f === 'outfit');
+        const label = f => (f === 'outfit' ? 'Outfit' : f === 'notes' || f === 'body' ? 'Notes' : f === 'looks' ? 'Looks' : 'Notes');
+        const fold = f => (f === 'outfit' ? 'outfit' : f === 'looks' ? 'looks' : 'body');
+        const tag = C.personField(base ? [x.baseField] : x.fields, base ? (x.baseField === 'outfit' ? 'outfit.note' : x.baseField === 'looks' ? 'appearance.gist' : 'appearance.notes') : x.target);
+        const keys = tag ? [fold(tag)] : ['body', 'outfit'];
         const seed = f => (base || x.lasting ? lastingRec[f] : play?.[f]) ?? '';
-        const fields = editing ? (fs.length ? fs : ['body', 'outfit']).map(f => ({ key: f, label: label(f), value: seed(f), cls: 'worldscrawl_npc_text', data: { part: x.lasting || base ? 'lasting' : 'live', field: f } })) : [];
-        return { type: 'person', ref, seen, desc: C.personKept({ key, state: x.off ? 'off' : 'kept', text: x.off ? `Character change turned off: ${text}` : `Character changed here: ${text}`, editing, field: C.personField(fs), intent: x.intent ?? '', hasIntent: !base, fields }) };
+        const fields = editing ? keys.map(f => ({ key: f, label: label(f), value: seed(f), cls: 'worldscrawl_npc_text', data: { part: x.lasting || base ? 'lasting' : 'live', field: f } })) : [];
+        return { type: 'person', ref, seen, desc: C.personKept({ key, state: x.off ? 'off' : 'kept', text: x.off ? `Character change turned off: ${text}` : `Character changed here: ${text}`, editing, field: tag, intent: x.intent ?? '', hasIntent: !base, fields }) };
     }
     if (x.type === 'npc_found') {
         const title = `${x.where ? `${who}'s "${x.where}" is now ${x.placeName || x.place}` : `${who} is now placed in ${x.placeName || x.place}`}, for the rest of this chat.`;

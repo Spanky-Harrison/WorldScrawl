@@ -53,6 +53,10 @@ const CALL_LABELS = [
     [/^map edit/, 'preparing a map change'],
     [/^map expand$/, 'writing text for the map editor'],
     [/^appearance compose$/, 'rebuilding an appearance'],
+    [/^appearance full$/, 'rewriting an appearance'],
+    [/^appearance notes light-edit$/, 'editing their notes'],
+    [/^rewrite gist$/, 'rewriting the Looks gist'],
+    [/^split features$/, 'splitting notes into features'],
     [/^looks summary$/, 'writing a Looks line'],
     [/^map rebuild$/, 'rebuilding a place text'],
 ];

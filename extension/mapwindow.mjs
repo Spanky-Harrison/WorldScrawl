@@ -9,7 +9,7 @@ import { MAP_URL, NOT_RUNNING, PATCH_KEY, PLUGIN_URL, WAIT_KEY, activeWorld, bas
 import { discoveredPlaces, lastUserIndex, revealedDoors, stoodInAddresses } from './movement.mjs';
 import { liveEdit, mapCtx, restampChange, swipeOf, toggleChange } from './patches.mjs';
 import { runGuiCardAction } from './cardacts.mjs';
-import { exportNpc, mapActivity, mapInspect, mapNpcs, npcChatEdit, retryAppearance, settleNpc } from './scene.mjs';
+import { exportNpc, mapActivity, mapInspect, mapNpcs, npcChatEdit, retryAppearance, settleNpc, rewriteStaleGist, splitIntoFeatures } from './scene.mjs';
 import { renderPatchCards } from './waits.mjs';
 
 const THEME_VARS = ['--SmartThemeBodyColor', '--SmartThemeEmColor', '--SmartThemeUnderlineColor', '--SmartThemeQuoteColor', '--SmartThemeBlurTintColor',
@@ -103,6 +103,23 @@ function openMapChannel() {
                 (d.card ? runGuiCardAction(d) : settleNpc(c.chat ?? [], d.identity, d.decisionRev, d.action, d.payload ?? {})).then(res => {
                     ch.postMessage({ type: 'npc_decide_result', req: d.req, ...res });
                 }).catch(e => ch.postMessage({ type: 'npc_decide_result', req: d.req, ok: false, error: e.message }));
+            }
+        }
+
+        if (ev.data?.type === 'npc_rewrite_gist') {
+            const d = ev.data;
+            const c = ctx();
+            if (d.chatId && d.chatId === (c.chatId ?? c.getCurrentChatId?.())) {
+                rewriteStaleGist(c.chat ?? [], { id: String(d.id ?? '') }).then(r => ch.postMessage({ type: 'npc_rewrite_gist_result', req: d.req, ...(r ?? { ok: false, error: 'not in this chat' }) }))
+                    .catch(e => ch.postMessage({ type: 'npc_rewrite_gist_result', req: d.req, ok: false, error: e.message }));
+            }
+        }
+        if (ev.data?.type === 'npc_split_features') {
+            const d = ev.data;
+            const c = ctx();
+            if (d.chatId && d.chatId === (c.chatId ?? c.getCurrentChatId?.())) {
+                splitIntoFeatures({ name: d.name, notes: d.notes, features: d.features }).then(r => ch.postMessage({ type: 'npc_split_features_result', req: d.req, ...(r ?? { ok: false }) }))
+                    .catch(e => ch.postMessage({ type: 'npc_split_features_result', req: d.req, ok: false, error: e.message }));
             }
         }
         if (ev.data?.type === 'appearance_retry') {

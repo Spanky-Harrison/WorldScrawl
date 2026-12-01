@@ -1,7 +1,7 @@
 // One dispatcher for NPC decisions. Appearance uses committed + candidate.
 // Other types keep their own stamp fields. Composition jobs are not owners.
 import { FOUND_KEY, liveNpcStamps } from './npc.mjs';
-import { appearanceScope, classifyAppearanceReply, effectFields, looksInputKey } from './npceffects.mjs';
+import { appearanceScope, classifyAppearanceReply, classifyFullReply, classifyGistRewriteReply, classifySplitReply, composeAppearance, fullSetKey, resolveTarget } from './npceffects.mjs';
 import { render as P, text as textLib } from './shared.mjs';
 import { maskForModel } from './names.mjs';
 import { withWork } from './work.mjs';
@@ -9,7 +9,7 @@ import { withWork } from './work.mjs';
 async function model() {
     return import('./dig.mjs');
 }
-import { COMPOSE_KEY, composeRecords, contentIdOf, explicitResult, fieldKeyOf, findCompose, isOwnerStamp, liveOps, messageKey, previewOps, readBaselineMap } from './replay.mjs';
+import { COMPOSE_KEY, appearanceBaseOf, composeRecords, contentIdOf, explicitResult, fieldKeyOf, findCompose, isOwnerStamp, liveOps, messageKey, ownerToOp, previewOps, readBaselineMap } from './replay.mjs';
 
 const APPEARANCE_TRIES = 2;
 const FILL_TIMEOUT_MS = 45000;
@@ -24,15 +24,27 @@ export const epochOf = msg => epochs.get(msg) ?? 0;
 
 const newToken = () => `t_${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
 
-export function makeOwner({ type = 'npc_appearance', kind = 'appearance', id, intent = '', fields = 'body,outfit', layer = {}, field = '', text = '', lasts = null, start = 0, chatId = '', message = '', swipe = 0, source = '', scope = 'light', why = '' }) {
-    const owner = `o_${hash(`${id}|${intent}|${start}|${Math.random()}`)}`;
+export function makeOwner({ type = 'npc_appearance', kind = 'appearance', id, op = '', target = '', intent = '', fields = '', layer = {}, field = '', text = '', where = '', lasts = null, start = 0, chatId = '', message = '', swipe = 0, source = '', scope = 'light', why = '' }) {
+    // A field-rewrite caller (layer/fields, no op) is a set on notes or the outfit note: one owner, one target.
+    let resolvedOp = op || (kind === 'baseline' ? 'set' : '');
+    let resolvedTarget = target;
+    let resolvedText = text;
+    if (!resolvedOp) {
+        resolvedOp = 'set';
+        const hasOutfit = !!(layer?.outfit || /outfit/i.test(String(fields)));
+        const hasBody = !!(layer?.body || /body/i.test(String(fields)));
+        resolvedTarget = resolvedTarget || (hasOutfit && !hasBody ? 'outfit.note' : 'appearance.notes');
+        resolvedText = resolvedText || layer?.body || layer?.outfit || '';
+    }
+    if (!resolvedTarget) resolvedTarget = field === 'outfit' ? 'outfit.note' : field === 'looks' ? 'appearance.gist' : 'appearance.notes';
+    const owner = `o_${hash(`${id}|${resolvedOp}|${resolvedTarget}|${intent}|${start}|${Math.random()}`)}`;
     return {
-        type, kind, id, owner, intent, source, swipe,
+        type, kind, id, owner, intent, source, swipe, op: resolvedOp, target: resolvedTarget, text: resolvedText, where,
         identity: { chat: chatId, message, swipe, domain: kind, npc: id, owner },
         contentId: null, decisionRev: 1, off: false, start, lasts,
         committed: null,
         candidate: {
-            token: newToken(), epoch: 0, proposedLasts: lasts, kind, intent, fields, layer, field, text, scope: appearanceScope(scope), why,
+            token: newToken(), epoch: 0, proposedLasts: lasts, kind, op: resolvedOp, target: resolvedTarget, text: resolvedText, where, intent, field, scope: appearanceScope(scope), why,
             phase: 'working', lastingKey: '', liveKey: '', lastingPreview: null, livePreview: null,
         },
     };
@@ -85,6 +97,14 @@ function writeCompose(msg, swipe, record) {
     if (i >= 0) records[i] = record; else records.push(record);
     msg.extra[COMPOSE_KEY] = { swipe, records };
 }
+/** Drop this person's cached full-rewrite results so Check again / a scope switch asks the model again. */
+function clearCompose(msg, swipe, npc) {
+    const cur = msg?.extra?.[COMPOSE_KEY];
+    if (!cur || (cur.swipe ?? 0) !== swipe || !Array.isArray(cur.records)) return;
+    const records = cur.records.filter(r => r.npc !== npc);
+    if (records.length) msg.extra[COMPOSE_KEY] = { swipe, records };
+    else delete msg.extra[COMPOSE_KEY];
+}
 
 function jobBlock(msg, swipe) {
     const b = msg.extra?.worldscrawl_appearance;
@@ -113,36 +133,6 @@ function exhausted(chat, npc, key, part) {
     return false;
 }
 
-const BODY_OUTFIT = ['body', 'outfit'];
-/** The fields an op writes: a baseline replaces its one field; an appearance op the body/outfit it names. */
-function opFields(op) {
-    const c = op?.committed ?? {};
-    if (c.kind === 'baseline') return BODY_OUTFIT.includes(c.field) ? [c.field] : [];
-    return effectFields(c.fields || 'body,outfit').filter(f => BODY_OUTFIT.includes(f));
-}
-/**
- * What one compose call asks for: only the fields the ops name (a field no op touches stays the base), and the
- * light-only edit prompts ("Edit ...") when no appearance op is a full rewrite. Any full rewrite keeps the mixed rewrite
- * prompts ("Rewrite ..."). `replaced`: fields a baseline op replaces with the player's text (no keep check on them).
- */
-export function composePlan(ops) {
-    const list = ops ?? [];
-    const named = new Set(list.flatMap(opFields));
-    const fields = BODY_OUTFIT.filter(f => named.has(f));
-    const heavy = list.some(o => (o.committed?.kind ?? 'appearance') !== 'baseline' && appearanceScope(o.committed?.scope) === 'heavy');
-    const replaced = BODY_OUTFIT.filter(f => list.some(o => o.committed?.kind === 'baseline' && o.committed.field === f));
-    return { fields: fields.length ? fields : BODY_OUTFIT.slice(), system: heavy ? 'npc.appearance_rebuild_system' : 'npc.appearance_edit_light_system',
-        prompt: heavy ? 'npc.appearance_rebuild' : 'npc.appearance_edit_light', light: !heavy, replaced };
-}
-/**
- * A light compose answer that kept less than half of a field's base (the shared keep check, plugin/shared/text.mjs):
- * that field's name, or '' when every asked field kept enough.
- */
-export function lightDropped(plan, baseline, answer) {
-    if (!plan?.light) return '';
-    return plan.fields.find(f => !plan.replaced?.includes(f) && textLib.keepShare(baseline?.[f] ?? '', answer?.[f] ?? '') < textLib.KEEP_MIN) ?? '';
-}
-
 /**
  * One model side call with the appearance tries and timeout (shared with the place revert rebuild, placerevert.mjs).
  * read(raw) -> {ok: true, ...} or {kind, reason}; returns the first ok read, else {ok: false, kind, reason} of the last try.
@@ -165,113 +155,52 @@ export async function askTried(kind, args, { timeout = FILL_TIMEOUT_MS, timeoutR
     return { ok: false, ...last };
 }
 
-/**
- * R3 A2: one active change in the compose question, from its prompt pieces. A baseline is the player's replacement text
- * (npc.appearance_intent_replace); an appearance change names its field and light/full (npc.appearance_intent_line),
- * plus the player's own text for that field when they edited it on the card (npc.appearance_intent_written), once per edited field, naming it.
- */
-export function intentLine(c, n) {
-    if (c.kind === 'baseline') return P('npc.appearance_intent_replace', { n, fields: c.field, written_text: c.text ?? '' });
-    const written = BODY_OUTFIT.filter(f => c.layer?.[f]).map(f => ` ${P('npc.appearance_intent_written', { fields: f, written_text: c.layer[f] })}`).join('');
-    return P('npc.appearance_intent_line', { n, intent: c.intent || 'change', fields: c.fields || 'body,outfit', how: appearanceScope(c.scope) === 'heavy' ? 'full rewrite' : 'light touch', written });
-}
-async function askFields(name, baseline, ops, timeout, other = null) {
-    const plan = composePlan(ops);
-    const intents = (ops ?? []).map((o, i) => intentLine(o.committed ?? {}, i + 1)).join('\n') || '(none)';
-    const base = plan.fields.map(f => `- ${f}: ${baseline[f] || '(empty)'}`).join('\n');
+/** A set on appearance.notes with no explicit text: one light-edit call, notes-only, with the keep check. */
+async function askLightNotes(name, baseline, ops, timeout) {
+    const baseObj = appearanceBaseOf(baseline);
+    const mapped = (ops ?? []).map(o => ownerToOp(o) || o).filter(Boolean);
+    const prior = mapped.filter(o => !(o.op === 'set' && (o.target === 'appearance.notes' || o.target === 'body') && !String(o.text ?? '').trim()));
+    const baseNotes = composeAppearance(baseObj, prior, {}).appearance?.notes ?? baseObj.appearance?.notes ?? baseObj.body ?? '';
+    const intents = (ops ?? []).map((o, i) => {
+        const c = o.committed ?? o;
+        const mapped = ownerToOp(o) || o;
+        return `${i + 1}. ${c.intent || mapped.text || 'change'}`;
+    }).join('\n') || '(none)';
     const { baseReply } = await model();
-    // 5A (R3 per field): a one-field card's question shows the other field as it is now, for reference only (`other`).
-    const ref = other?.field && plan.fields.length === 1 && !plan.fields.includes(other.field) ? `\n${P('npc.appearance_other_field', { other: other.field, other_text: other.text || '(empty)' })}` : '';
-    const ask = retry => askTried('appearance compose', {
-        prompt: maskForModel(P(plan.prompt, { name: name || 'them', fields: plan.fields.join(', '), base, intents }) + ref + (retry ? `\n${P('npc.appearance_edit_light_retry')}` : '')),
-        systemPrompt: P(plan.system, { reply: baseReply('json'), fields: plan.fields.join(', '), rules: P('npc.appearance_rules') }),
+    const ask = retry => askTried('appearance notes light-edit', {
+        prompt: maskForModel(P('npc.appearance_edit_light', { name: name || 'them', base: baseNotes, intents }) + (retry ? `\n${P('npc.appearance_edit_light_retry')}` : '')),
+        systemPrompt: P('npc.appearance_edit_light_system', { reply: baseReply('json'), rules: P('npc.appearance_rules') }),
         responseLength: 500,
     }, { timeout, read: raw => {
-        const classified = classifyAppearanceReply(raw, plan.fields);
+        const classified = classifyAppearanceReply(raw, ['body']);
         if (classified.kind !== 'ok') return classified;
-        // A field that was not asked for stays the base, whatever the answer says.
-        const out = {};
-        for (const f of BODY_OUTFIT) out[f] = plan.fields.includes(f) ? classified.answer?.[f] : (baseline[f] ?? '');
-        if (plan.fields.some(f => !out[f])) return { kind: 'partial', reason: 'the answer did not cover every field' };
-        return { ok: true, body: out.body, outfit: out.outfit };
+        const notes = String(classified.answer?.notes ?? classified.answer?.body ?? '').trim();
+        if (!notes) return { kind: 'partial', reason: 'the answer did not cover the notes' };
+        return { ok: true, notes, body: notes, outfit: baseObj.outfit ?? baseObj.outfitNote ?? '' };
     } });
     const first = await ask(false);
-    // A light touch must keep at least half of the base: once more with a stricter line, then a visible failure.
-    const dropped = first.ok ? lightDropped(plan, baseline, first) : '';
-    if (!dropped) return first;
+    if (!first.ok) return first;
+    if (textLib.keepShare(baseNotes, first.notes) >= textLib.KEEP_MIN) return first;
     const again = await ask(true);
     if (!again.ok) return again;
-    const still = lightDropped(plan, baseline, again);
-    return still ? { ok: false, kind: 'dropped', reason: `the light touch changed more than half of the ${still}` } : again;
+    if (textLib.keepShare(baseNotes, again.notes) < textLib.KEEP_MIN)
+        return { ok: false, kind: 'dropped', reason: 'the light touch changed more than half of the notes' };
+    return again;
 }
 
-async function askLooks(name, body, outfit, timeout) {
-    const { baseReply } = await model();
-    return askTried('looks summary', {
-        prompt: maskForModel(P('npc.looks_summary', { name: name || 'them', body: body || '(empty)', outfit: outfit || '(empty)', reply: baseReply('json') })),
-        systemPrompt: P('npc.looks_summary_system', { reply: baseReply('json') }),
-        responseLength: 120,
-    }, { timeout, timeoutReason: 'the summary did not answer in time', read: raw => {
-        const classified = classifyAppearanceReply(raw, ['looks']);
-        if (classified.kind !== 'ok' || !classified.answer?.looks) return classified.kind === 'ok' ? { kind: 'partial', reason: 'no looks line' } : classified;
-        return { ok: true, looks: classified.answer.looks };
-    } });
-}
-
-function textOf(baseline, ops, records) {
-    if (!ops.length) return { body: baseline.body ?? '', outfit: baseline.outfit ?? '', unresolved: false, key: fieldKeyOf(baseline, []) };
-    const key = fieldKeyOf(baseline, ops);
-    const hit = findCompose(records, key);
-    if (hit && hit.inputsKey === key && hit.body != null && hit.outfit != null) return { body: hit.body, outfit: hit.outfit, unresolved: false, key };
-    const explicit = explicitResult(baseline, ops);
-    if (explicit) return { ...explicit, unresolved: false, key };
-    return { body: '', outfit: '', unresolved: true, key };
-}
-
-/**
- * 4-G: what a pending card's compose call is asked. An appearance change to one field (one card per person per field)
- * is asked on top of the text without it: the base is the other changes' result (already composed, through textOf),
- * the only change is this card's, so the call asks for this card's field alone, with its own light/full scope, and the
- * other field stays as it is. When that text is not known yet (a combination never composed), the whole replay is
- * asked as before. Returns [baseline, ops, other] for askFields; `other` (5A) is the other field as it is now, shown to
- * the one-field call for reference only (not part of any key, so it never makes the card stale).
- */
-function ownFieldAsk(stamp, base, ops, records) {
-    const cand = stamp.candidate;
-    if (!cand || (cand.kind ?? 'appearance') !== 'appearance' || stamp.kind === 'baseline') return [base, ops];
-    const own = effectFields(cand.fields || 'body,outfit').filter(f => BODY_OUTFIT.includes(f));
-    if (own.length !== 1) return [base, ops];
-    const mine = ops.filter(o => (o.owner || o.identity?.owner) === stamp.owner);
-    const prior = textOf(base, ops.filter(o => (o.owner || o.identity?.owner) !== stamp.owner), records);
-    if (mine.length !== 1 || prior.unresolved) return [base, ops];
-    const otherField = BODY_OUTFIT.find(f => f !== own[0]);
-    return [{ body: prior.body, outfit: prior.outfit }, mine, { field: otherField, text: prior[otherField] ?? '' }];
-}
-
-/**
- * 4-G review round 1: a one-field card goes stale only when its own field's input changed. When other changes moved
- * since it was composed (keeping the person's other card, say), but the text its own field was composed on is the same,
- * the reviewed own-field text still holds: the previews take the other field's current text and the current keys, with
- * no compose call. Returns the rebased candidate (also stored on the stamp), or null when it is really stale.
- */
-function ownFieldRebase(chat, stamp, c, elapsed) {
-    if (!c || (c.kind ?? 'appearance') !== 'appearance' || stamp.kind === 'baseline') return null;
-    const own = effectFields(c.fields || 'body,outfit').filter(f => BODY_OUTFIT.includes(f));
-    if (own.length !== 1) return null;
-    const f = own[0];
-    const { lastingWith, liveWith } = previewOps(personOps(chat, stamp.id), c, stamp.owner, stamp.start, elapsed);
-    const base = readBaselineMap(chat)[stamp.id] ?? c.baseline ?? { body: '', outfit: '' };
-    const records = composeRecords(chat);
-    const part = (ops, before, preview) => {
-        const prior = textOf(base, ops.filter(o => (o.owner || o.identity?.owner) !== stamp.owner), records);
-        if (prior.unresolved || !before || before.unresolved || (before[f] ?? '') !== (prior[f] ?? '')) return null;
-        const mine = ops.some(o => (o.owner || o.identity?.owner) === stamp.owner);
-        return { key: fieldKeyOf(base, ops), before: { body: prior.body, outfit: prior.outfit, unresolved: false }, preview: { body: prior.body, outfit: prior.outfit, [f]: mine ? preview?.[f] ?? '' : prior[f] } };
-    };
-    const lasting = part(lastingWith, c.lastingBefore, c.lastingPreview), live = part(liveWith, c.liveBefore, c.livePreview);
-    if (!lasting || !live) return null;
-    stamp.candidate = { ...c, lastingKey: lasting.key, liveKey: live.key, lastingPreview: lasting.preview, livePreview: live.preview, lastingBefore: lasting.before, liveBefore: live.before };
-    return stamp.candidate;
+function textOf(baseline, ops, records, elapsed = null) {
+    const base = appearanceBaseOf(baseline);
+    const key = fieldKeyOf(base, ops);
+    const mapped = (ops ?? []).map(o => ownerToOp(o) || o).filter(Boolean);
+    const caches = {};
+    for (const r of records ?? []) if (r?.key && (r.appearance || r.result)) caches[r.key] = r.outfit ? { appearance: (r.appearance ?? r.result)?.appearance ?? (r.appearance ?? r.result), outfit: r.outfit, result: r.result } : (r.appearance ?? r.result);
+    if (!mapped.length) {
+        const composed = composeAppearance(base, [], { elapsed, caches });
+        return { body: composed.appearance?.notes ?? base.body ?? '', outfit: composed.outfitNote ?? base.outfit ?? '', looks: composed.looks, appearance: composed.appearance, worn: composed.worn, carried: composed.carried, unresolved: false, key };
+    }
+    const composed = composeAppearance(base, mapped, { elapsed, caches });
+    if (composed.needsModel) return { body: '', outfit: '', looks: '', appearance: composed.appearance, unresolved: true, needsModel: true, key };
+    return { body: composed.appearance?.notes ?? '', outfit: composed.outfitNote ?? '', looks: composed.looks, appearance: composed.appearance, worn: composed.worn, carried: composed.carried, staleGist: composed.staleGist, fallback: composed.fallback, modifiers: composed.modifiers, unresolved: false, key };
 }
 
 /**
@@ -291,43 +220,59 @@ export async function fillCandidate(chat, identity, { baseline, name, elapsed = 
     const { lastingWith, liveWith } = previewOps(ordered, stamp.candidate, stamp.owner, start, elapsed);
     const base = baseline ?? readBaselineMap(chat)[identity.npc] ?? { body: '', outfit: '' };
     const records = composeRecords(chat);
-    const lasting = textOf(base, lastingWith, records);
-    const live = textOf(base, liveWith, records);
+    const lasting = textOf(base, lastingWith, records, elapsed);
+    const live = textOf(base, liveWith, records, elapsed);
     let lastingBody = lasting, liveBody = live;
     // The proposal card that asked shows the call working (job.owner), never a second card.
     const working = key => ({ id: identity.npc, npc: identity.npc, key, part: 'fields', name: name || '', owner: stamp.owner });
-    const ask = ops => { const [b, o, other] = ownFieldAsk(stamp, base, ops, records); return askFields(name, b, o, timeout, other); };
+    const isFull = ops => (ops ?? []).some(o => (ownerToOp(o) || o)?.op === 'full');
+    const packAsked = (asked, key) => {
+        if (asked.appearance)
+            return { body: asked.appearance.notes ?? '', outfit: asked.outfit?.note ?? asked.outfit ?? '', looks: asked.appearance.gist ?? '', appearance: asked.appearance, worn: asked.outfit?.worn, carried: asked.outfit?.carried, unresolved: false, key };
+        const baseApp = appearanceBaseOf(base).appearance ?? {};
+        const notes = asked.notes ?? asked.body ?? '';
+        return { body: notes, outfit: asked.outfit ?? appearanceBaseOf(base).outfit ?? '', looks: baseApp.gist ?? '', appearance: { ...baseApp, notes }, worn: appearanceBaseOf(base).worn, carried: appearanceBaseOf(base).carried, unresolved: false, key };
+    };
+    const writeFull = (asked, ops, key) => {
+        if (!asked?.ok || !asked.appearance) return;
+        const cacheKey = fullSetKey((ops ?? []).map(o => ownerToOp(o) || o).filter(Boolean)) || key;
+        writeCompose(found.msg, found.stamp.swipe ?? 0, { npc: identity.npc, kind: 'full', key: cacheKey, inputsKey: cacheKey, appearance: asked.appearance, result: asked.appearance, outfit: asked.outfit });
+    };
+    const askOps = async (ops, key) => isFull(ops) ? askFull(name, appearanceBaseOf(base), timeout, ops) : askLightNotes(name, base, ops, timeout);
     if (lasting.unresolved) {
-        const asked = await withWork(found.msg, working(lasting.key), () => ask(lastingWith));
+        const asked = await withWork(found.msg, working(lasting.key), () => askOps(lastingWith, lasting.key));
         if (!still(found, token, epoch, rev)) return { ok: false, stale: true };
         if (!asked.ok) return failCandidate(found, 'fields', lasting.key, asked, name);
-        lastingBody = { body: asked.body, outfit: asked.outfit, unresolved: false, key: lasting.key };
+        writeFull(asked, lastingWith, lasting.key);
+        lastingBody = packAsked(asked, lasting.key);
     }
     // Identical inputs (no lasts, nothing expiring): one call, the same text for both.
     if (live.unresolved && live.key === lasting.key) liveBody = { ...lastingBody, key: live.key };
     else if (live.unresolved) {
-        const asked = await withWork(found.msg, working(live.key), () => ask(liveWith));
+        const asked = await withWork(found.msg, working(live.key), () => askOps(liveWith, live.key));
         if (!still(found, token, epoch, rev)) return { ok: false, stale: true };
         if (!asked.ok) return failCandidate(found, 'fields', live.key, asked, name);
-        liveBody = { body: asked.body, outfit: asked.outfit, unresolved: false, key: live.key };
+        writeFull(asked, liveWith, live.key);
+        liveBody = packAsked(asked, live.key);
     }
     if (!still(found, token, epoch, rev)) return { ok: false, stale: true };
     const committedOnly = liveOps(mine, elapsed);
-    const lastingBefore = textOf(base, committedOnly.filter(o => !(o.lasts > 0)), records);
-    const liveBefore = textOf(base, committedOnly, records);
+    const lastingBefore = textOf(base, committedOnly.filter(o => !(o.lasts > 0)), records, elapsed);
+    const liveBefore = textOf(base, committedOnly, records, elapsed);
     const lasts = stamp.candidate.proposedLasts;
     if (lasts > 0 && Number.isFinite(start) && Number.isFinite(elapsed) && elapsed >= start + lasts * 60) {
         stamp.candidate.phase = 'failed';
         return { ok: false, error: 'expired' };
     }
     stamp.candidate.phase = 'review';
-    stamp.candidate.baseline = { body: base.body ?? '', outfit: base.outfit ?? '' };
+    stamp.candidate.baseline = appearanceBaseOf(base);
     stamp.candidate.lastingKey = lastingBody.key;
     stamp.candidate.liveKey = liveBody.key;
-    stamp.candidate.lastingPreview = { body: lastingBody.body, outfit: lastingBody.outfit };
-    stamp.candidate.livePreview = { body: liveBody.body, outfit: liveBody.outfit };
-    stamp.candidate.lastingBefore = { body: lastingBefore.body, outfit: lastingBefore.outfit, unresolved: !!lastingBefore.unresolved };
-    stamp.candidate.liveBefore = { body: liveBefore.body, outfit: liveBefore.outfit, unresolved: !!liveBefore.unresolved };
+    const pack = v => ({ body: v.body ?? '', outfit: v.outfit ?? '', looks: v.looks ?? '', appearance: v.appearance, worn: v.worn, carried: v.carried, unresolved: !!v.unresolved });
+    stamp.candidate.lastingPreview = pack(lastingBody);
+    stamp.candidate.livePreview = pack(liveBody);
+    stamp.candidate.lastingBefore = pack(lastingBefore);
+    stamp.candidate.liveBefore = pack(liveBefore);
     return { ok: true, lasting: stamp.candidate.lastingPreview, live: stamp.candidate.livePreview };
 }
 
@@ -357,9 +302,11 @@ function personOps(chat, npc) {
 function replayKeys(chat, stamp, candidate, elapsed) {
     const ordered = personOps(chat, stamp.id);
     const { lastingWith, liveWith } = previewOps(ordered, candidate, stamp.owner, stamp.start, elapsed);
-    const pin = readBaselineMap(chat)[stamp.id] ?? candidate?.baseline ?? { body: '', outfit: '' };
+    // The review was keyed against the baseline fill stored; a pin written later (first Cast view)
+    // must not make Approve stale.
+    const pin = candidate?.baseline ?? readBaselineMap(chat)[stamp.id] ?? { body: '', outfit: '' };
     const records = composeRecords(chat);
-    return { lasting: textOf(pin, lastingWith, records).key, live: textOf(pin, liveWith, records).key };
+    return { lasting: textOf(pin, lastingWith, records, elapsed).key, live: textOf(pin, liveWith, records, elapsed).key };
 }
 
 /**
@@ -384,13 +331,11 @@ export function refreshSiblings(chat, identity, elapsedAt) {
             if (!c || c.phase !== 'review' || !c.lastingKey || !c.liveKey) continue;
             const elapsed = elapsedAt(index);
             if (!Number.isFinite(elapsed)) continue;
-            let now = replayKeys(chat, s, c, elapsed);
+            const now = replayKeys(chat, s, c, elapsed);
             if (now.lasting === c.lastingKey && now.live === c.liveKey) continue;
             s.decisionRev += 1;
             touched.add(m);
-            const rebased = ownFieldRebase(chat, s, c, elapsed);
-            if (rebased) { now = replayKeys(chat, s, rebased, elapsed); if (now.lasting === rebased.lastingKey && now.live === rebased.liveKey) continue; }
-            s.candidate = { ...(rebased ?? c), phase: 'working', lastingPreview: null, livePreview: null, lastingKey: '', liveKey: '' };
+            s.candidate = { ...c, phase: 'working', lastingPreview: null, livePreview: null, lastingKey: '', liveKey: '' };
             refill.push({ identity: s.identity ?? { owner: s.owner, npc: s.id, message: messageKey(m), swipe: s.swipe ?? 0, domain: 'appearance' }, index, elapsed });
         }
     }
@@ -428,7 +373,6 @@ export function decideNpc(chat, identity, decisionRev, action, payload = {}) {
             return { ok: false, error: 'expired' };
         }
         const now = replayKeys(chat, stamp, c, payload.elapsed);
-        if (now.lasting !== c.lastingKey || now.live !== c.liveKey) c = ownFieldRebase(chat, stamp, c, payload.elapsed) ?? c;
         if (now.lasting !== c.lastingKey || now.live !== c.liveKey) {
             stamp.decisionRev += 1;
             stamp.candidate = { ...c, phase: 'working', lastingPreview: null, livePreview: null, lastingKey: '', liveKey: '' };
@@ -441,16 +385,19 @@ export function decideNpc(chat, identity, decisionRev, action, payload = {}) {
         }
         stamp.decisionRev += 1;
         stamp.committed = c.kind === 'baseline' || stamp.kind === 'baseline'
-            ? { kind: 'baseline', field: c.field, text: c.text ?? '' }
-            : { kind: 'appearance', intent: c.intent ?? '', fields: c.fields ?? 'body,outfit', layer: { ...(c.layer ?? {}) }, scope: appearanceScope(c.scope), why: c.why || '', ...(c.edited ? { edited: true } : {}) };
+            ? { kind: 'baseline', field: c.field, text: c.text ?? '', op: 'set', target: c.target || (c.field === 'outfit' ? 'outfit.note' : 'appearance.notes') }
+            : { kind: 'appearance', op: c.op || stamp.op || 'set', target: c.target || stamp.target || 'appearance.notes', text: (c.text || stamp.text || ((c.op || stamp.op || 'set') === 'set' && /notes$|outfit\.note/.test(c.target || stamp.target || 'appearance.notes') ? (c.target?.includes('outfit') || stamp.target?.includes('outfit') ? (c.livePreview?.outfit ?? c.lastingPreview?.outfit ?? '') : (c.lastingPreview?.body ?? c.livePreview?.body ?? c.lastingPreview?.appearance?.notes ?? '')) : '')), where: c.where ?? stamp.where ?? '', intent: c.intent ?? '', result: c.result, why: c.why || '', scope: c.scope, ...(c.edited ? { edited: true } : {}) };
         if (c.edited) stamp.by = 'player';
         stamp.kind = stamp.committed.kind;
         stamp.lasts = lasts;
         stamp.contentId = contentIdOf(stamp.committed, stamp.start, stamp.lasts);
         stamp.candidate = null;
         const swipe = msg.swipe_id ?? stamp.swipe ?? 0;
-        writeCompose(msg, swipe, { npc: stamp.id, kind: 'fields', key: c.lastingKey, inputsKey: c.lastingKey, body: c.lastingPreview.body, outfit: c.lastingPreview.outfit });
-        if (c.liveKey !== c.lastingKey) writeCompose(msg, swipe, { npc: stamp.id, kind: 'fields', key: c.liveKey, inputsKey: c.liveKey, body: c.livePreview.body, outfit: c.livePreview.outfit });
+        if (c.op === 'full' || stamp.op === 'full') {
+            const pack = prev => ({ appearance: prev.appearance, result: prev.appearance, outfit: { note: prev.outfit ?? '', worn: prev.worn, carried: prev.carried } });
+            writeCompose(msg, swipe, { npc: stamp.id, kind: 'full', key: c.lastingKey, inputsKey: c.lastingKey, ...pack(c.lastingPreview) });
+            if (c.liveKey !== c.lastingKey) writeCompose(msg, swipe, { npc: stamp.id, kind: 'full', key: c.liveKey, inputsKey: c.liveKey, ...pack(c.livePreview) });
+        }
         clearJob(msg, swipe, stamp.id, c.liveKey, 'fields');
         return { ok: true, rev: stamp.decisionRev, compose: true };
     }
@@ -497,18 +444,20 @@ export function decideNpc(chat, identity, decisionRev, action, payload = {}) {
         stamp.decisionRev += 1;
         if (isOwnerStamp(stamp) || stamp.type === 'npc_appearance' || stamp.type === 'npc_baseline') {
             const prev = stamp.candidate ?? {};
+            clearCompose(msg, stamp.swipe ?? 0, stamp.id);
             stamp.candidate = {
                 token: newToken(),
                 epoch: epochOf(msg),
                 proposedLasts: payload.lasts !== undefined ? payload.lasts : (prev.proposedLasts ?? stamp.lasts ?? null),
                 kind: stamp.kind || stamp.committed?.kind || 'appearance',
+                op: payload.op ?? prev.op ?? stamp.committed?.op ?? stamp.op ?? 'set',
+                target: payload.target ?? prev.target ?? stamp.committed?.target ?? stamp.target ?? 'appearance.notes',
                 intent: payload.intent ?? prev.intent ?? stamp.committed?.intent ?? stamp.intent ?? '',
-                fields: payload.fields ?? prev.fields ?? stamp.committed?.fields ?? 'body,outfit',
-                layer: payload.layer ?? prev.layer ?? stamp.committed?.layer ?? {},
                 scope: appearanceScope(payload.scope ?? prev.scope ?? stamp.committed?.scope),
                 why: payload.scope && payload.scope !== (prev.scope ?? stamp.committed?.scope) ? 'set by you' : (prev.why ?? stamp.committed?.why ?? ''),
                 field: payload.field ?? prev.field ?? stamp.committed?.field,
-                text: payload.text ?? prev.text ?? stamp.committed?.text ?? '',
+                text: payload.text ?? prev.text ?? stamp.committed?.text ?? stamp.text ?? '',
+                where: payload.where ?? prev.where ?? stamp.committed?.where ?? stamp.where ?? '',
                 phase: 'working',
                 lastingKey: '', liveKey: '', lastingPreview: null, livePreview: null,
             };
@@ -539,7 +488,9 @@ function editedCandidate(chat, stamp, c, edited, elapsed) {
     const touched = ['body', 'outfit'].filter(f => own[f].trim() && own[f].trim() !== String(before[f] ?? '').trim());
     if (!touched.length) return { error: 'The edited text is the same as now. Discard the change instead.' };
     const layer = Object.fromEntries(touched.map(f => [f, own[f].trim()]));
-    const next = { ...c, fields: touched.join(','), layer, why: 'text edited by you', edited: true };
+    const target = touched.length === 1 && touched[0] === 'outfit' ? 'outfit.note' : (c.target || 'appearance.notes');
+    const text = target === 'outfit.note' ? own.outfit.trim() : own.body.trim();
+    const next = { ...c, op: 'set', target, text, fields: touched.join(','), layer, why: 'text edited by you', edited: true };
     const keys = replayKeys(chat, stamp, next, elapsed);
     const lastingPreview = temp ? { ...c.lastingPreview } : { body: own.body.trim() || String(before.body ?? ''), outfit: own.outfit.trim() || String(before.outfit ?? '') };
     const livePreview = temp ? { body: own.body.trim() || String(before.body ?? ''), outfit: own.outfit.trim() || String(before.outfit ?? '') }
@@ -591,49 +542,88 @@ export function beginCandidate(stamp, msg) {
  * After the surviving set changes, store a compose record for an unknown combination.
  * Does not create an owner. A known key is left alone.
  */
+async function askFull(name, baseline, timeout, ops = []) {
+    const { baseReply } = await model();
+    const base = JSON.stringify({
+        appearance: appearanceBaseOf(baseline).appearance,
+        worn: appearanceBaseOf(baseline).worn,
+        carried: appearanceBaseOf(baseline).carried,
+        outfitNote: appearanceBaseOf(baseline).outfitNote,
+    }, null, 2);
+    return askTried('appearance full', {
+        prompt: maskForModel(P('npc.appearance_rebuild', { name: name || 'them', fields: 'appearance', base, intents: ['full-scope rewrite'].concat((ops ?? []).map(o => String((ownerToOp(o) || o)?.intent ?? (ownerToOp(o) || o)?.text ?? '').trim()).filter(Boolean)).join(String.fromCharCode(10)), reply: baseReply('json') })),
+        systemPrompt: P('npc.appearance_rebuild_system', { reply: baseReply('json'), fields: 'appearance', rules: P('npc.appearance_rules') }),
+        responseLength: 800,
+    }, { timeout, read: raw => {
+        const classified = classifyFullReply(raw);
+        if (classified.kind !== 'ok') return classified;
+        return { ok: true, appearance: classified.answer, outfit: classified.outfit };
+    } });
+}
+
 export async function recompose(chat, { npc, at = null, baseline, name, elapsed, timeout = FILL_TIMEOUT_MS } = {}) {
     const ops = liveOps(personOps(chat, npc), elapsed);
-    const key = fieldKeyOf(baseline, ops);
+    const base = appearanceBaseOf(baseline);
+    const key = fieldKeyOf(base, ops);
     const records = composeRecords(chat);
-    const known = findCompose(records, key);
-    const explicit = explicitResult(baseline, ops);
+    const view = textOf(base, ops, records, elapsed);
     const msg = Number.isInteger(at) && chat?.[at] ? chat[at] : chat?.at?.(-1);
     if (!msg) return { ok: false, error: 'no message' };
     const hostSwipe = msg.swipe_id ?? 0;
-    if (!ops.length || known?.inputsKey === key || explicit) {
-        if (explicit && !known) writeCompose(msg, hostSwipe, { npc, kind: 'fields', key, inputsKey: key, body: explicit.body, outfit: explicit.outfit });
-        const body = known?.body ?? explicit?.body ?? baseline.body ?? '';
-        const outfit = known?.outfit ?? explicit?.outfit ?? baseline.outfit ?? '';
-        if (!(body === (baseline.body ?? '') && outfit === (baseline.outfit ?? ''))) await ensureLooks(chat, msg, hostSwipe, npc, name, body, outfit, timeout, baseline, elapsed);
-        return { ok: true, key, called: false, msg };
-    }
-    if (exhausted(chat, npc, key, 'fields')) return { ok: false, key, error: 'failed', skipped: true, msg };
-    const asked = await withWork(msg, { id: npc, npc, key, part: 'fields', name: name || '' }, () => askFields(name, baseline, ops, timeout));
+    if (!ops.length || !view.unresolved) return { ok: true, key: view.key || key, called: false, msg };
+    if (exhausted(chat, npc, view.key || key, 'fields')) return { ok: false, key: view.key || key, error: 'failed', skipped: true, msg };
+    const isFull = (ops ?? []).some(o => (ownerToOp(o) || o)?.op === 'full');
+    const asked = await withWork(msg, { id: npc, npc, key: view.key || key, part: 'fields', name: name || '' }, () => isFull ? askFull(name, base, timeout, ops) : askLightNotes(name, base, ops, timeout));
     if (!asked.ok) {
-        setJob(msg, hostSwipe, { npc, key, part: 'fields', name: name || '', status: 'failed', kind: asked.kind || 'malformed', reason: asked.reason || 'the answer was not usable' });
-        return { ok: false, key, error: asked.reason, msg };
+        setJob(msg, hostSwipe, { npc, key: view.key || key, part: 'fields', name: name || '', status: 'failed', kind: asked.kind || 'malformed', reason: asked.reason || 'the answer was not usable' });
+        return { ok: false, key: view.key || key, error: asked.reason, msg };
     }
-    writeCompose(msg, hostSwipe, { npc, kind: 'fields', key, inputsKey: key, body: asked.body, outfit: asked.outfit });
-    clearJob(msg, hostSwipe, npc, key, 'fields');
-    await ensureLooks(chat, msg, hostSwipe, npc, name, asked.body, asked.outfit, timeout, baseline, elapsed);
-    return { ok: true, key, called: true, msg };
+    if (isFull) {
+        const appearance = asked.appearance ?? { gist: asked.looks, notes: asked.body, ...(asked.appearance || {}) };
+        const cacheKey = fullSetKey((ops ?? []).map(o => ownerToOp(o) || o).filter(Boolean)) || (view.key || key);
+        writeCompose(msg, hostSwipe, { npc, kind: 'full', key: cacheKey, inputsKey: cacheKey, appearance, result: appearance, outfit: asked.outfit });
+    } else if (asked.notes || asked.body) {
+        // Light-edit: stamp the notes text onto any empty set on appearance.notes so replay does not call again.
+        for (const o of ops ?? []) {
+            const c = o.committed;
+            if (c && c.op === 'set' && (c.target === 'appearance.notes' || c.target === 'notes') && !String(c.text ?? '').trim())
+                c.text = asked.notes ?? asked.body;
+        }
+    }
+    clearJob(msg, hostSwipe, npc, view.key || key, 'fields');
+    return { ok: true, key: isFull ? (fullSetKey((ops ?? []).map(o => ownerToOp(o) || o).filter(Boolean)) || (view.key || key)) : (view.key || key), called: true, msg };
 }
 
-async function ensureLooks(chat, msg, swipe, npc, name, body, outfit, timeout, baseline, elapsed) {
-    const key = looksInputKey(body, outfit);
-    const hit = findCompose(composeRecords(chat), key);
-    if (hit && hit.body === body && hit.outfit === outfit && hit.looks) return;
-    if (exhausted(chat, npc, key, 'looks')) return;
-    const asked = await withWork(msg, { id: npc, npc, key, part: 'looks', name: name || '' }, () => askLooks(name, body, outfit, timeout));
-    const ops = liveOps(personOps(chat, npc), elapsed);
-    const now = explicitResult(baseline, ops) || findCompose(composeRecords(chat), fieldKeyOf(baseline, ops));
-    if (!now || now.body !== body || now.outfit !== outfit) return;
-    if (!asked.ok) {
-        setJob(msg, swipe, { npc, key, part: 'looks', name: name || '', status: 'failed', kind: asked.kind || 'malformed', reason: asked.reason || 'no looks line' });
-        return;
-    }
-    writeCompose(msg, swipe, { npc, kind: 'looks', key, inputsKey: key, body, outfit, looks: asked.looks });
-    clearJob(msg, swipe, npc, key, 'looks');
+
+/** One small model call: a new Looks line from the current features (stale-gist rewrite). */
+export async function askRewriteGist(name, { gist = '', features = {}, notes = '' } = {}, timeout = FILL_TIMEOUT_MS) {
+    const { baseReply } = await model();
+    const feat = Object.entries(features ?? {}).map(([k, v]) => `${k}: ${typeof v === 'string' ? v : (v?.text ?? '')}`).filter(s => !s.endsWith(': ')).join('\n');
+    return askTried('rewrite gist', {
+        prompt: maskForModel(P('npc.gist_rewrite', { name: name || 'them', gist: gist || '(empty)', features: feat || '(none)', notes: notes || '(none)', reply: baseReply('json') })),
+        systemPrompt: P('npc.gist_rewrite_system', { reply: baseReply('json') }),
+        responseLength: 200,
+    }, { timeout, read: raw => {
+        const classified = classifyGistRewriteReply(raw);
+        if (classified.kind !== 'ok') return classified;
+        return { ok: true, gist: classified.answer };
+    } });
 }
 
-export { personOps, askFields, askLooks, writeCompose, setJob, clearJob, exhausted };
+/** One optional model call: turn prose notes into feature keys. Writes nothing; the caller shows Approve. */
+export async function askSplitFeatures({ name = '', notes = '', features = {} } = {}, timeout = FILL_TIMEOUT_MS) {
+    const { baseReply } = await model();
+    const feat = Object.entries(features ?? {}).map(([k, v]) => `${k}: ${typeof v === 'string' ? v : (v?.text ?? '')}`).filter(s => !s.endsWith(': ')).join('\n');
+    return askTried('split features', {
+        prompt: maskForModel(P('npc.split_features', { name: name || 'them', notes: notes || '(empty)', features: feat || '(none)', reply: baseReply('json') })),
+        systemPrompt: P('npc.split_features_system', { reply: baseReply('json') }),
+        responseLength: 400,
+    }, { timeout, read: raw => {
+        const classified = classifySplitReply(raw);
+        if (classified.kind !== 'ok') return classified;
+        return { ok: true, features: classified.answer.features, notes: classified.answer.notes ?? '' };
+    } });
+}
+
+
+export { personOps, writeCompose, setJob, clearJob, exhausted };

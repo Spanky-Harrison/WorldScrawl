@@ -161,7 +161,7 @@ const person = {
         await settleNpc(chat(), t.identity, t.rev, 'discard', {});
         await personDone(t.msg, true);
     }),
-    // A kept change: Approve edited saves the typed Body/Outfit (no model call), or asks again for an edited Change line.
+    // A kept change: Approve edited saves the typed Notes/Outfit (no model call). An intent-only edit updates the label, not a rewrite.
     save: t => once(`own-save:${t.identity?.owner}`, async () => {
         const s = t.s, v = vals(t) ?? { intent: '', fields: {}, dirty: [] }, dirty = new Set(v.dirty);
         let res;
