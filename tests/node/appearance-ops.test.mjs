@@ -1,0 +1,148 @@
+// LD-7 M2: keyed appearance composer (proposal §4.2, build-plan §M2). Engine-only: no model, no handlers.
+import './ststub.mjs';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+    resolveTarget, opActive, composeAppearance, assembleLooks, renderValue,
+    fallbackLooks, suggestGistFrom, firstClause, fullSetKey, featureText,
+} from '../../extension/npceffects.mjs';
+
+const HESK = {
+    appearance: {
+        gist: 'big woman, copper braids',
+        gistFrom: ['build', 'hair'],
+        features: {
+            build: 'a big, raw-boned woman',
+            hair: 'two copper braids wound tight at the crown',
+            eyes: 'pale and watchful',
+        },
+        notes: '',
+        marks: [{ id: 'brow', at: 'brow', text: 'a thin brow-scar' }],
+    },
+    worn: [{ id: 'dress', garment: 'peasant_dress', color: 'black', material: 'wool' }, { id: 'apron', garment: 'apron', color: 'brown', material: 'leather' }],
+    carried: [{ id: 'keys', text: 'a ring of keys' }],
+    outfitNote: "Widow's black, leather apron.",
+};
+
+const at = (start, extra = {}) => ({ start, ...extra });
+const add = (target, text, start, lasts) => at(start, { op: 'add', target, text, lasts });
+const set = (target, text, start, lasts) => at(start, { op: 'set', target, text, lasts });
+
+test('resolveTarget: a known feature name, aliases, and an unknown name falls back to notes with a warning', () => {
+    assert.deepEqual(resolveTarget('hair', HESK), { target: 'appearance.features.hair' });
+    assert.deepEqual(resolveTarget('features.hair', HESK), { target: 'appearance.features.hair' });
+    assert.equal(resolveTarget('notes').target, 'appearance.notes');
+    assert.equal(resolveTarget('gist').target, 'appearance.gist');
+    const miss = resolveTarget('fins', HESK);
+    assert.equal(miss.target, 'appearance.notes');
+    assert.match(miss.warning, /unknown target "fins"/);
+    const empty = resolveTarget('');
+    assert.equal(empty.target, 'appearance.notes');
+    assert.match(empty.warning, /missing target/);
+});
+
+test('soaked hair add 2h is rendered, expires exactly, and does not need a model', () => {
+    const ops = [add('hair', 'soaked, plastered to her neck', 100, 120)];
+    const mid = composeAppearance(HESK, ops, { elapsed: 100 + 119 * 60, person: HESK });
+    assert.equal(mid.needsModel, false);
+    assert.equal(mid.how, 'engine');
+    assert.deepEqual(mid.modifiers.map(m => m.text), ['soaked, plastered to her neck']);
+    assert.equal(renderValue(featureText(mid.appearance.features.hair), mid.modifiers.filter(m => m.target.endsWith('.hair')).map(m => m.text)),
+        'two copper braids wound tight at the crown (now soaked, plastered to her neck)');
+    assert.match(mid.looks, /copper braids \(now soaked, plastered to her neck\)/);
+    const end = composeAppearance(HESK, ops, { elapsed: 100 + 120 * 60, person: HESK });
+    assert.equal(end.modifiers.length, 0);
+    assert.equal(end.looks, 'big woman, copper braids');
+    assert.equal(featureText(end.appearance.features.hair), 'two copper braids wound tight at the crown');
+});
+
+test('two overlapping temporary sets: the latest wins; when it expires the earlier one shows again', () => {
+    const ops = [set('hair', 'dyed ash-blonde', 0, 180), set('hair', 'shaved to a dark stubble', 60, 60)];
+    const during = composeAppearance(HESK, ops, { elapsed: 60 + 30 * 60, person: HESK });
+    assert.equal(featureText(during.appearance.features.hair), 'shaved to a dark stubble');
+    const after = composeAppearance(HESK, ops, { elapsed: 60 + 60 * 60, person: HESK });
+    assert.equal(featureText(after.appearance.features.hair), 'dyed ash-blonde');
+    const done = composeAppearance(HESK, ops, { elapsed: 180 * 60, person: HESK });
+    assert.equal(featureText(done.appearance.features.hair), 'two copper braids wound tight at the crown');
+});
+
+test('add appends: two active phrases both render in start order; expiry removes only that phrase', () => {
+    const ops = [add('hair', 'soaked', 0, 60), add('hair', 'tied back with twine', 10, 180)];
+    const both = composeAppearance(HESK, ops, { elapsed: 30 * 60, person: HESK });
+    assert.deepEqual(both.modifiers.map(m => m.text), ['soaked', 'tied back with twine']);
+    assert.equal(renderValue(featureText(both.appearance.features.hair), both.modifiers.map(m => m.text)),
+        'two copper braids wound tight at the crown (now soaked, tied back with twine)');
+    const after = composeAppearance(HESK, ops, { elapsed: 60 * 60, person: HESK });
+    assert.deepEqual(after.modifiers.map(m => m.text), ['tied back with twine']);
+});
+
+test('a full-scope transformation needs the model exactly once per effect set and reuses the cache', () => {
+    const ops = [{ op: 'full', intent: 'turned into a gnoll', start: 0, lasts: 240 }];
+    const pending = composeAppearance(HESK, ops, { elapsed: 10, person: HESK });
+    assert.equal(pending.needsModel, true);
+    assert.equal(pending.how, 'pending');
+    assert.equal(pending.key, fullSetKey(ops));
+    const cache = { [pending.key]: { appearance: { gist: 'a hyena-headed woman', features: { hair: 'a dark mane' } } } };
+    const hit = composeAppearance(HESK, ops, { elapsed: 10, caches: cache, person: HESK });
+    assert.equal(hit.needsModel, false);
+    assert.equal(hit.how, 'reuse');
+    assert.equal(hit.appearance.gist, 'a hyena-headed woman');
+    assert.equal(featureText(hit.appearance.features.hair), 'a dark mane');
+});
+
+test('Looks is the gist plus up to 3 modifier phrases; a fourth is dropped', () => {
+    assert.equal(assembleLooks('copper braids', ['soaked', 'a split lip', 'muddy hem', 'forgotten']),
+        'copper braids (now soaked, a split lip, muddy hem)');
+    assert.equal(assembleLooks('', ['soaked']), 'now soaked');
+});
+
+test('suggestGistFrom: content-word overlap, no model; firstClause cuts at a period', () => {
+    assert.deepEqual(suggestGistFrom('big woman, copper braids', HESK.appearance.features).sort(), ['build', 'hair']);
+    assert.equal(firstClause('two copper braids wound tight at the crown. A few loose strands.'), 'two copper braids wound tight at the crown');
+});
+
+test('stale gist: a temporary set on a gistFrom key uses the fallback line and is not a lasting stale badge', () => {
+    const ops = [set('hair', 'dyed ash-blonde, cropped above the ear', 0, 120)];
+    const r = composeAppearance(HESK, ops, { elapsed: 10, person: HESK });
+    assert.equal(r.staleGist, false);
+    assert.equal(r.fallback, true);
+    assert.equal(r.needsModel, false);
+    assert.equal(r.looks, fallbackLooks(r.appearance.features, r.appearance.gistFrom, []));
+    assert.match(r.looks, /dyed ash-blonde, cropped above the ear/);
+    assert.doesNotMatch(r.looks, /copper braids/);
+});
+
+test('stale gist: a lasting set on a gistFrom key raises the stale badge and uses the fallback meanwhile', () => {
+    const ops = [set('hair', 'cropped close, the copper gone', 0, null)];
+    const r = composeAppearance(HESK, ops, { elapsed: 10, person: HESK });
+    assert.equal(r.staleGist, true);
+    assert.equal(r.fallback, true);
+    assert.equal(r.needsModel, false);
+    assert.match(r.looks, /cropped close, the copper gone/);
+});
+
+test('a temporary remove of a worn item is restored on expiry', () => {
+    const ops = [{ op: 'remove', target: 'outfit.worn.apron', start: 0, lasts: 60 }];
+    const mid = composeAppearance(HESK, ops, { elapsed: 10, person: HESK });
+    assert.deepEqual(mid.worn.map(w => w.id), ['dress']);
+    const end = composeAppearance(HESK, ops, { elapsed: 60 * 60, person: HESK });
+    assert.deepEqual(end.worn.map(w => w.id), ['dress', 'apron']);
+});
+
+test('marks+ stores the phrase and its where; worn+ appends an item', () => {
+    const ops = [
+        { op: 'add', target: 'marks+', text: 'a split lip', where: 'on her lip', start: 0, lasts: '2d', markId: 'lip' },
+        { op: 'add', target: 'worn+', text: { garment: 'cloak', color: 'brown', material: 'wool', id: 'cloak' }, start: 0 },
+    ];
+    const r = composeAppearance(HESK, ops.map(o => ({ ...o, lasts: o.lasts === '2d' ? 2 * 24 * 60 : o.lasts })), { elapsed: 10, person: HESK });
+    assert.ok(r.appearance.marks.some(m => m.id === 'lip' && m.text === 'a split lip' && m.at === 'on her lip'));
+    assert.ok(r.worn.some(w => w.id === 'cloak' && w.garment === 'cloak'));
+});
+
+test('opActive: a lasts window is closed on the end second (exact expiry)', () => {
+    const o = { lasts: 60, start: 100 };
+    assert.equal(opActive(o, 100), true);
+    assert.equal(opActive(o, 100 + 60 * 60 - 1), true);
+    assert.equal(opActive(o, 100 + 60 * 60), false);
+    assert.equal(opActive({ lasts: null, start: 0 }, 1e9), true);
+});
