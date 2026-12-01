@@ -310,3 +310,284 @@ export function classifyAppearanceReply(raw, fields = []) {
 export function appearanceScope(v) {
     return /^\s*(heavy|full|rewrite|re-write|transform|major|big)/i.test(String(v ?? '')) ? 'heavy' : 'light';
 }
+
+
+// —— M2: per-key set/add/remove/full composer (proposal §4.2). Looks is engine-assembled; the
+// looks_summary path is not used. npc_appearance_cache is only consulted for a full-scope rewrite.
+
+export const APPEARANCE_OPS = ['set', 'add', 'remove', 'full'];
+
+const TARGET_ALIAS = {
+    gist: 'appearance.gist', looks: 'appearance.gist', summary: 'appearance.gist',
+    notes: 'appearance.notes', body: 'appearance.notes',
+    age: 'appearance.age', size: 'appearance.size', build: 'appearance.build',
+    build_detail: 'appearance.build_detail', height: 'appearance.height', gait: 'appearance.gait',
+    'outfit.note': 'outfit.note', note: 'outfit.note', outfit: 'outfit.note', wearing: 'outfit.note',
+    'marks+': 'appearance.marks+', 'worn+': 'outfit.worn+', 'worn-': 'outfit.worn-',
+    'carried+': 'outfit.carried+', 'carried-': 'outfit.carried-',
+};
+
+const STOP_WORDS = new Set(['a', 'an', 'the', 'and', 'or', 'of', 'in', 'on', 'with', 'her', 'his', 'their', 'its', 'she', 'he', 'they', 'from', 'to', 'at', 'as', 'by', 'for']);
+
+const cloneOf = v => (v == null ? v : JSON.parse(JSON.stringify(v)));
+const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+export const featureText = v => (typeof v === 'string' ? v : String(v?.text ?? '')).trim();
+
+/** The first clause of a prose value (up to the first period, semicolon or ellipsis). */
+export function firstClause(text) {
+    const t = String(text ?? '').trim();
+    if (!t) return '';
+    const cut = t.search(/[.;…]|\.\.\./);
+    return (cut < 0 ? t : t.slice(0, cut)).replace(/[,]+$/, '').trim();
+}
+
+/** Content words for gistFrom overlap: lowercased, stop words and single letters dropped. */
+export function contentWords(text) {
+    return new Set(String(text ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(/\s+/).filter(w => w.length > 1 && !STOP_WORDS.has(w)));
+}
+
+/**
+ * Suggest appearance.gistFrom from shared content words ("copper braids" overlaps features.hair).
+ * The editor and a Remember answer use this; the author can edit the list. No model call.
+ */
+export function suggestGistFrom(gist, features) {
+    const g = contentWords(gist);
+    const out = [];
+    for (const [k, v] of Object.entries(features ?? {})) {
+        if ([...contentWords(featureText(v))].some(w => g.has(w))) out.push(k);
+    }
+    return out.slice(0, 6);
+}
+
+/**
+ * A target string to a canonical path. An unknown name falls back to appearance.notes and a warning
+ * (the tracker is given the person's key list; a typo must not invent a key).
+ */
+export function resolveTarget(raw, person) {
+    const input = String(raw ?? '').trim();
+    if (!input) return { target: 'appearance.notes', warning: 'missing target; fell back to appearance.notes' };
+    let t = input.replace(/^features\./i, 'appearance.features.');
+    const aliased = TARGET_ALIAS[t] || TARGET_ALIAS[t.toLowerCase()];
+    if (aliased) return { target: aliased };
+    if (/^(appearance|outfit)\./i.test(t)) return { target: t.replace(/^(appearance|outfit)\./, s => s.toLowerCase()) };
+    const features = person?.appearance?.features ?? {};
+    if (features[t] != null || features[t.toLowerCase()] != null) {
+        const k = features[t] != null ? t : t.toLowerCase();
+        return { target: `appearance.features.${k}` };
+    }
+    return { target: 'appearance.notes', warning: `unknown target "${input}"; fell back to appearance.notes` };
+}
+
+/** True while a lasting op, or a temporary one whose window still includes `elapsed` (exact on the end second). */
+export function opActive(op, elapsed = null) {
+    if (!op || op.off === true) return false;
+    const lasts = Number(op.lasts);
+    if (!Number.isFinite(lasts) || lasts <= 0) return true;
+    if (!Number.isFinite(elapsed)) return true;
+    const start = Number(op.start);
+    if (!Number.isFinite(start)) return true;
+    return elapsed < start + lasts * 60;
+}
+
+/** Stable cache key for the active full-scope set only (npc_appearance_cache). */
+export function fullSetKey(ops) {
+    return (ops ?? []).filter(o => o && o.op === 'full').map(o => String(o.intent ?? o.text ?? '').trim().toLowerCase()).filter(Boolean).join('||');
+}
+
+/** Looks: the gist (or fallback) plus up to 3 modifier phrases. No model call. */
+export function assembleLooks(gist, phrases) {
+    const g = String(gist ?? '').trim();
+    const mods = (phrases ?? []).map(p => String(p ?? '').trim()).filter(Boolean).slice(0, 3);
+    if (!mods.length) return g;
+    return g ? `${g} (now ${mods.join(', ')})` : `now ${mods.join(', ')}`;
+}
+
+/** A base value with its active add phrases: "two copper braids (now soaked, plastered to her neck)". */
+export function renderValue(base, phrases) {
+    const b = String(base ?? '').trim();
+    const mods = (phrases ?? []).map(p => String(p ?? '').trim()).filter(Boolean);
+    if (!mods.length) return b;
+    return b ? `${b} (now ${mods.join(', ')})` : mods.join(', ');
+}
+
+/** Fallback Looks when the authored gist is stale: first clause of each gistFrom key + modifiers. No model. */
+export function fallbackLooks(features, gistFrom, phrases) {
+    const clauses = (gistFrom ?? []).map(k => firstClause(featureText(features?.[k]))).filter(Boolean);
+    return assembleLooks(clauses.join(', '), phrases);
+}
+
+function listOf(v) {
+    return Array.isArray(v) ? v.map(x => cloneOf(x)).filter(Boolean) : [];
+}
+function itemId(item, fallback) {
+    const id = String(item?.id ?? '').trim();
+    return id || fallback;
+}
+function asItem(text, id) {
+    if (isObj(text)) return { ...cloneOf(text), id: itemId(text, id) };
+    return { id, text: String(text ?? '').trim() };
+}
+function scalarOf(appearance, outfitNote, target) {
+    if (target === 'outfit.note') return outfitNote ?? '';
+    if (target === 'appearance.gist') return appearance.gist ?? '';
+    if (target === 'appearance.notes') return appearance.notes ?? '';
+    if (target.startsWith('appearance.features.')) return featureText(appearance.features?.[target.slice('appearance.features.'.length)]);
+    const simple = target.startsWith('appearance.') ? target.slice('appearance.'.length) : '';
+    if (simple && !simple.includes('.') && !simple.endsWith('+') && simple !== 'features' && simple !== 'marks') return String(appearance[simple] ?? '');
+    return '';
+}
+function writeScalar(appearance, outfit, target, value) {
+    if (target === 'outfit.note') { outfit.note = value; return; }
+    if (target === 'appearance.gist') { appearance.gist = value; return; }
+    if (target === 'appearance.notes') { appearance.notes = value; return; }
+    if (target.startsWith('appearance.features.')) {
+        const k = target.slice('appearance.features.'.length);
+        appearance.features = appearance.features ?? {};
+        const cur = appearance.features[k];
+        appearance.features[k] = isObj(cur) ? { ...cur, text: value } : value;
+        return;
+    }
+    const simple = target.startsWith('appearance.') ? target.slice('appearance.'.length) : '';
+    if (simple && !simple.includes('.') && !simple.endsWith('+')) appearance[simple] = value;
+}
+
+/**
+ * Current appearance from the file base plus active ops.
+ * Set stacks per key (latest active wins; a temp on top of a lasting or earlier temp); add phrases
+ * render in start order and expire exactly. A full-scope rewrite is the only pending/model path,
+ * and only when its effect-set has no cache.
+ */
+export function composeAppearance(base, ops, { elapsed = null, caches = {}, person = null } = {}) {
+    const appearance = cloneOf(base?.appearance ?? {}) ?? {};
+    const outfit = { note: base?.outfitNote ?? base?.outfit?.note ?? '', worn: listOf(base?.worn ?? base?.outfit?.worn), carried: listOf(base?.carried ?? base?.outfit?.carried) };
+    const warnings = [];
+    const resolved = [];
+    for (const raw of ops ?? []) {
+        if (!raw || raw.off === true) continue;
+        const op = raw.op === 'full' ? 'full' : raw.op;
+        if (!APPEARANCE_OPS.includes(op) && op !== 'full') continue;
+        if (op === 'full') { resolved.push({ ...raw, op: 'full', target: 'appearance' }); continue; }
+        const r = resolveTarget(raw.target, person ?? base);
+        if (r.warning) warnings.push(r.warning);
+        resolved.push({ ...raw, op, target: r.target });
+    }
+    const active = resolved.filter(o => opActive(o, elapsed));
+    if (!active.length && !(ops ?? []).some(o => o && o.op === 'full')) {
+        const looks = assembleLooks(appearance.gist ?? '', []);
+        return { appearance, worn: outfit.worn, carried: outfit.carried, outfitNote: outfit.note, looks, modifiers: [], staleGist: false, fallback: false, how: 'base', needsModel: false, key: '', warnings };
+    }
+
+    const fulls = active.filter(o => o.op === 'full');
+    const key = fullSetKey(fulls);
+    let how = 'engine';
+    let needsModel = false;
+    if (fulls.length) {
+        const hit = key && caches[key];
+        const fromOp = [...fulls].reverse().find(o => isObj(o.result) || isObj(o.text) || (typeof o.text === 'string' && o.text.trim().startsWith('{')));
+        const payload = hit || (fromOp && (isObj(fromOp.result) ? fromOp.result : isObj(fromOp.text) ? fromOp.text : null));
+        if (hit) how = 'reuse';
+        if (payload) {
+            if (payload.appearance && isObj(payload.appearance)) Object.assign(appearance, cloneOf(payload.appearance));
+            if (payload.outfit && isObj(payload.outfit)) {
+                if (payload.outfit.note != null) outfit.note = payload.outfit.note;
+                if (payload.outfit.worn) outfit.worn = listOf(payload.outfit.worn);
+                if (payload.outfit.carried) outfit.carried = listOf(payload.outfit.carried);
+            }
+            if (payload.worn) outfit.worn = listOf(payload.worn);
+            if (payload.carried) outfit.carried = listOf(payload.carried);
+            if (payload.outfitNote != null) outfit.note = payload.outfitNote;
+            if (payload.gist && !payload.appearance) appearance.gist = payload.gist;
+        } else {
+            needsModel = true;
+            how = 'pending';
+        }
+    }
+
+    const byTarget = new Map();
+    const modifiers = [];
+    const nextId = prefix => `${prefix}${Math.abs(hashStr(`${prefix}|${elapsed}|${modifiers.length}`)).toString(36)}`;
+    for (const o of active) {
+        if (o.op === 'full') continue;
+        const t = o.target;
+        if (o.op === 'add' && !t.endsWith('+') && !t.endsWith('-') && !/^appearance\.marks\./.test(t) && !/^outfit\.(worn|carried)\./.test(t)) {
+            modifiers.push({ target: t, text: String(o.text ?? '').trim(), start: Number(o.start) || 0, lasts: o.lasts });
+            if (!byTarget.has(t)) byTarget.set(t, { sets: [], adds: [] });
+            byTarget.get(t).adds.push(o);
+            continue;
+        }
+        if (o.op === 'set') {
+            if (!byTarget.has(t)) byTarget.set(t, { sets: [], adds: [] });
+            byTarget.get(t).sets.push(o);
+            continue;
+        }
+        if (t === 'appearance.marks+' || (o.op === 'add' && t === 'appearance.marks')) {
+            appearance.marks = appearance.marks ?? [];
+            const id = itemId(isObj(o.text) ? o.text : { id: o.markId }, o.markId || nextId('mk_'));
+            if (!appearance.marks.some(m => m.id === id)) {
+                const where = String(o.where ?? (isObj(o.text) ? o.text.at : '') ?? '').trim();
+                const text = isObj(o.text) ? String(o.text.text ?? '').trim() : String(o.text ?? '').trim();
+                appearance.marks.push({ id, text, ...(where ? { at: where } : {}) });
+            }
+            continue;
+        }
+        if (o.op === 'remove' && /^appearance\.marks\./.test(t)) {
+            const id = t.slice('appearance.marks.'.length);
+            appearance.marks = (appearance.marks ?? []).filter(m => m.id !== id);
+            continue;
+        }
+        if (t === 'outfit.worn+' || t === 'outfit.carried+' ) {
+            const list = t.startsWith('outfit.worn') ? 'worn' : 'carried';
+            const item = asItem(o.text, itemId(o.text, o.itemId || nextId('it_')));
+            if (!outfit[list].some(x => x.id === item.id)) outfit[list].push(item);
+            continue;
+        }
+        if (o.op === 'remove' || t === 'outfit.worn-' || t === 'outfit.carried-') {
+            const list = t.includes('carried') ? 'carried' : 'worn';
+            const id = t.startsWith('outfit.worn.') ? t.slice('outfit.worn.'.length)
+                : t.startsWith('outfit.carried.') ? t.slice('outfit.carried.'.length)
+                : String(o.itemId ?? o.text ?? '').trim();
+            if (id) outfit[list] = outfit[list].filter(x => x.id !== id && String(x.garment ?? x.text ?? '') !== id);
+            continue;
+        }
+    }
+
+    for (const [t, { sets, adds }] of byTarget) {
+        // Latest-wins: the last active set in start order (then insertion) is the visible text.
+        if (sets.length) {
+            const ordered = sets.slice().sort((a, b) => (Number(a.start) || 0) - (Number(b.start) || 0));
+            writeScalar(appearance, outfit, t, String(ordered[ordered.length - 1].text ?? '').trim());
+        }
+    }
+
+    const gistFrom = Array.isArray(appearance.gistFrom) ? appearance.gistFrom.map(String) : [];
+    const lastingSetOnGistFrom = (ops ?? []).some(o => {
+        if (o?.op !== 'set' || !opActive(o, elapsed)) return false;
+        const lasts = Number(o.lasts);
+        if (Number.isFinite(lasts) && lasts > 0) return false; // temporary
+        const t = resolveTarget(o.target, person ?? base).target;
+        const key = t.startsWith('appearance.features.') ? t.slice('appearance.features.'.length) : '';
+        return key && gistFrom.includes(key);
+    });
+    const tempSetOnGistFrom = active.some(o => {
+        if (o.op !== 'set') return false;
+        const lasts = Number(o.lasts);
+        if (!Number.isFinite(lasts) || lasts <= 0) return false;
+        const key = o.target.startsWith('appearance.features.') ? o.target.slice('appearance.features.'.length) : '';
+        return key && gistFrom.includes(key);
+    });
+    const phrases = modifiers.map(m => m.text).filter(Boolean);
+    const useFallback = !needsModel && (lastingSetOnGistFrom || tempSetOnGistFrom);
+    const looks = useFallback ? fallbackLooks(appearance.features ?? {}, gistFrom, phrases) : assembleLooks(appearance.gist ?? '', phrases);
+    return {
+        appearance, worn: outfit.worn, carried: outfit.carried, outfitNote: outfit.note,
+        looks, modifiers, staleGist: lastingSetOnGistFrom, fallback: useFallback,
+        how, needsModel, key, warnings,
+    };
+}
+
+function hashStr(s) {
+    let h = 5381;
+    const t = String(s);
+    for (let i = 0; i < t.length; i++) h = Math.imul(h, 33) ^ t.charCodeAt(i);
+    return h >>> 0;
+}
