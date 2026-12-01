@@ -290,7 +290,7 @@ test('the pattern prompts: locked, group npc, in the Prompt Manager\'s People gr
 });
 
 // ---- 4. The question through the real handlers.
-test('Remember asks the pattern once the card is ready: shown on the card while it runs (not on the busy line), then the pick; Approve stamps the expanded schedule, the pick, the met room and time, and a summary', async () => {
+test('Remember asks the pattern once the card is ready: shown on the card while it runs (not on the busy line), then the pick; Approve stamps the expanded schedule and the met room and time only (LD-7 M1: no pick, no stored summary; the fold has no job)', async () => {
     const gate = gateOf();
     const { c, calls, doc, card } = await rememberCard({ gate });
     assert.equal(calls.remember.length, 1);
@@ -321,6 +321,9 @@ test('Remember asks the pattern once the card is ready: shown on the card while 
     assert.deepEqual(sch.schedule.find(e => e.from === '18:30').might, [`${SQ}(20)`, `${LANE}(20)`], 'met at work (10:00): the met room is not added');
     assert.deepEqual([sch.pick, sch.about, sch.met], [undefined, undefined, { room: BAR, minutes: H(10) }], 'kept: the entries and the met room and time only (no pick, no stored summary)');
     assert.equal(sch.v, 2);
+    const kept = playPerson(c, sch.id);
+    assert.ok(kept, 'the remembered person folds');
+    assert.equal(kept.job, undefined, 'the fold has no job');
     assert.deepEqual(stampsOf(m, 'npc_stay').map(s => s.place), [BAR], 'the stay still holds them where they were met');
     const doc2 = draw([0, 1]);
     const note = doc2.querySelectorAll('.worldscrawl_npcchange').find(e => /schedule/.test(e.textContent));
