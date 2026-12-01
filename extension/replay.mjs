@@ -1,7 +1,7 @@
 // Appearance replay. The pinned baseline is the cast template copied once per person for this chat.
 // The lasting result is one ordered replay of committed lasting operations. The live result adds
 // surviving temporary owners. Composition keys are those inputs, never the decision counter.
-import { appearanceScope, composeAppearance, resolveTarget, fullSetKey } from './npceffects.mjs';
+import { appearanceScope, composeAppearance, resolveTarget } from './npceffects.mjs';
 
 export const BASELINE_KEY = 'worldscrawl_npc_baseline';
 export const COMPOSE_KEY = 'worldscrawl_compose';
@@ -95,7 +95,7 @@ export function ownerToOp(s) {
     const start = s.start;
     const meta = { lasts, start, off: s.off, owner: s.owner, identity: s.identity, decisionRev: s.decisionRev, intent: c.intent ?? s.intent ?? '' };
     if (c.op || s.op) {
-        return { op: c.op || s.op, target: c.target || s.target, text: c.text ?? s.text ?? '', where: c.where ?? s.where ?? '', result: c.result, itemId: c.itemId, markId: c.markId, ...meta };
+        return { op: c.op || s.op, target: c.target || s.target, text: c.text ?? s.text ?? '', where: c.where ?? s.where ?? '', result: c.result ?? s.result, itemId: c.itemId ?? s.itemId, markId: c.markId ?? s.markId, ...meta };
     }
     if (c.kind === 'baseline' || s.kind === 'baseline') {
         const field = c.field || s.field || 'body';
@@ -241,7 +241,6 @@ export function liveOps(stamps, elapsed) {
 export function explicitResult(baseline, ops) {
     const ops2 = (ops ?? []).map(o => ownerToOp(o) || o).filter(Boolean);
     if (ops2.some(o => o.op === 'full')) {
-        const key = fullSetKey(ops2);
         // A result already stored on the op is enough; otherwise the caller must look at caches.
         if (!ops2.some(o => o.result || o.text && typeof o.text === 'object')) return null;
     }

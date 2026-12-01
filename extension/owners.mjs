@@ -239,21 +239,27 @@ export async function fillCandidate(chat, identity, { baseline, name, elapsed = 
         writeCompose(found.msg, found.stamp.swipe ?? 0, { npc: identity.npc, kind: 'full', key: cacheKey, inputsKey: cacheKey, appearance: asked.appearance, result: asked.appearance, outfit: asked.outfit });
     };
     const askOps = async (ops, key) => isFull(ops) ? askFull(name, appearanceBaseOf(base), timeout, ops) : askLightNotes(name, base, ops, timeout);
+    const afterAsk = (asked, ops, key) => {
+        const view = textOf(base, ops, composeRecords(chat), elapsed);
+        return view.unresolved ? packAsked(asked, key) : view;
+    };
     if (lasting.unresolved) {
         const asked = await withWork(found.msg, working(lasting.key), () => askOps(lastingWith, lasting.key));
         if (!still(found, token, epoch, rev)) return { ok: false, stale: true };
         if (!asked.ok) return failCandidate(found, 'fields', lasting.key, asked, name);
         writeFull(asked, lastingWith, lasting.key);
-        lastingBody = packAsked(asked, lasting.key);
+        lastingBody = afterAsk(asked, lastingWith, lasting.key);
     }
-    // Identical inputs (no lasts, nothing expiring): one call, the same text for both.
-    if (live.unresolved && live.key === lasting.key) liveBody = { ...lastingBody, key: live.key };
-    else if (live.unresolved) {
+    // Re-read live against a cache the lasting ask may have just written. A later set must
+    // not trigger a second rewrite: the engine applies it on top of the same full payload.
+    liveBody = textOf(base, liveWith, composeRecords(chat), elapsed);
+    if (liveBody.unresolved && !lastingBody.unresolved && live.key === lasting.key) liveBody = { ...lastingBody, key: live.key };
+    else if (liveBody.unresolved) {
         const asked = await withWork(found.msg, working(live.key), () => askOps(liveWith, live.key));
         if (!still(found, token, epoch, rev)) return { ok: false, stale: true };
         if (!asked.ok) return failCandidate(found, 'fields', live.key, asked, name);
         writeFull(asked, liveWith, live.key);
-        liveBody = packAsked(asked, live.key);
+        liveBody = afterAsk(asked, liveWith, live.key);
     }
     if (!still(found, token, epoch, rev)) return { ok: false, stale: true };
     const committedOnly = liveOps(mine, elapsed);
@@ -551,7 +557,7 @@ async function askFull(name, baseline, timeout, ops = []) {
         outfitNote: appearanceBaseOf(baseline).outfitNote,
     }, null, 2);
     return askTried('appearance full', {
-        prompt: maskForModel(P('npc.appearance_rebuild', { name: name || 'them', fields: 'appearance', base, intents: ['full-scope rewrite'].concat((ops ?? []).map(o => String((ownerToOp(o) || o)?.intent ?? (ownerToOp(o) || o)?.text ?? '').trim()).filter(Boolean)).join(String.fromCharCode(10)), reply: baseReply('json') })),
+        prompt: maskForModel(P('npc.appearance_rebuild', { name: name || 'them', fields: 'appearance', base, intents: ['full-scope rewrite'].concat((ops ?? []).map(o => ownerToOp(o) || o).filter(o => o && o.op === 'full').map(o => String(o.intent ?? o.text ?? '').trim()).filter(Boolean)).join(String.fromCharCode(10)), reply: baseReply('json') })),
         systemPrompt: P('npc.appearance_rebuild_system', { reply: baseReply('json'), fields: 'appearance', rules: P('npc.appearance_rules') }),
         responseLength: 800,
     }, { timeout, read: raw => {
