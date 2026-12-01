@@ -309,15 +309,15 @@ test('Undo of an earlier lasting owner recomputes, and export is the lasting res
     const first = await scene.exportNpc('hesk', { update: true });
     assert.equal(first.ok, true, first?.error);
     const sent = () => posts.filter(p => p.body?.npc).at(-1).body.npc;
-    assert.equal(sent().appearance.body, 'a towering woman');
-    assert.equal(sent().appearance.outfit, 'a red cloak');
+    assert.equal(sent().appearance.notes, 'a towering woman');
+    assert.equal(sent().outfit.note, 'a red cloak');
     const undone = await scene.settleNpc(c.chat, early.identity, early.decisionRev, 'undo', {});
     assert.equal(undone.ok, true);
     const second = await scene.exportNpc('hesk', { update: true });
     assert.equal(second.ok, true, second?.error);
-    assert.equal(sent().appearance.body, 'sturdy');
-    assert.equal(sent().appearance.outfit, 'a red cloak');
-    assert.equal(posts.filter(p => p.body?.npc).map(p => p.body.npc.appearance.body).filter(b => b === 'a towering woman').length, 1);
+    assert.equal(sent().appearance.notes, 'sturdy');
+    assert.equal(sent().outfit.note, 'a red cloak');
+    assert.equal(posts.filter(p => p.body?.npc).map(p => p.body.npc.appearance.notes).filter(b => b === 'a towering woman').length, 1);
     assert.equal(c.chat[0].extra.worldscrawl_npc_baseline.hesk.body, 'sturdy');
     assert.equal(owners(c.chat).some(s => s.owner === 'ear'), false);
     assert.equal(owners(c.chat).some(s => s.owner === 'lat'), true);
@@ -361,8 +361,8 @@ test('a baseline edit under a lasting owner and a temp is one lasting step, and 
     const exported = await scene.exportNpc('hesk', { update: true });
     assert.equal(exported.ok, true, exported?.error);
     const sentNpc = () => posts.filter(p => p?.npc).at(-1).npc;
-    assert.equal(sentNpc().appearance.body, 'broader shoulders');
-    assert.equal(sentNpc().appearance.outfit, 'a red cloak');
+    assert.equal(sentNpc().appearance.notes, 'broader shoulders');
+    assert.equal(sentNpc().outfit.note, 'a red cloak');
     assert.equal(JSON.stringify(sentNpc()).includes('sweaty'), false);
     assert.equal(c.chat[0].extra.worldscrawl_npc_baseline.hesk.body, 'sturdy');
 });
@@ -524,7 +524,7 @@ test('a Looks failure leaves the fields, hides the old line, and export omits Lo
     globalThis.fetch = async (url, opts) => {
         posted = true;
         const body = opts?.body ? JSON.parse(opts.body) : null;
-        assert.equal(body?.npc?.appearance?.body, 'a towering woman');
+        assert.equal(body?.npc?.appearance?.notes, 'a towering woman');
         assert.equal(body?.npc?.appearance?.summary, undefined);
         return { ok: true, status: 200, headers: { get: () => '' }, json: async () => ({ id: 'hesk', file: 'hesk.json', updated: true }) };
     };
@@ -589,17 +589,17 @@ test('reload replays the pin and the compose record, and update then undo export
     };
     assert.equal((await scene.exportNpc('hesk', { update: true })).ok, true);
     const sentNpc = () => posts.filter(p => p?.npc).at(-1).npc;
-    assert.equal(sentNpc().appearance.body, 'broader shoulders');
-    assert.equal(sentNpc().appearance.outfit, 'a red cloak');
+    assert.equal(sentNpc().appearance.notes, 'broader shoulders');
+    assert.equal(sentNpc().outfit.note, 'a red cloak');
     c.chat = JSON.parse(JSON.stringify(saved));
     const kept = c.chat[0].extra[NPC_KEY].find(s => s.owner === 'bd');
     assert.equal((await scene.settleNpc(c.chat, kept.identity, kept.decisionRev, 'undo', {})).ok, true);
     assert.equal((await scene.exportNpc('hesk', { update: true })).ok, true);
     const exported = posts.filter(p => p?.npc);
-    assert.equal(exported[0].npc.appearance.body, 'broader shoulders');
-    assert.equal(exported[1].npc.appearance.body, 'sturdy');
-    assert.equal(exported[1].npc.appearance.outfit, 'a red cloak');
-    assert.equal(exported.filter(p => p.npc.appearance.body === 'broader shoulders').length, 1);
+    assert.equal(exported[0].npc.appearance.notes, 'broader shoulders');
+    assert.equal(exported[1].npc.appearance.notes, 'sturdy');
+    assert.equal(exported[1].npc.outfit.note, 'a red cloak');
+    assert.equal(exported.filter(p => p.npc.appearance.notes === 'broader shoulders').length, 1);
     assert.equal(c.chat[0].extra.worldscrawl_npc_baseline.hesk.body, 'sturdy');
 });
 
