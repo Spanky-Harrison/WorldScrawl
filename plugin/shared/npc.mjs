@@ -38,7 +38,7 @@ export function contentWords(text) {
 
 const featureTextOf = v => (typeof v === 'string' ? v : String(v?.text ?? '')).trim();
 
-/** The appearance fields besides feature keys that "Written from" (appearance.gistFrom) can name. A feature with one of these names is shadowed. */
+/** The appearance fields besides feature keys that "Written from" (appearance.gistFrom) can name. A feature with the same name wins where both exist. */
 export const GIST_FIELDS = ['age', 'build', 'size', 'gait', 'marks', 'notes'];
 
 /** The gistFrom key an appearance target path feeds (`appearance.features.hair` -> `hair`, `appearance.build_detail` -> `build`), or ''. */
@@ -57,6 +57,7 @@ export function gistKeyOfTarget(target) {
  */
 export function gistFieldText(appearance, key, clause = x => x) {
     const a = appearance ?? {};
+    if (a.features && Object.prototype.hasOwnProperty.call(a.features, key)) return clause(featureTextOf(a.features[key])); // a feature of that name wins
     if (key === 'build') return clause(String(a.build_detail ?? '')) || (a.build ? `${a.build} build` : '');
     if (key === 'size') return a.size ? `${a.size} size` : '';
     if (key === 'marks') return (Array.isArray(a.marks) ? a.marks : []).map(m => clause(String(m?.text ?? ''))).filter(Boolean).join(', ');
@@ -75,8 +76,8 @@ export function suggestGistFrom(gist, features, appearance = {}) {
     const g = contentWords(gist);
     const hit = text => [...contentWords(text)].some(w => g.has(w));
     const out = [];
-    for (const [k, v] of Object.entries(features ?? {})) if (!GIST_FIELDS.includes(k) && hit(featureTextOf(v))) out.push(k);
-    for (const k of GIST_FIELDS) if (k !== 'notes' && hit(gistFieldText(appearance, k))) out.push(k);
+    for (const [k, v] of Object.entries(features ?? {})) if (hit(featureTextOf(v))) out.push(k);
+    for (const k of GIST_FIELDS) if (k !== 'notes' && !out.includes(k) && hit(gistFieldText(appearance, k))) out.push(k);
     out.push('notes');
     return out.slice(0, CAPS.gistFrom);
 }
