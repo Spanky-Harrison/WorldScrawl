@@ -98,5 +98,5 @@
   "narration.npc_overdue": "Hesk should be at the forge by now (work).\nHesk is an hour late for work.\nTam would normally have moved on by now.",
   "narration.people": "The landlady: Who: The landlady. Looks: copper braids. Now: pouring drinks. Body: Tall, raw-boned. Wearing: Widow's black. Manner: Brisk. Speech: Low. Attitude toward Ana: wary (a broken mug). Has not met Ana before.\nTam: Who: A carter. Now: with the player.\n---\nMore about the landlady:\nHas not met Ana before.\nKnown facts: keeps the keys\n(Their memories name people by their real names; the landlady does not know the name Ana and must not say it.)\nMemory: - Joe lied about the keys.\nSecrets: owes money\nRelationships: Bo: her cousin",
   "npc.tracker.left_behind": "Just left behind in Common Room (with the player there before this move; not here unless this reply shows them here with the player now):\nthe landlady [hesk] (name not yet known). Looks: copper braids",
-  "npc.tracker.expired": "The landlady [pq29k]: The temporary change \"turned into a gnoll\" on the landlady ran out; the game already changed them back. The Body and Outfit listed above are the result."
+  "npc.tracker.expired": "The landlady [pq29k]: The temporary change \"turned into a gnoll\" on the landlady ran out; the game already changed them back. The appearance listed above is the result."
 }

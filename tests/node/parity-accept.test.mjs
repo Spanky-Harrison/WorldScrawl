@@ -1341,7 +1341,7 @@ test('a person expiry crossed by a wait: the wait summary names her, one engine 
     });
     await onStorySwipe(at);
     const trackerPrompt = prompts.tracker?.[0];
-    assert.match(trackerPrompt, /Already done by the game \(not new changes; do not report them\):\nThe landlady \[p[0-9a-z]+\]: The temporary change "turned into a gnoll" on the landlady ran out; the game already changed them back\. The Body and Outfit listed above are the result\./);
+    assert.match(trackerPrompt, /Already done by the game \(not new changes; do not report them\):\nThe landlady \[p[0-9a-z]+\]: The temporary change "turned into a gnoll" on the landlady ran out; the game already changed them back\. The appearance listed above is the result\./);
     assert.doesNotMatch(trackerPrompt.split('\n\nPlayer:')[0], /Hesk|\[hesk\]/, 'the engine part; the story is the story');
     assert.equal(prompts.filter(p => /turned back into a woman \[body\]/.test(p)).length, 0, 'deleted: no fields-ask [body] prompt');
     assert.ok(prompts.some(p => /full-scope rewrite/.test(p)), 'the heavy leftover is a full rewrite');

@@ -3435,7 +3435,7 @@
           "name": "shown"
         }
       ],
-      "text": "{{name}} [{{handle}}]: The temporary change \"{{intent}}\" on {{shown}} ran out; the game already changed them back. The Body and Outfit listed above are the result."
+      "text": "{{name}} [{{handle}}]: The temporary change \"{{intent}}\" on {{shown}} ran out; the game already changed them back. The appearance listed above is the result."
     },
     {
       "id": "npc.fact_rules",
