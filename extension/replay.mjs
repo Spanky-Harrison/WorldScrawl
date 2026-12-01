@@ -113,7 +113,11 @@ export function ownerToOp(s) {
 function cachesOf(records) {
     const out = {};
     for (const r of records ?? []) {
-        if (r?.key && (r.appearance || r.result)) out[r.key] = r.appearance ?? r.result;
+        if (!r?.key) continue;
+        if (r.appearance || r.result) {
+            const payload = r.appearance ?? r.result;
+            out[r.key] = r.outfit ? { appearance: payload.appearance ?? payload, outfit: r.outfit, result: r.result } : payload;
+        }
     }
     return out;
 }

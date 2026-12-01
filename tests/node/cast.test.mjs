@@ -200,19 +200,17 @@ test('card appearance: the Summary reads this chat, not the cast file, after a r
     assert.equal(file.changed, false);
     assert.deepEqual(cardAppearance(hesk, { looks: hesk.looks, body: hesk.body, outfit: hesk.outfit, appearanceHow: 'base' }).changed, false);
 
-    const owner = { type: 'npc_appearance', v: 2, id: 'hesk', owner: 'o1', swipe: 0, start: 0, lasts: 60, contentId: 'c1', candidate: null, identity: { owner: 'o1', message: 'm', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, committed: { kind: 'appearance', intent: 'magically young', fields: 'body,outfit', layer: { body: 'Years younger: the same raw-boned frame, but the grey is gone.', outfit: 'A bright linen dress instead of widow\'s black.' } } };
-    const rewrite = { looks: 'a young woman with copper braids, in a bright dress', body: owner.committed.layer.body, outfit: owner.committed.layer.outfit };
-    const chat = [{ mes: 'The beam hits Hesk.', is_user: false, swipe_id: 0, extra: { [NPC_KEY]: [owner] } }];
-    const landed = npcPlayState(chat, cast, {}).find(n => n.id === 'hesk');
-    assert.equal(landed.body, rewrite.body);
-    assert.equal(landed.looksHow, 'pending');
-    const looksKey = landed.looksKey;
-    chat[0].extra.worldscrawl_compose = { swipe: 0, records: [{ kind: 'looks', key: looksKey, inputsKey: looksKey, npc: 'hesk', body: landed.body, outfit: landed.outfit, looks: rewrite.looks }] };
+    const notes = 'Years younger: the same raw-boned frame, but the grey is gone.';
+    const outfit = 'A bright linen dress instead of widow\'s black.';
+    const owner = { type: 'npc_appearance', v: 2, id: 'hesk', owner: 'o1', swipe: 0, start: 0, lasts: 60, contentId: 'c1', candidate: null, identity: { owner: 'o1', message: 'm', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, op: 'set', target: 'appearance.notes', text: notes, committed: { op: 'set', target: 'appearance.notes', text: notes, intent: 'magically young' } };
+    const owner2 = { ...owner, owner: 'o2', contentId: 'c2', identity: { ...owner.identity, owner: 'o2' }, target: 'outfit.note', text: outfit, committed: { op: 'set', target: 'outfit.note', text: outfit, intent: 'magically young' } };
+    const chat = [{ mes: 'The beam hits Hesk.', is_user: false, swipe_id: 0, extra: { [NPC_KEY]: [owner, owner2] } }];
     const play = npcPlayState(chat, cast, {}).find(n => n.id === 'hesk');
     const card = cardAppearance(hesk, play);
-    assert.equal(card.looks, rewrite.looks);
-    assert.equal(card.body, rewrite.body);
-    assert.equal(card.outfit, rewrite.outfit);
+    assert.equal(card.body, notes);
+    assert.equal(card.outfit, outfit);
+    assert.equal(card.looks, hesk.looks, 'Looks is assembled from the gist; a notes set is not a Looks phrase');
+    assert.notEqual(play.looksHow, 'pending');
     assert.equal(card.changed, true);
     assert.equal(play.lasting.body, hesk.body, 'a temporary owner is not the lasting result');
 });
@@ -224,33 +222,30 @@ test('person pane: pending is not narrator text, and a temporary transformation 
 
     const cast = client(RIVERTON).get('/cast').json().npcs;
     const hesk = cast.find(n => n.id === 'hesk');
-    const tag = { type: 'npc_appearance', v: 2, id: 'hesk', owner: 'o1', swipe: 0, start: 0, lasts: 60, contentId: 'c1', candidate: null, identity: { owner: 'o1', message: 'm', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, committed: { kind: 'appearance', intent: 'magically young', fields: 'body,outfit', layer: {} } };
+    const tag = { type: 'npc_appearance', v: 2, id: 'hesk', owner: 'o1', swipe: 0, start: 0, lasts: 60, contentId: 'c1', candidate: null, identity: { owner: 'o1', message: 'm', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, op: 'full', target: 'appearance', committed: { op: 'full', target: 'appearance', intent: 'magically young' } };
     const chat = [{ mes: 'The beam hits Hesk.', is_user: false, swipe_id: 0, extra: { [NPC_KEY]: [{ swipe: 0, ...tag }] } }];
     const env = { exists: () => true, relocate: {}, names: a => a, playerAt: () => BAR, clock: () => ({ day: 1, hour: 18, minute: 0, minutes: 1080, elapsed: 0 }) };
     const pending = npcPlayState(chat, cast, env).find(n => n.id === 'hesk');
     const pendingRows = resolvedCard(hesk, pending);
-    for (const key of ['Looks', 'Notes', 'Outfit note']) { // v2 rows: appearance.notes and outfit.note (interim D2 body/outfit)
+    for (const key of ['Looks', 'Notes', 'Outfit note']) {
         const row = pendingRows.find(r => r.key === key);
-        assert.equal(row.value, 'pending rebuild', key);
-        assert.match(row.source, /pending rebuild/);
+        assert.equal(row.value, 'pending rewrite', key);
+        assert.match(row.source, /pending rewrite/);
         assert.doesNotMatch(row.source, /cast file/);
         assert.equal(pendingRows.filter(r => r.key === key).length, 1, key);
     }
     assert.equal(pendingRows.some(r => /^Base /.test(r.key) || /preview$/.test(r.key)), false);
     const hand = resolvedCard(hesk, {
-        ...pending, appearanceKey: 'young|body+outfit',
+        ...pending, appearanceKey: 'young|full',
         caches: { 'old|looks': { looks: 'a previous preview' } },
     });
     assert.equal(hand.find(r => r.key === 'Looks preview'), undefined);
     assert.equal(hand.filter(r => r.key === 'Looks').length, 1);
-    assert.equal(hand.find(r => r.key === 'Looks').value, 'pending rebuild');
+    assert.equal(hand.find(r => r.key === 'Looks').value, 'pending rewrite');
 
     const rewrite = { looks: 'a young woman with copper braids', body: 'Years younger.', outfit: 'A bright dress.' };
-    chat[0].extra.worldscrawl_npc[0].committed.layer = { body: rewrite.body, outfit: rewrite.outfit };
-    const fieldsOnly = npcPlayState(chat, cast, env).find(n => n.id === 'hesk');
-    assert.equal(resolvedCard(hesk, fieldsOnly).find(r => r.key === 'Looks').value, 'pending summary');
-    assert.equal(resolvedCard(hesk, fieldsOnly).find(r => r.key === 'Notes').value, rewrite.body);
-    chat[0].extra.worldscrawl_compose = { swipe: 0, records: [{ kind: 'looks', key: fieldsOnly.looksKey, inputsKey: fieldsOnly.looksKey, npc: 'hesk', body: fieldsOnly.body, outfit: fieldsOnly.outfit, looks: rewrite.looks }] };
+    const appearance = { gist: rewrite.looks, notes: rewrite.body };
+    chat[0].extra.worldscrawl_compose = { swipe: 0, records: [{ kind: 'full', key: pending.appearanceKey, inputsKey: pending.appearanceKey, npc: 'hesk', appearance, outfit: { note: rewrite.outfit } }] };
     const play = npcPlayState(chat, cast, env).find(n => n.id === 'hesk');
     const landed = resolvedCard(hesk, play);
     assert.equal(landed.find(r => r.key === 'Looks').value, rewrite.looks);
