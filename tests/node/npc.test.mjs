@@ -264,7 +264,7 @@ test('slices, suggestions, read-back and tags', () => {
     assert.equal(tags.text, 'She smiles.');
     assert.equal(parseNpcTag('disposition | hesk | very friendly | paid the tab').value, 'friendly');
     assert.equal(parseNpcTag('disposition | hesk | devoted'), null);
-    assert.deepEqual(readRememberAnswer({ name: 'Maren', identity: { gist: 'A knife-grinder.' }, personality: { manner: '', speech: 'Squeak.' } }), { name: 'Maren', unknownAs: '', pronouns: '', kind: '', role: '', gist: 'A knife-grinder.', looks: '', features: {}, body: '', outfit: '', manner: '', speech: 'Squeak.', says: '', wants: '', facts: [], memory: [], unconfirmed: [] });
+    assert.deepEqual(readRememberAnswer({ name: 'Maren', identity: { gist: 'A knife-grinder.' }, personality: { manner: '', speech: 'Squeak.' } }), { name: 'Maren', unknownAs: '', pronouns: '', kind: '', role: '', gist: 'A knife-grinder.', looks: '', features: {}, gistFrom: [], body: '', outfit: '', manner: '', speech: 'Squeak.', says: '', wants: '', facts: [], memory: [], unconfirmed: [] });
     assert.equal(readRememberAnswer({ name: 'Maren' }), null);
 });
 
@@ -480,7 +480,7 @@ test('remember: every v2 field parses; made-up paths ride along as unconfirmed; 
         facts: ['Sharpens knives in the square', 'Came up the river as a girl.'], unconfirmed: ['appearance.notes', 'facts[1]'],
     };
     const got = readRememberAnswer(answer);
-    assert.deepEqual(got, { name: 'Maren', unknownAs: 'the knife-grinder', pronouns: 'she', kind: '', role: 'knife-grinder', gist: 'cheerful, shrewd', looks: 'wiry woman with a grinding cart', features: {},
+    assert.deepEqual(got, { name: 'Maren', unknownAs: 'the knife-grinder', pronouns: 'she', kind: '', role: 'knife-grinder', gist: 'cheerful, shrewd', looks: 'wiry woman with a grinding cart', features: {}, gistFrom: [],
         body: 'Small and wiry, grey eyes, a scar on the chin.', outfit: 'A patched leather smock.', manner: 'Watches hands.', speech: 'Squeaky, quick.', says: '', wants: '',
         facts: ['Sharpens knives in the square', 'Came up the river as a girl.'], memory: [], unconfirmed: ['appearance.notes', 'facts[1]'], disposition: { value: 'friendly', reason: 'You paid without haggling.' } });
     assert.equal(readRememberAnswer({ name: 'M', line: 'old shape' }), null, 'a v1 answer (no identity.gist) is no person');

@@ -511,11 +511,11 @@ test('canary side calls: first-meeting disposition and the appearance rebuild ne
     assert.match(dispo.prompt, /the landlady/i);
     assert.deepEqual(leaks(engineOnly(dispo, said)), []);
     calls.length = 0;
-    item = { id: handle(), action: 'appearance', intent: 'hair turned white', fields: 'body', lasts: '1h' }; // the tracker, by her handle (5C B7: no reply tag)
+    item = { id: handle(), action: 'appearance', intent: 'hair turned white', op: 'full', target: 'appearance', lasts: '1h' }; // the tracker, by her handle (5C B7: no reply tag)
     const id = reply(c, 'Her braids turn white.');
     await onReplyForFlags(id);
-    const rebuild = calls.filter(x => /body/i.test(x.prompt) && !isTrackerCall(x));
-    assert.ok(rebuild.length, 'the appearance rebuild ran');
+    const rebuild = calls.filter(x => /full-scope rewrite/.test(x.prompt) && !isTrackerCall(x));
+    assert.ok(rebuild.length, 'the full-scope rewrite ran');
     for (const r of rebuild) assert.deepEqual(leaks(engineOnly(r)), [], r.prompt);
     assert.ok(rebuild.some(r => /the landlady/i.test(r.prompt)));
 });

@@ -659,7 +659,7 @@ const QUEUED = {
     part_before: [['morning', 'evening', 'dawn', 'night'], 'calendar part-of-day names'],
     duration: [['an', 'hour', 'a', 'minute', 'hours', 'less', 'than'], 'durationWords (words.mjs, R5 N5)'],
     late: [['an', 'hour'], 'durationWords for an overdue person'],
-    weather: [['Weather', 'outside', 'Partly', 'cloudy', 'breezy', 'F', 'feels', 'like', 'humidity', 'Spring', 'Inside', 'the', 'wind', 'and', 'warm', 'Foggy', 'cool', 'Overcast', 'windy', 'freezing', 'it', 'is', 'damp', 'cold'], 'the weather line (plugin/shared/weather.mjs)'],
+    weather: [['Weather', 'outside', 'Partly', 'cloudy', 'breezy', 'F', 'feels', 'like', 'humidity', 'Spring', 'Inside', 'the', 'wind', 'and', 'warm', 'Foggy', 'cool', 'Overcast', 'windy', 'freezing', 'it', 'is', 'damp'], 'the weather line (plugin/shared/weather.mjs)'],
     disposition: [['just', 'met'], 'the tracker person line\'s "(just met)" reason'],
     reason: [['just', 'met'], 'the narrator attitude line\'s "(just met)" reason'],
     looks: [['now'], 'assembleLooks / renderValue modifier phrase " (now ...)"'],
