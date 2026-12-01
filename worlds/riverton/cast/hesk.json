@@ -28,18 +28,23 @@
     "marks": [
       {
         "id": "brow-scar",
-        "at": "eye_l",
+        "at": [
+          "eye_l"
+        ],
         "text": "a thin white scar through her left eyebrow"
       },
       {
         "id": "anchor",
-        "at": "breasts",
+        "at": [
+          "chest"
+        ],
         "text": "a faded anchor tattoo over her heart"
       }
     ],
     "gistFrom": [
       "build",
-      "hair"
+      "hair",
+      "notes"
     ]
   },
   "outfit": {

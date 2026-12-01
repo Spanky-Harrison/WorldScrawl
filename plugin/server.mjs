@@ -11,6 +11,7 @@ import { inspect, inspectIndex } from './inspect.mjs';
 import { inheritNotes, moveNames } from './movenotes.mjs';
 import { editContext, outline, aiContext } from './editctx.mjs';
 import { resolvePosition, relocateMap } from './position.mjs';
+import { ANATOMY } from './anatomy.mjs';
 import { castFiles, deleteCastNpc, loadCast, saveCastNpc, worldPlaces, writeCastNpc } from './cast.mjs';
 import { nearIndexFrom } from './npc.mjs';
 import { GREGORIAN, advanceStart, checkCalendar, checkStart, dateAt, shortDate } from './shared/calendar.mjs';
@@ -322,7 +323,7 @@ export function createServer({ worldDir = null, worldsDir = null, env = process.
         'GET /cast': ({ q }) => {
             const lw = get_world(q('world'));
             const places = worldPlaces(lw.world);
-            return { world: lw.id, npcs: lw.cast.npcs, problems: lw.cast.problems, places: [...places.addresses], place_names: places.names, place_labels: places.labels, subs: places.subs, regions: places.regions, elsewhere: places.elsewhere, private_places: places.privates };
+            return { world: lw.id, npcs: lw.cast.npcs, problems: lw.cast.problems, places: [...places.addresses], place_names: places.names, place_labels: places.labels, subs: places.subs, regions: places.regions, elsewhere: places.elsewhere, private_places: places.privates, anatomy: ANATOMY };
         },
         'POST /cast/places': ({ q, body }) => { // the live map's places: the world with this chat's changes applied
             needBody(body);

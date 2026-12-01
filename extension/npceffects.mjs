@@ -2,6 +2,8 @@
 // Looks is assembled from the gist (or stale-gist fallback) plus modifier phrases.
 // The looks_summary path is gone. npc_appearance_cache is only for a full-scope rewrite.
 
+import { npc } from './shared.mjs';
+
 export const APPEARANCE_FIELDS = ['looks', 'body', 'outfit'];
 
 /** True when `text` is already Known, already in Looks/Body/Outfit, or matches an active effect intent. */
@@ -192,18 +194,8 @@ export function contentWords(text) {
     return new Set(String(text ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(/\s+/).filter(w => w.length > 1 && !STOP_WORDS.has(w)));
 }
 
-/**
- * Suggest appearance.gistFrom from shared content words ("copper braids" overlaps features.hair).
- * The editor and a Remember answer use this; the author can edit the list. No model call.
- */
-export function suggestGistFrom(gist, features) {
-    const g = contentWords(gist);
-    const out = [];
-    for (const [k, v] of Object.entries(features ?? {})) {
-        if ([...contentWords(featureText(v))].some(w => g.has(w))) out.push(k);
-    }
-    return out.slice(0, 6);
-}
+/** Suggest appearance.gistFrom (feature keys and the age/build/size/gait/marks fields by shared words, and notes always): plugin/shared/npc.mjs. */
+export const suggestGistFrom = (...args) => npc.suggestGistFrom(...args);
 
 /**
  * A target string to a canonical path. An unknown name falls back to appearance.notes and a warning
@@ -286,9 +278,12 @@ export function renderValue(base, phrases) {
     return b ? `${b} (now ${mods.join(', ')})` : mods.join(', ');
 }
 
-/** Fallback Looks when the authored gist is stale: first clause of each gistFrom key + modifiers. No model. */
-export function fallbackLooks(features, gistFrom, phrases) {
-    const clauses = (gistFrom ?? []).map(k => firstClause(featureText(features?.[k]))).filter(Boolean);
+/**
+ * Fallback Looks when the authored gist is stale: the first clause of each gistFrom key's text (a feature, or age, build, size,
+ * gait, marks, notes) + modifiers. No model. `appearance` is the person's appearance as composed so far.
+ */
+export function fallbackLooks(appearance, gistFrom, phrases) {
+    const clauses = (gistFrom ?? []).map(k => npc.gistFieldText(appearance, k, firstClause)).filter(Boolean);
     return assembleLooks(clauses.join(', '), phrases);
 }
 
@@ -422,9 +417,9 @@ export function composeAppearance(base, ops, { elapsed = null, caches = {}, pers
             appearance.marks = appearance.marks ?? [];
             const id = itemId(isObj(o.text) ? o.text : { id: o.markId }, o.markId || nextId('mk_'));
             if (!appearance.marks.some(m => m.id === id)) {
-                const where = String(o.where ?? (isObj(o.text) ? o.text.at : '') ?? '').trim();
+                const where = String(o.where ?? (isObj(o.text) ? (o.text.where ?? '') : '') ?? '').trim();
                 const text = isObj(o.text) ? String(o.text.text ?? '').trim() : String(o.text ?? '').trim();
-                appearance.marks.push({ id, text, ...(where ? { at: where } : {}) });
+                appearance.marks.push({ id, text, ...(where ? { where } : {}) }); // plain words from the model; `at` is zones only (picked in the editor)
             }
             continue;
         }
@@ -462,18 +457,16 @@ export function composeAppearance(base, ops, { elapsed = null, caches = {}, pers
 
     const gistFrom = Array.isArray(appearance.gistFrom) ? appearance.gistFrom.map(String) : [];
     const lastIndex = pred => { let i = -1; active.forEach((o, idx) => { if (pred(o)) i = idx; }); return i; };
-    const isGistFromTarget = t => {
-        const key = String(t ?? '').startsWith('appearance.features.') ? t.slice('appearance.features.'.length)
-            : t === 'appearance.age' ? 'age' : t === 'appearance.build' ? 'build' : '';
-        return key && gistFrom.includes(key);
-    };
-    const lastingSet = o => o.op === 'set' && !(Number(o.lasts) > 0);
+    const isGistFromTarget = t => { const key = npc.gistKeyOfTarget(t); return !!key && gistFrom.includes(key); };
+    // A lasting change: a set that does not run out, or (marks have no set) a mark added or removed for good.
+    const markEdit = o => (o.op === 'add' || o.op === 'remove') && npc.gistKeyOfTarget(o.target) === 'marks';
+    const lastingSet = o => (o.op === 'set' || markEdit(o)) && !(Number(o.lasts) > 0);
     // A later lasting set on the gist itself (Rewrite gist) clears stale until another gistFrom key changes after it.
-    const lastingSetOnGistFrom = lastIndex(o => lastingSet(o) && isGistFromTarget(o.target)) > lastIndex(o => lastingSet(o) && o.target === 'appearance.gist');
-    const tempSetOnGistFrom = active.some(o => o.op === 'set' && Number(o.lasts) > 0 && isGistFromTarget(o.target));
+    const lastingSetOnGistFrom = lastIndex(o => lastingSet(o) && isGistFromTarget(o.target)) > lastIndex(o => o.op === 'set' && !(Number(o.lasts) > 0) && o.target === 'appearance.gist');
+    const tempSetOnGistFrom = active.some(o => (o.op === 'set' || markEdit(o)) && Number(o.lasts) > 0 && isGistFromTarget(o.target));
     const phrases = modifiers.map(m => m.text).filter(Boolean);
     const useFallback = !needsModel && (lastingSetOnGistFrom || tempSetOnGistFrom);
-    const looks = useFallback ? fallbackLooks(appearance.features ?? {}, gistFrom, phrases) : assembleLooks(appearance.gist ?? '', phrases);
+    const looks = useFallback ? fallbackLooks(appearance, gistFrom, phrases) : assembleLooks(appearance.gist ?? '', phrases);
     // Folded notes / outfit.note include add phrases; feature keys stay the base (featureList applies renderValue).
     const phraseOf = target => modifiers.filter(m => m.target === target).map(m => m.text);
     const notes = renderValue(appearance.notes, phraseOf('appearance.notes'));

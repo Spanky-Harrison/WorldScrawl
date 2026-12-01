@@ -1,6 +1,7 @@
 // NPC record checks and the near-index: server only (cast files). The rest of the NPC code is in shared/npc.mjs
 // (both sides) and extension/npc.mjs (play).
 import { DISPOSITIONS, NPC_ID, PATTERN_KEYS, PATTERN_RULE, SCHEMA, isMight, isNowhere, isObj, matchEnum, normName, parseHm, readMightEntry, readRecordFields, resolveNear, str, windowsOverlap } from './shared/npc.mjs';
+import { ANATOMY } from './anatomy.mjs';
 
 export { parseHm };
 const NOWHERE_KEY = '\u0000nowhere';
@@ -21,7 +22,7 @@ export const V1_FIX = 're-create it in the editor, or hand-edit it to v2 ("schem
  * relations, disposition (the starting attitudes, until M4), secrets, facts + core, historical + memory (until M5),
  * schedule, unconfirmed, stats and image (both loaded and ignored).
  */
-export function validateRecord(raw, { file = 'npc', places = null, nearIndex = null } = {}) {
+export function validateRecord(raw, { file = 'npc', places = null, nearIndex = null, anatomy = ANATOMY } = {}) {
     const problems = [];
     const errors = [];
     const fail = m => { problems.push(m); errors.push(m); };
@@ -42,7 +43,7 @@ export function validateRecord(raw, { file = 'npc', places = null, nearIndex = n
     if (id && stem && stem !== id && stem !== 'npc') warn(`${file}: file name should match "id" (${id})`);
     const name = str(raw.name, 80);
     if (!name) fail(`${file}: "name" is required`);
-    const f = readRecordFields(raw, { file, fail, warn });
+    const f = readRecordFields(raw, { file, fail, warn, anatomy });
     const schedule = [];
     if (raw.schedule != null) {
         if (!Array.isArray(raw.schedule)) {

@@ -8,7 +8,9 @@
 //       decideNpc({identity, decisionRev, action, card, ref, seen, values, to}) -> {ok, error, stale} (a Changes card click, or a modifier-row Undo, run by the chat's card handler),
 //       rewriteGist({id}) -> {ok, error} (one model call, then an Approve card), splitFeatures({name, notes, features}) -> {ok, features, notes, error} }
 import { BUILDS, SIZES } from '../shared/npc.mjs';
-import { suggestGistFrom } from '../shared/npc.mjs';
+import { GIST_FIELDS, renameGistKey, suggestGistFrom } from '../shared/npc.mjs';
+import { anatomyFor, describeZones } from '../shared/zones.mjs';
+import { paperDoll } from './paperdoll.mjs';
 import { unconfirmedKey, permanentProblem, liveSchedule, mightText, placeResolver, mightOptionsShown, toggleRowKind, formWarnings, MIGHT_HELP, IMPORTANCE_HELP, OFFMAP_HELP } from './castdata.mjs';
 import { castRows, filterRows, formFromRecord, recordFromForm, formProblems, slugFor, playSummary, stampRows, DISPOSITIONS, IMPORTANCE, recordChanges, chatStamps, chatStampLines, whyRows, activeFounds, permanentSchedule, cardAppearance, resolvedCard, editSeed, authoringChanges } from './castdata.mjs';
 import { pickField, pickList, pathOf } from './picker.mjs';
@@ -370,13 +372,34 @@ export function castPanel(doc, io) {
             e.value = f[key] ?? ''; e.addEventListener('change', () => { f[key] = e.value; check(); });
             return e;
         };
+        /** A list of body zones picked on the paper doll: a button saying where, and the doll opens under it. Stores plain zone ids. */
+        const zonesCell = (r, c, key) => {
+            const wrap = $('div', { class: `cf-zones cf-${key}-${c.k}` });
+            const btn = $('button', { type: 'button', class: 'crumb cf-zones-btn', title: c.title ?? 'Pick the body zones on the paper doll' });
+            const holder = $('div', { class: 'cf-zones-doll' });
+            holder.hidden = true;
+            let doll = null;
+            const label = () => { btn.textContent = `${c.label ?? 'Where'}: ${describeZones(anatomyFor(data?.anatomy, f.kind), r[c.k], c.empty ?? 'anywhere')} ▾`; };
+            btn.addEventListener('click', () => {
+                const an = anatomyFor(data?.anatomy, f.kind);
+                if (!an) { holder.hidden = false; holder.replaceChildren($('div', { class: 'muted' }, 'The body-zone list did not load; reload the cast.')); return; }
+                if (holder.hidden) {
+                    doll = paperDoll(doc, { anatomy: an, value: r[c.k] ?? [], onChange: zs => { r[c.k] = zs; label(); check(); } });
+                    holder.replaceChildren(doll.el); holder.hidden = false;
+                } else { holder.hidden = true; holder.replaceChildren(); doll = null; }
+            });
+            label();
+            wrap.append(btn, holder);
+            return wrap;
+        };
         /** Plain rows for a list of objects (features, marks, items, relations, secrets, facts): one input per column, ✕ to remove, Add. */
         const rowList = (key, cols, blank, addLabel) => {
             const box = $('div', { class: `cf-rows cf-${key}` });
             const cell = (r, c) => {
                 if (c.kind === 'check') { const cb = $('input', { type: 'checkbox', class: `cf-${key}-${c.k}` }); cb.checked = !!r[c.k]; cb.addEventListener('change', () => { r[c.k] = cb.checked; check(); }); return $('label', { class: 'cf-check' }, cb, ` ${c.label}`); }
                 if (c.kind === 'select') { const e = $('select', { class: `pf-input cf-${key}-${c.k}` }, ...c.options.map(o => $('option', { value: o }, o || c.blank))); e.value = r[c.k] ?? ''; e.addEventListener('change', () => { r[c.k] = e.value; check(); }); return e; }
-                const i = $('input', { type: 'text', class: `pf-input cf-${key}-${c.k}`, placeholder: c.ph ?? '', title: c.title ?? c.ph ?? '' }); i.value = r[c.k] ?? ''; i.addEventListener('input', () => { r[c.k] = i.value; check(); }); return i;
+                if (c.kind === 'zones') return zonesCell(r, c, key);
+                const i = $('input', { type: 'text', class: `pf-input cf-${key}-${c.k}`, placeholder: c.ph ?? '', title: c.title ?? c.ph ?? '' }); i.value = r[c.k] ?? ''; i.addEventListener('input', () => { c.onEdit?.(r, i.value); r[c.k] = i.value; check(); }); return i;
             };
             const draw = () => box.replaceChildren(...(f[key] ?? []).map((r, i) => $('div', { class: `cf-item cf-${key}row`, 'data-i': i }, ...cols.map(c => cell(r, c)),
                 $('button', { type: 'button', class: 'pf-x', title: 'Remove', onclick: () => { f[key].splice(i, 1); draw(); check(); } }, '✕'), ...cols.map(c => err(`${key}.${i}.${c.k}`)))),
@@ -388,22 +411,35 @@ export function castPanel(doc, io) {
         let gistFromDirty = (f.gistFrom ?? []).length > 0;
         let gistFromDraw = () => {};
         const featuresObj = () => Object.fromEntries((f.features ?? []).filter(r => r.key && r.text).map(r => [String(r.key).trim(), r.text]));
+        /** The rest of the appearance as the form has it, for the suggester: age, build, size, gait and marks. */
+        const appearanceNow = () => ({ age: f.age, build: f.build, build_detail: f.build_detail, size: f.size, gait: f.gait, marks: (f.marks ?? []).map(m => ({ text: m.text })), notes: f.body });
+        // A renamed feature key moves its Written-from entry with it (the last non-empty key a row had is the one that is renamed).
+        const lastKey = new WeakMap();
+        const renameFeatureKey = (row, next) => {
+            const was = lastKey.has(row) ? lastKey.get(row) : String(row.key ?? '').trim();
+            const now = String(next ?? '').trim();
+            if (!now) { lastKey.set(row, was); return; }
+            if (was && was !== now && (f.gistFrom ?? []).includes(was)) f.gistFrom = renameGistKey(f.gistFrom, was, now);
+            lastKey.set(row, now);
+        };
         const gistFromRow = () => {
             const box = $('div', { class: 'cf-gistfrom' });
             gistFromDraw = () => {
-                const keys = [...new Set([...(f.features ?? []).map(r => String(r.key || '').trim()).filter(Boolean)])];
-                if (!gistFromDirty) f.gistFrom = suggestGistFrom(f.looks, featuresObj());
+                const keys = [...new Set([...(f.features ?? []).map(r => String(r.key || '').trim()).filter(k => k && !GIST_FIELDS.includes(k))])];
+                if (!gistFromDirty) f.gistFrom = suggestGistFrom(f.looks, featuresObj(), appearanceNow());
                 const selected = new Set((f.gistFrom ?? []).map(String));
-                box.replaceChildren($('div', { class: 'muted' }, 'Which feature keys the Looks line is written from. Suggested from overlapping words; you can change it. A lasting change to one of these marks the gist stale.'),
-                    ...(keys.length ? keys.map(k => {
-                        const cb = $('input', { type: 'checkbox', 'data-key': k });
+                const all = [...keys, ...GIST_FIELDS];
+                box.replaceChildren($('div', { class: 'muted' }, 'What the Looks line is written from: feature keys, and age, build, size, gait, marks and notes. Suggested from overlapping words (notes is always on); you can change it. A lasting change to one of these marks the gist stale.'),
+                    ...all.map(k => {
+                        const cb = $('input', { type: 'checkbox', 'data-key': k, class: `cf-gistfrom-cb cf-gistfrom-${k}` });
                         cb.checked = selected.has(k);
                         cb.addEventListener('change', () => {
                             gistFromDirty = true;
                             f.gistFrom = [...box.querySelectorAll('input[type=checkbox]')].filter(x => x.checked).map(x => x.getAttribute('data-key'));
+                            check();
                         });
                         return $('label', { class: 'cf-check cf-gistfrom-key' }, cb, ` ${k}`);
-                    }) : [$('div', { class: 'muted' }, 'Add features, then this can suggest which ones the Looks line is written from.')]));
+                    }));
             };
             gistFromDraw();
             return $('div', { class: 'cf-row', 'data-field': 'gistFrom' }, $('label', { class: 'pf-label' }, 'Written from'), box);
@@ -474,10 +510,10 @@ export function castPanel(doc, io) {
             fieldRow('age', 'Age', text('age', { ph: 'late forties' })), fieldRow('size', 'Size', sel('size', SIZES, '(not set)')),
             fieldRow('height', 'Height (inches)', text('height', { ph: '71' })), fieldRow('build', 'Build', sel('build', BUILDS, '(not set)')),
             fieldRow('build_detail', 'Build detail', text('build_detail', { ph: 'broad through the shoulders' })), fieldRow('gait', 'Gait', text('gait', { ph: 'a heavy, unhurried walk' })),
-            labelled('features', 'Features', rowList('features', [{ k: 'key', ph: 'hair' }, { k: 'text', ph: 'two thick copper braids' }], { key: '', text: '' }, 'Add feature')),
+            labelled('features', 'Features', rowList('features', [{ k: 'key', ph: 'hair', onEdit: renameFeatureKey }, { k: 'text', ph: 'two thick copper braids' }], { key: '', text: '' }, 'Add feature')),
             gistFromRow(),
-            labelled('marks', 'Marks', rowList('marks', [{ k: 'at', ph: 'area (eye_l, forearm_r…)', title: 'Where on the body: a body area, as text for now' }, { k: 'text', ph: 'a thin white scar' }], { id: '', at: '', text: '' }, 'Add mark')),
-            fieldRow('body', 'Notes', text('body', { area: true, ph: 'Physical only: build, age, face, hair, marks' })),
+            labelled('marks', 'Marks', rowList('marks', [{ k: 'at', kind: 'zones', label: 'Where', empty: 'anywhere', title: 'Pick where on the body on the paper doll (left and right are separate zones)' }, { k: 'text', ph: 'a thin white scar' }], { id: '', at: [], text: '' }, 'Add mark')),
+            fieldRow('body', 'Notes', text('body', { area: true, ph: 'Anything physical no other field covers: a missing arm, a hunched back, a burn' })),
             splitFeaturesRow(),
             labelled('worn', 'Worn', rowList('worn', [{ k: 'garment', ph: 'garment (dress)' }, { k: 'color', ph: 'color' }, { k: 'material', ph: 'material' }, { k: 'note', ph: 'note' }], { garment: '', text: '', color: '', material: '', note: '', where: '', rest: {} }, 'Add worn item')),
             labelled('carried', 'Carried', rowList('carried', [{ k: 'text', ph: 'a ring of iron keys' }, { k: 'where', ph: 'hanging from her belt' }], { garment: '', text: '', color: '', material: '', note: '', where: '', rest: {} }, 'Add carried item')),

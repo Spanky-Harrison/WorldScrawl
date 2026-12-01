@@ -3,6 +3,7 @@
 // template, and every change is a stamp on the message (extra.worldscrawl_npc), per swipe.
 // A schedule address matches a room still on the live map. A relocate map is followed only when that address is gone. A bad entry is marked, never thrown.
 import { slug } from './ids.mjs';
+import { anatomyFor, normalizeZones, unknownZones } from './zones.mjs';
 
 export const MEMORY_CAP = 8;
 
@@ -15,7 +16,7 @@ export const SCHEMA = 2;
 /** The field caps of the v2 record (docs/npc-design.md, "Field caps"). Text caps are characters; list caps are entries. */
 export const CAPS = {
     pronouns: 20, kind: 40, role: 80, gist: 160, looks: 160, age: 160, build_detail: 160, gait: 120, height: 1200, notes: 800,
-    features: 12, feature: 200, marks: 12, mark: 200, gistFrom: 6, worn: 16, carried: 12, item: 200, outfitNote: 400,
+    features: 12, feature: 200, marks: 12, mark: 200, where: 80, gistFrom: 12, worn: 16, carried: 12, item: 200, outfitNote: 400,
     manner: 400, speech: 400, says: 200, wants: 200, coreFacts: 240, facts: 24, fact: 240, relations: 24, relText: 240, secrets: 12, secret: 240,
     unconfirmed: 24, aliases: 12,
 };
@@ -37,17 +38,54 @@ export function contentWords(text) {
 
 const featureTextOf = v => (typeof v === 'string' ? v : String(v?.text ?? '')).trim();
 
+/** The appearance fields besides feature keys that "Written from" (appearance.gistFrom) can name. A feature with one of these names is shadowed. */
+export const GIST_FIELDS = ['age', 'build', 'size', 'gait', 'marks', 'notes'];
+
+/** The gistFrom key an appearance target path feeds (`appearance.features.hair` -> `hair`, `appearance.build_detail` -> `build`), or ''. */
+export function gistKeyOfTarget(target) {
+    const t = String(target ?? '');
+    if (t.startsWith('appearance.features.')) return t.slice('appearance.features.'.length);
+    if (t === 'appearance.build_detail') return 'build';
+    if (t === 'appearance.marks+' || t === 'appearance.marks' || t.startsWith('appearance.marks.')) return 'marks';
+    const k = t.startsWith('appearance.') ? t.slice('appearance.'.length) : '';
+    return GIST_FIELDS.includes(k) ? k : '';
+}
+
 /**
- * Suggest appearance.gistFrom from shared content words ("copper braids" overlaps features.hair).
+ * The words a gistFrom key stands for in an appearance (a fallback Looks line, and the suggester): a field's text, or a feature's.
+ * build reads build_detail's first clause, else "<build> build"; size reads "<size> size"; marks read each mark's first clause.
+ */
+export function gistFieldText(appearance, key, clause = x => x) {
+    const a = appearance ?? {};
+    if (key === 'build') return clause(String(a.build_detail ?? '')) || (a.build ? `${a.build} build` : '');
+    if (key === 'size') return a.size ? `${a.size} size` : '';
+    if (key === 'marks') return (Array.isArray(a.marks) ? a.marks : []).map(m => clause(String(m?.text ?? ''))).filter(Boolean).join(', ');
+    if (key === 'age' || key === 'gait') return clause(String(a[key] ?? ''));
+    if (key === 'notes') return clause(String(a.notes ?? ''));
+    return clause(featureTextOf(a.features?.[key]));
+}
+
+/**
+ * Suggest appearance.gistFrom: the feature keys and the fields (age, build, size, gait, marks) whose words overlap the gist
+ * ("copper braids" overlaps features.hair; "late forties" overlaps age), and notes always (it is where anything physical that
+ * no other field covers lives). `appearance` is the rest of the appearance ({age, build, build_detail, size, gait, marks}).
  * The editor and a Remember answer use this; the author can edit the list. No model call.
  */
-export function suggestGistFrom(gist, features) {
+export function suggestGistFrom(gist, features, appearance = {}) {
     const g = contentWords(gist);
+    const hit = text => [...contentWords(text)].some(w => g.has(w));
     const out = [];
-    for (const [k, v] of Object.entries(features ?? {})) {
-        if ([...contentWords(featureTextOf(v))].some(w => g.has(w))) out.push(k);
-    }
+    for (const [k, v] of Object.entries(features ?? {})) if (!GIST_FIELDS.includes(k) && hit(featureTextOf(v))) out.push(k);
+    for (const k of GIST_FIELDS) if (k !== 'notes' && hit(gistFieldText(appearance, k))) out.push(k);
+    out.push('notes');
     return out.slice(0, CAPS.gistFrom);
+}
+
+/** `list` with `from` replaced by `to` (a renamed feature key), no repeats. */
+export function renameGistKey(list, from, to) {
+    const out = [];
+    for (const k of Array.isArray(list) ? list : []) { const n = k === from ? to : k; if (n && !out.includes(n)) out.push(n); }
+    return out;
 }
 
 /** appearance.notes: the free prose an author writes for anything that fits no key (and, until M2, where story appearance changes land). */
@@ -561,7 +599,7 @@ export const FILE_KEYS = ['schema', 'id', 'name', 'aliases', 'unknownAs', 'prono
  * carried, manner, speech, says, wants, relations, disposition (starting attitudes, until M4), secrets, facts + core,
  * historical + memory (until M5), unconfirmed, stats and image (both kept and ignored).
  */
-export function readRecordFields(raw, { file = 'npc', fail = () => {}, warn = () => {} } = {}) {
+export function readRecordFields(raw, { file = 'npc', fail = () => {}, warn = () => {}, anatomy = null } = {}) {
     const failed = [];
     const fail0 = fail;
     fail = m => { failed.push(m); fail0(m); };
@@ -624,10 +662,19 @@ export function readRecordFields(raw, { file = 'npc', fail = () => {}, warn = ()
             if (Object.keys(out).length) appearance.features = out;
         }
     }
+    const markAnatomy = anatomy ? anatomyFor(anatomy, kind) : null;
     const marks = list(app.marks, 'appearance.marks', CAPS.marks).map((m, i) => {
         if (!isObj(m) || typeof m.text !== 'string' || !m.text.trim()) { fail(`${file}: appearance.marks[${i}] must be {id, at, text}`); return null; }
         if (m.text.trim().length > CAPS.mark) { fail(`${file}: appearance.marks[${i}].text is at most ${CAPS.mark} characters`); return null; }
-        return { ...(typeof m.id === 'string' && m.id.trim() ? { id: m.id.trim() } : {}), ...(typeof m.at === 'string' && m.at.trim() ? { at: m.at.trim() } : {}), text: m.text.trim(), ...(typeof m.hint === 'string' && m.hint.trim() ? { hint: m.hint.trim() } : {}) };
+        // `at` is a list of plain zones (eye_l, hand_l, hand_r, finger_l…), picked on the paper doll; never a group or a phrase.
+        let at = [];
+        if (m.at != null) {
+            if (!Array.isArray(m.at) || m.at.some(z => typeof z !== 'string')) { fail(`${file}: appearance.marks[${i}].at must be a list of body zones (["eye_l"])`); return null; }
+            at = normalizeZones(markAnatomy, m.at);
+            if (markAnatomy) { const bad = unknownZones(markAnatomy, at); if (bad.length) warn(`${file}: appearance.marks[${i}].at has ${bad.length > 1 ? 'unknown zones' : 'an unknown zone'} ${bad.map(z => `"${z}"`).join(', ')} (zones are plain names such as eye_l or forearm_r; groups are not allowed)`); }
+        }
+        const where = typeof m.where === 'string' ? m.where.trim().slice(0, CAPS.where) : '';
+        return { ...(typeof m.id === 'string' && m.id.trim() ? { id: m.id.trim() } : {}), ...(at.length ? { at } : {}), ...(where ? { where } : {}), text: m.text.trim(), ...(typeof m.hint === 'string' && m.hint.trim() ? { hint: m.hint.trim() } : {}) };
     }).filter(Boolean);
     if (marks.length) appearance.marks = marks;
     const gistFrom = list(app.gistFrom, 'appearance.gistFrom', CAPS.gistFrom).map(k => str(k, 40)).filter(Boolean);
