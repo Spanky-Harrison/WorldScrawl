@@ -175,7 +175,7 @@ test('modifierRows: a winning set and each add carry identity for Cast-pane Undo
 test('normalizeAppearanceItem: fields/scope leftovers, intent as text, passing moments stay empty', async () => {
     const { normalizeAppearanceItem, passingMomentIntent } = await import('../../extension/npceffects.mjs');
     const body = normalizeAppearanceItem({ action: 'appearance', intent: 'braids tied back', fields: 'body', lasts: '2h' });
-    assert.equal(body.op, 'set');
+    assert.equal(body.op, 'add');
     assert.equal(body.target, 'appearance.notes');
     assert.equal(body.text, 'braids tied back');
     const full = normalizeAppearanceItem({ action: 'appearance', intent: 'turned into a gnoll', fields: 'body', scope: 'full' });
