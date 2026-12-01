@@ -14,7 +14,7 @@
     check('Cast panel lists the cast (Hesk, Maren)', castIds.includes('hesk') && castIds.includes('maren'), JSON.stringify(castIds));
     await cw.locator('.cast-q').fill('landlady');
     const searched = await cw.evaluate(() => [...document.querySelectorAll('.castpanel .cast-row')].map(r => r.dataset.id));
-    check('Cast search filters by line', searched.join() === 'hesk', JSON.stringify(searched));
+    check('Cast search filters by role and gist', searched.join() === 'hesk', JSON.stringify(searched));
     // An unsaved cast edit survives a trip to the Editor and back.
     await cw.evaluate(() => wsCast.selectId('hesk', 'resolved')); await cw.waitForTimeout(200);
     await cw.locator('.cast-edit:not([disabled])').click(); await cw.waitForTimeout(200);
@@ -244,7 +244,7 @@
     // New person: inline validation, then create and delete with a confirm.
     await cw.locator('.cast-new').click();
     await cw.locator('.cf-row[data-field="name"] input').fill('Pip');
-    await cw.locator('.cf-row[data-field="line"] input').fill('A barefoot errand boy.');
+    await cw.locator('.cf-row[data-field="gist"] input').fill('A barefoot errand boy.');
     await cw.locator('.cf-row[data-field="id"] input').fill('hesk');
     const dupErr = await cw.locator('.cf-err[data-for="id"]').innerText();
     const dupDisabled = await cw.locator('.cast-save').isDisabled();

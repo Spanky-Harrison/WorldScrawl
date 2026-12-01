@@ -50,7 +50,7 @@ try {
     await send('I look for the barkeep.', [{ content: 'stay' }, { content: 'Hesk comes out of the back. [ws_flag: found | Hesk]' }]); await mark('found');
     await send('I nod to her.', [{ content: 'stay' }, { content: 'She nods back.' }]); await mark('after found');
     // The card's answer, then the daily-pattern question that follows it.
-    await slash('/ws-npc Corwin', [{ content: '{"name":"Corwin","personality":{"summary":"A ferry hand."}}' },
+    await slash('/ws-npc Corwin', [{ content: '{"name":"Corwin","identity":{"gist":"A ferry hand."}}' },
         { content: '{"pattern":"night shift","job":"riverton:drowned_rat/common_room","job_activity":"serving drinks","home":"offmap: a hut by the ferry","favorites":["riverton:streets/square"]}' }]);
     await page.locator('.worldscrawl_remembercard .worldscrawl_card_btn', { hasText: /^Approve$/ }).last().click().catch(() => {});
     await settle(); await mark('remember');
