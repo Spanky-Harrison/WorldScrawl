@@ -29,7 +29,8 @@
                 window.__wsSlow = slow;
                 const BOOTH = 'riverton:streets/stall', SQUARE = 'riverton:streets/square', TAVERN = 'riverton:drowned_rat/common_room', now = Date.now();
                 const gnoll = { swipe: 0, type: 'npc_appearance', v: 2, id: 'hesk', intent: 'turned into a gnoll', owner: 'og', start: 0, lasts: 60, contentId: 'c_og', candidate: null, decisionRev: 1,
-                    identity: { owner: 'og', message: 'm', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, committed: { kind: 'appearance', intent: 'turned into a gnoll', fields: 'body', layer: {} } };
+                    op: 'full', target: 'appearance', text: 'a furred gnoll',
+                    identity: { owner: 'og', message: 'm', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, committed: { kind: 'appearance', intent: 'turned into a gnoll', op: 'full', target: 'appearance', text: 'a furred gnoll' } };
                 const FAIR = [{ op: 'create_place', area: 'riverton:streets', id: 'stall', name: 'Pop-up Stall', description: 'Canvas and crates.', lasts: '1h', exits: [{ direction: 'stall', to: SQUARE, return_direction: 'square' }] },
                     { op: 'set_description', loc: TAVERN, text: 'Smoke from the fair drifts through the common room.', lasts: '1h' }];
                 const text = 'The fair is in town; Hesk, a gnoll for the hour, hands you a mug.';
