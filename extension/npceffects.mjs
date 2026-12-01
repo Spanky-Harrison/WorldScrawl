@@ -201,6 +201,10 @@ export function readAppearanceAnswer(ans) {
     for (const f of APPEARANCE_FIELDS) {
         if (typeof ans[f] === 'string' && ans[f].trim()) out[f] = ans[f].trim();
     }
+    if (typeof ans.notes === 'string' && ans.notes.trim()) {
+        out.notes = ans.notes.trim();
+        if (!out.body) out.body = out.notes;
+    }
     return Object.keys(out).length ? out : null;
 }
 
@@ -397,8 +401,7 @@ export function normalizeAppearanceItem(args = {}) {
     let op = String(args.op ?? '').trim().toLowerCase();
     if (!op) {
         if (scope === 'full' || scope === 'heavy') op = 'full';
-        else if (String(args.action ?? '').toLowerCase() === 'outfit' && args.item) op = 'add';
-        else op = 'set';
+        else op = 'add'; // a leftover fields+intent phrase appends; only an explicit op: set replaces the key
     }
     let target = String(args.target ?? args.item ?? '').trim();
     if (!target && args.fields) {
@@ -555,6 +558,12 @@ export function composeAppearance(base, ops, { elapsed = null, caches = {}, pers
         }
     }
 
+    // A set on appearance.notes with no text is the only remaining light-edit model path.
+    if (active.some(o => o.op === 'set' && o.target === 'appearance.notes' && !String(o.text ?? '').trim())) {
+        needsModel = true;
+        if (how !== 'reuse') how = 'pending';
+    }
+
     const byTarget = new Map();
     const modifiers = [];
     const nextId = prefix => `${prefix}${Math.abs(hashStr(`${prefix}|${elapsed}|${modifiers.length}`)).toString(36)}`;
@@ -607,7 +616,10 @@ export function composeAppearance(base, ops, { elapsed = null, caches = {}, pers
         // Latest-wins: the last active set in start order (then insertion) is the visible text.
         if (sets.length) {
             const ordered = sets.slice().sort((a, b) => (Number(a.start) || 0) - (Number(b.start) || 0));
-            writeScalar(appearance, outfit, t, String(ordered[ordered.length - 1].text ?? '').trim());
+            const latest = ordered[ordered.length - 1];
+            const text = String(latest.text ?? '').trim();
+            // An empty set on notes waits for the light-edit call; do not wipe the base.
+            if (text || t !== 'appearance.notes') writeScalar(appearance, outfit, t, text);
         }
     }
 
@@ -625,8 +637,12 @@ export function composeAppearance(base, ops, { elapsed = null, caches = {}, pers
     const phrases = modifiers.map(m => m.text).filter(Boolean);
     const useFallback = !needsModel && (lastingSetOnGistFrom || tempSetOnGistFrom);
     const looks = useFallback ? fallbackLooks(appearance.features ?? {}, gistFrom, phrases) : assembleLooks(appearance.gist ?? '', phrases);
+    // Folded notes / outfit.note include add phrases; feature keys stay the base (featureList applies renderValue).
+    const phraseOf = target => modifiers.filter(m => m.target === target).map(m => m.text);
+    const notes = renderValue(appearance.notes, phraseOf('appearance.notes'));
+    const outfitNote = renderValue(outfit.note, phraseOf('outfit.note'));
     return {
-        appearance, worn: outfit.worn, carried: outfit.carried, outfitNote: outfit.note,
+        appearance: { ...appearance, notes }, worn: outfit.worn, carried: outfit.carried, outfitNote,
         looks, modifiers, modifierRows: paneModifierRows(active), staleGist: lastingSetOnGistFrom, fallback: useFallback,
         how, needsModel, key, warnings,
     };

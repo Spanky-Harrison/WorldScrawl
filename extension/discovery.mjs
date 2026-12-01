@@ -346,7 +346,8 @@ async function applyPersonStamps(id, stamped) {
                 if (resolved.warning) warn(`Warning: ${who}: ${resolved.warning}`, warnFrom);
                 const op = s.op || 'set';
                 const text = String(s.text ?? '').trim();
-                if (!text && op !== 'full' && op !== 'remove') {
+                const lightNotes = op === 'set' && resolved.target === 'appearance.notes' && !text;
+                if (!text && op !== 'full' && op !== 'remove' && !lightNotes) {
                     if (junkAppearanceIntent(s.intent)) warn(`Warning: a person update for ${who} did not land: appearance did not change.`, warnFrom);
                     else noteCall(id, { kind: 'npc_appearance', status: 'skipped', reason: 'appearance did not change' });
                     continue;

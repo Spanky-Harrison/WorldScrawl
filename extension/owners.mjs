@@ -217,6 +217,37 @@ async function askFields(name, baseline, ops, timeout, other = null) {
     return still ? { ok: false, kind: 'dropped', reason: `the light touch changed more than half of the ${still}` } : again;
 }
 
+/** A set on appearance.notes with no explicit text: one light-edit call, notes-only, with the keep check. */
+async function askLightNotes(name, baseline, ops, timeout) {
+    const baseObj = appearanceBaseOf(baseline);
+    const baseNotes = baseObj.appearance?.notes ?? baseObj.body ?? '';
+    const intents = (ops ?? []).map((o, i) => {
+        const c = o.committed ?? o;
+        const mapped = ownerToOp(o) || o;
+        return `${i + 1}. ${c.intent || mapped.text || 'change'}`;
+    }).join('\n') || '(none)';
+    const { baseReply } = await model();
+    const ask = retry => askTried('appearance notes light-edit', {
+        prompt: maskForModel(P('npc.appearance_edit_light', { name: name || 'them', base: baseNotes, intents }) + (retry ? `\n${P('npc.appearance_edit_light_retry')}` : '')),
+        systemPrompt: P('npc.appearance_edit_light_system', { reply: baseReply('json'), rules: P('npc.appearance_rules') }),
+        responseLength: 500,
+    }, { timeout, read: raw => {
+        const classified = classifyAppearanceReply(raw, ['body']);
+        if (classified.kind !== 'ok') return classified;
+        const notes = String(classified.answer?.notes ?? classified.answer?.body ?? '').trim();
+        if (!notes) return { kind: 'partial', reason: 'the answer did not cover the notes' };
+        return { ok: true, notes, body: notes, outfit: baseObj.outfit ?? baseObj.outfitNote ?? '' };
+    } });
+    const first = await ask(false);
+    if (!first.ok) return first;
+    if (textLib.keepShare(baseNotes, first.notes) >= textLib.KEEP_MIN) return first;
+    const again = await ask(true);
+    if (!again.ok) return again;
+    if (textLib.keepShare(baseNotes, again.notes) < textLib.KEEP_MIN)
+        return { ok: false, kind: 'dropped', reason: 'the light touch changed more than half of the notes' };
+    return again;
+}
+
 async function askLooks(name, body, outfit, timeout) {
     const { baseReply } = await model();
     return askTried('looks summary', {
@@ -241,7 +272,7 @@ function textOf(baseline, ops, records, elapsed = null) {
         return { body: composed.appearance?.notes ?? base.body ?? '', outfit: composed.outfitNote ?? base.outfit ?? '', looks: composed.looks, appearance: composed.appearance, worn: composed.worn, carried: composed.carried, unresolved: false, key };
     }
     const composed = composeAppearance(base, mapped, { elapsed, caches });
-    if (composed.needsModel) return { body: '', outfit: '', looks: '', appearance: composed.appearance, unresolved: true, needsModel: true, key: composed.key || key };
+    if (composed.needsModel) return { body: '', outfit: '', looks: '', appearance: composed.appearance, unresolved: true, needsModel: true, key };
     return { body: composed.appearance?.notes ?? '', outfit: composed.outfitNote ?? '', looks: composed.looks, appearance: composed.appearance, worn: composed.worn, carried: composed.carried, staleGist: composed.staleGist, fallback: composed.fallback, modifiers: composed.modifiers, unresolved: false, key };
 }
 
@@ -273,6 +304,8 @@ function ownFieldAsk(stamp, base, ops, records) {
  */
 function ownFieldRebase(chat, stamp, c, elapsed) {
     if (!c || (c.kind ?? 'appearance') !== 'appearance' || stamp.kind === 'baseline') return null;
+    // M2 cards are keyed by target, not body/outfit fields; the 4-G rebase does not apply.
+    if (c.op || c.target) return null;
     const own = effectFields(c.fields || 'body,outfit').filter(f => BODY_OUTFIT.includes(f));
     if (own.length !== 1) return null;
     const f = own[0];
@@ -314,10 +347,13 @@ export async function fillCandidate(chat, identity, { baseline, name, elapsed = 
     // The proposal card that asked shows the call working (job.owner), never a second card.
     const working = key => ({ id: identity.npc, npc: identity.npc, key, part: 'fields', name: name || '', owner: stamp.owner });
     const isFull = ops => (ops ?? []).some(o => (ownerToOp(o) || o)?.op === 'full');
-    const packAsked = (asked, key) => asked.appearance
-        ? { body: asked.appearance.notes ?? '', outfit: asked.outfit?.note ?? asked.outfit ?? '', looks: asked.appearance.gist ?? '', appearance: asked.appearance, worn: asked.outfit?.worn, carried: asked.outfit?.carried, unresolved: false, key }
-        : { body: asked.body, outfit: asked.outfit, unresolved: false, key };
-    const ask = ops => { const [b, o, other] = ownFieldAsk(stamp, base, ops, records); return askFields(name, b, o, timeout, other); };
+    const packAsked = (asked, key) => {
+        if (asked.appearance)
+            return { body: asked.appearance.notes ?? '', outfit: asked.outfit?.note ?? asked.outfit ?? '', looks: asked.appearance.gist ?? '', appearance: asked.appearance, worn: asked.outfit?.worn, carried: asked.outfit?.carried, unresolved: false, key };
+        const baseApp = appearanceBaseOf(base).appearance ?? {};
+        const notes = asked.notes ?? asked.body ?? '';
+        return { body: notes, outfit: asked.outfit ?? appearanceBaseOf(base).outfit ?? '', looks: baseApp.gist ?? '', appearance: { ...baseApp, notes }, worn: appearanceBaseOf(base).worn, carried: appearanceBaseOf(base).carried, unresolved: false, key };
+    };
     const askOps = async (ops, key) => {
         if (isFull(ops)) {
             const asked = await askFull(name, appearanceBaseOf(base), timeout);
@@ -327,7 +363,7 @@ export async function fillCandidate(chat, identity, { baseline, name, elapsed = 
             }
             return asked;
         }
-        return ask(ops);
+        return askLightNotes(name, base, ops, timeout);
     };
     if (lasting.unresolved) {
         const asked = await withWork(found.msg, working(lasting.key), () => askOps(lastingWith, lasting.key));
@@ -475,7 +511,7 @@ export function decideNpc(chat, identity, decisionRev, action, payload = {}) {
         stamp.decisionRev += 1;
         stamp.committed = c.kind === 'baseline' || stamp.kind === 'baseline'
             ? { kind: 'baseline', field: c.field, text: c.text ?? '', op: 'set', target: c.target || (c.field === 'outfit' ? 'outfit.note' : 'appearance.notes') }
-            : { kind: 'appearance', op: c.op || stamp.op || 'set', target: c.target || stamp.target || 'appearance.notes', text: c.text ?? stamp.text ?? '', where: c.where ?? stamp.where ?? '', intent: c.intent ?? '', result: c.result, why: c.why || '', ...(c.edited ? { edited: true } : {}) };
+            : { kind: 'appearance', op: c.op || stamp.op || 'set', target: c.target || stamp.target || 'appearance.notes', text: (c.text ?? stamp.text ?? '') || ((c.op || stamp.op || 'set') === 'set' && (c.target || stamp.target || 'appearance.notes') === 'appearance.notes' ? (c.lastingPreview?.body ?? c.lastingPreview?.appearance?.notes ?? '') : ''), where: c.where ?? stamp.where ?? '', intent: c.intent ?? '', result: c.result, why: c.why || '', ...(c.edited ? { edited: true } : {}) };
         if (c.edited) stamp.by = 'player';
         stamp.kind = stamp.committed.kind;
         stamp.lasts = lasts;
@@ -657,17 +693,26 @@ export async function recompose(chat, { npc, at = null, baseline, name, elapsed,
     const hostSwipe = msg.swipe_id ?? 0;
     if (!ops.length || !view.unresolved) return { ok: true, key: view.key || key, called: false, msg };
     if (exhausted(chat, npc, view.key || key, 'fields')) return { ok: false, key: view.key || key, error: 'failed', skipped: true, msg };
-    // The only remaining model path: an uncached full-scope rewrite.
-    const asked = await withWork(msg, { id: npc, npc, key: view.key || key, part: 'fields', name: name || '' }, () => askFull(name, base, timeout));
+    const isFull = (ops ?? []).some(o => (ownerToOp(o) || o)?.op === 'full');
+    const asked = await withWork(msg, { id: npc, npc, key: view.key || key, part: 'fields', name: name || '' }, () => isFull ? askFull(name, base, timeout) : askLightNotes(name, base, ops, timeout));
     if (!asked.ok) {
         setJob(msg, hostSwipe, { npc, key: view.key || key, part: 'fields', name: name || '', status: 'failed', kind: asked.kind || 'malformed', reason: asked.reason || 'the answer was not usable' });
         return { ok: false, key: view.key || key, error: asked.reason, msg };
     }
-    const appearance = asked.appearance ?? { gist: asked.looks, notes: asked.body, ...(asked.appearance || {}) };
-    const cacheKey = fullSetKey((ops ?? []).map(o => ownerToOp(o) || o).filter(Boolean)) || (view.key || key);
-    writeCompose(msg, hostSwipe, { npc, kind: 'full', key: cacheKey, inputsKey: cacheKey, appearance, result: appearance });
+    if (isFull) {
+        const appearance = asked.appearance ?? { gist: asked.looks, notes: asked.body, ...(asked.appearance || {}) };
+        const cacheKey = fullSetKey((ops ?? []).map(o => ownerToOp(o) || o).filter(Boolean)) || (view.key || key);
+        writeCompose(msg, hostSwipe, { npc, kind: 'full', key: cacheKey, inputsKey: cacheKey, appearance, result: appearance, outfit: asked.outfit });
+    } else if (asked.notes || asked.body) {
+        // Light-edit: stamp the notes text onto any empty set on appearance.notes so replay does not call again.
+        for (const o of ops ?? []) {
+            const c = o.committed;
+            if (c && c.op === 'set' && (c.target === 'appearance.notes' || c.target === 'notes') && !String(c.text ?? '').trim())
+                c.text = asked.notes ?? asked.body;
+        }
+    }
     clearJob(msg, hostSwipe, npc, view.key || key, 'fields');
-    return { ok: true, key: cacheKey, called: true, msg };
+    return { ok: true, key: isFull ? (fullSetKey((ops ?? []).map(o => ownerToOp(o) || o).filter(Boolean)) || (view.key || key)) : (view.key || key), called: true, msg };
 }
 
 
