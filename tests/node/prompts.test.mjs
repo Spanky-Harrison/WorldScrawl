@@ -298,7 +298,9 @@ test('person updates come from the tracker: its prompt guides memory, dispositio
     assert.match(tracker, /place, people and wait may all be set in one answer/);
     assert.match(tracker, /Light, weather, a fire's state, smells, sounds and who is around come and go on their own/);
     assert.match(tracker, /walk in soaked/);
-    assert.match(tracker, /The game writes Looks from Body and Outfit\./);
+    assert.match(tracker, /The game writes Looks from the gist and the active modifiers/);
+    assert.match(tracker, /op is set/);
+    assert.match(tracker, /target is one key/);
     assert.match(tracker, /the player does not have to say that it is temporary/);
     assert.match(tracker, /action": "memory"/);
     assert.match(tracker, /\{\{memory_rules\}\}/, 'the shared memory rules come from npc.memory_rules');

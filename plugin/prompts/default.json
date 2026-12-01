@@ -192,6 +192,7 @@
     "message": "the player's latest message as they typed it (up to 1000 characters)",
     "leads_to": "where an exit leads, as the footer names it (a room, or a building)",
     "features": "A saved person's appearance features, one \"key: text\" each, joined (\"hair: copper braids; eyes: grey\").",
+    "notes": "A person's free-prose appearance notes, or leftover notes after Split into features.",
     "gist": "Who a saved person is in one line, from their card's identity.gist.",
     "pronouns": "A saved person's pronouns from their card (\"she\", \"he\", \"they\" or free text).",
     "says": "A saved person's voice sample from their card (personality.says): a phrase they tend to say."
@@ -3350,6 +3351,7 @@
       "description": "Piece: the engaged person's target index so the tracker can name a key (hair, eyes, marks, worn). About 60 characters per key.",
       "group": "npc",
       "piece": true,
+      "locked": "The tracker reads this index; the game fills it from the person's appearance keys.",
       "placeholders": [
         {
           "name": "targets"
@@ -3472,9 +3474,6 @@
           "name": "reply"
         },
         {
-          "name": "fields"
-        },
-        {
           "name": "rules",
           "generated": true
         }
@@ -3490,9 +3489,6 @@
       "placeholders": [
         {
           "name": "reply"
-        },
-        {
-          "name": "fields"
         },
         {
           "name": "rules",
@@ -3521,9 +3517,6 @@
           "name": "name"
         },
         {
-          "name": "fields"
-        },
-        {
           "name": "base"
         },
         {
@@ -3541,9 +3534,6 @@
       "placeholders": [
         {
           "name": "name"
-        },
-        {
-          "name": "fields"
         },
         {
           "name": "base"
