@@ -320,7 +320,7 @@ test('the tag parser takes memory and disposition tags, and strips them', () => 
 });
 
 test('memory and disposition stamps show in the activity log with their text', () => {
-    const msg = { mes: 'x', extra: { worldscrawl_npc: [{ type: 'npc_memory', id: 'hesk', note: 'Joe lied to me.' }, { type: 'npc_disposition', id: 'hesk', who: 'player', value: 'unfriendly', reason: 'caught lying' }] } };
+    const msg = { mes: 'x', extra: { worldscrawl_npc: [{ type: 'npc_memory', v: 2, id: 'hesk', note: 'Joe lied to me.' }, { type: 'npc_disposition', v: 2, id: 'hesk', who: 'player', value: 'unfriendly', reason: 'caught lying' }] } };
     const txt = JSON.stringify(messageActivity(msg, 3));
     assert.match(txt, /npc_memory/); assert.match(txt, /Joe lied to me/);
     assert.match(txt, /npc_disposition/); assert.match(txt, /hesk: unfriendly toward player — caught lying/);

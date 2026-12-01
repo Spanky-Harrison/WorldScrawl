@@ -709,7 +709,7 @@ function notes(stamps, cast) {
 const noteEl = (doc, re) => [...doc.querySelectorAll('.worldscrawl_card_fact')].find(e => re.test(e.textContent));
 
 test('a pending lasting fact is a review card: Edit → Approve edited adds it as typed; Discard drops one', async () => {
-    const { c, st } = notes([{ type: 'npc_fact', id: 'hesk', field: 'fact', text: 'owes a favor', pending: true }, { type: 'npc_fact', id: 'hesk', field: 'fact', text: 'hates rats', pending: true }]);
+    const { c, st } = notes([{ type: 'npc_fact', v: 2, id: 'hesk', field: 'fact', text: 'owes a favor', pending: true }, { type: 'npc_fact', v: 2, id: 'hesk', field: 'fact', text: 'hates rats', pending: true }]);
     let doc = draw([0]);
     let el = noteEl(doc, /owes a favor/);
     assert.ok(el.className.includes('worldscrawl_npcpending'));
@@ -734,9 +734,9 @@ test('a pending lasting fact is a review card: Edit → Approve edited adds it a
 
 test('committed notes: fact, memory and disposition Edit → Approve edited → Turn off → Turn on → Undo through the card', async () => {
     for (const [s, re, typed, key] of [
-        [{ type: 'npc_fact', id: 'hesk', field: 'fact', text: 'owes a favor' }, /owes a favor/, 'owes two favors', 'text'],
-        [{ type: 'npc_memory', id: 'hesk', note: 'she promised a room' }, /promised a room/, 'she promised the attic room', 'note'],
-        [{ type: 'npc_disposition', id: 'hesk', who: 'player', value: 'friendly', reason: 'a kind word' }, /a kind word/, 'you tipped well', 'reason'],
+        [{ type: 'npc_fact', v: 2, id: 'hesk', field: 'fact', text: 'owes a favor' }, /owes a favor/, 'owes two favors', 'text'],
+        [{ type: 'npc_memory', v: 2, id: 'hesk', note: 'she promised a room' }, /promised a room/, 'she promised the attic room', 'note'],
+        [{ type: 'npc_disposition', v: 2, id: 'hesk', who: 'player', value: 'friendly', reason: 'a kind word' }, /a kind word/, 'you tipped well', 'reason'],
     ]) {
         const { c, st } = notes([s]);
         const stamp = st(s.type);
@@ -795,7 +795,7 @@ test('a remembered person: the kept card is title and buttons only; Edit opens t
 const UPSTAIRS = 'riverton:drowned_rat/upstairs', STABLE = 'riverton:drowned_rat/stable';
 const ROAMER = { ...HESK, schedule: [{ activity: 'resting', where: 'her own room', near: 'riverton:drowned_rat' }] };
 test('found: Edit opens the room box, Approve edited moves the find; a stale card does nothing; Turn off, Turn on, Undo', async () => {
-    const { c, st } = notes([{ type: 'npc_found', id: 'hesk', where: 'her own room', place: TAVERN }], [ROAMER]);
+    const { c, st } = notes([{ type: 'npc_found', v: 2, id: 'hesk', where: 'her own room', place: TAVERN }], [ROAMER]);
     const s = st('npc_found');
     // The world's places, so the found check can see that her own room is near the Drowned Rat.
     const { load_world } = await import('../../plugin/world.mjs');
@@ -841,7 +841,7 @@ test('found: Edit opens the room box, Approve edited moves the find; a stale car
 });
 
 test('note stale: an edit from a card drawn before the note was edited elsewhere writes nothing', async () => {
-    const { c, st } = notes([{ type: 'npc_memory', id: 'hesk', note: 'she promised a room' }]);
+    const { c, st } = notes([{ type: 'npc_memory', v: 2, id: 'hesk', note: 'she promised a room' }]);
     const s = st('npc_memory');
     let doc = draw([0]);
     byText(noteEl(doc, /promised/), 'Edit').click();

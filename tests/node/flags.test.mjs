@@ -403,11 +403,11 @@ test('flag gates block tracker proposals; a pasted ws_flag tag still applies and
         assert.match(pasted.extra.worldscrawl_flag?.note ?? '', /roof fell in/);
         const swipe = {
             mes: 'A different telling.', is_user: false, swipe_id: 1,
-            swipe_info: [{ extra: { worldscrawl_npc: [{ type: 'npc_appearance', id: 'hesk', intent: 'soaked', source: 'tracker', swipe: 0 }] } }, { extra: {} }],
+            swipe_info: [{ extra: { worldscrawl_npc: [{ type: 'npc_appearance', v: 2, id: 'hesk', intent: 'soaked', source: 'tracker', swipe: 0 }] } }, { extra: {} }],
             extra: {
                 worldscrawl_npc: [
-                    { type: 'npc_appearance', id: 'hesk', intent: 'soaked', source: 'tracker', swipe: 0 },
-                    { type: 'npc_fact', id: 'hesk', text: 'pasted fact', source: 'tag', swipe: 1 },
+                    { type: 'npc_appearance', v: 2, id: 'hesk', intent: 'soaked', source: 'tracker', swipe: 0 },
+                    { type: 'npc_fact', v: 2, id: 'hesk', text: 'pasted fact', source: 'tag', swipe: 1 },
                 ],
                 worldscrawl_flag: { source: 'tracker', note: 'roof', swipe: 0 },
                 worldscrawl_waitcard: { source: 'tracker', label: 'waited 45m', swipe: 0, seconds: 2700 },
@@ -780,7 +780,7 @@ test('a player body edit proposes a baseline replacement and does not rewrite th
     c.chat = [msg];
     const prompts = [];
     c.generateRaw = async (args) => { prompts.push(args.prompt); return '{"looks":"broader, copper braids"}'; };
-    const res = await scene.npcChatEdit({ chatId: 'c1', msg: 0, swipe: 0, id: 'hesk', stamps: [{ type: 'npc_baseline', field: 'body', text: 'broader shoulders' }] });
+    const res = await scene.npcChatEdit({ chatId: 'c1', msg: 0, swipe: 0, id: 'hesk', stamps: [{ type: 'npc_baseline', v: 2, field: 'body', text: 'broader shoulders' }] });
     assert.equal(res.ok, true);
     const proposal = (c.chat[0].extra[NPC_KEY] ?? []).find(s => s.type === 'npc_baseline');
     assert.equal(proposal?.committed, null);

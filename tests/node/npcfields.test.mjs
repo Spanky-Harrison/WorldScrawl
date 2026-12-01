@@ -29,7 +29,7 @@ test('a fact tag with a trailing duration is dropped (a fact has no end); other 
 });
 
 test('a pending fact waits for the card; once approved it holds with no end', () => {
-    const chat = [bot([MAREN, { type: 'npc_fact', id: 'maren', field: 'fact', text: 'owes Hesk', pending: true }]), bot(), bot(), bot()];
+    const chat = [bot([MAREN, { type: 'npc_fact', v: 2, id: 'maren', field: 'fact', text: 'owes Hesk', pending: true }]), bot(), bot(), bot()];
     const f = framesOf(chat, 3, [], clock);
     assert.ok(!f[0].get('maren').facts.includes('owes Hesk'));
     assert.equal(f[0].get('maren').temps, undefined, 'there are no temporary facts');
@@ -39,7 +39,7 @@ test('a pending fact waits for the card; once approved it holds with no end', ()
 });
 
 test('lasts: the inspector shows when each field change ends', () => {
-    const s = { type: 'npc_appearance', id: 'maren', intent: 'bruised lip', lasts: 120 }; // facts have no end: only appearance changes expire
+    const s = { type: 'npc_appearance', v: 2, id: 'maren', intent: 'bruised lip', lasts: 120 }; // facts have no end: only appearance changes expire
     assert.deepEqual(expiryOf({ ...s, lasts: undefined }, 0, 3, env), { lasting: true });
     assert.deepEqual(expiryOf(s, 0, 1, env), { lasts: 120, until: { day: 1, hour: 10, minute: 0 }, over: false });
     assert.equal(expiryOf(s, 0, 3, env).over, true);
@@ -53,7 +53,7 @@ test('lasts: the inspector shows when each field change ends', () => {
 });
 
 test('npcPlayState: a fact stamp carries pending and no expiry, and its summary has no "(for …)"', () => {
-    const chat = [bot([MAREN, { type: 'npc_fact', id: 'maren', field: 'fact', text: 'owes Hesk' }]), bot(), bot()];
+    const chat = [bot([MAREN, { type: 'npc_fact', v: 2, id: 'maren', field: 'fact', text: 'owes Hesk' }]), bot(), bot()];
     const fact = npcPlayState(chat, [], env).find(p => p.id === 'maren').stamps.find(x => x.type === 'npc_fact');
     assert.equal(fact.expiry, undefined);
     assert.equal(fact.pending, false);

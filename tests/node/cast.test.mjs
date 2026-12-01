@@ -98,7 +98,7 @@ test('npcPlayState: stamps with message numbers, and an exportable record', () =
     const msg = (text, stamps, extra = {}) => ({ mes: text, is_user: false, extra: { [NPC_KEY]: stamps }, ...extra });
     const chat = [
         msg('Maren arrives.', [createStamp('maren', { name: 'Maren', gist: 'A knife-grinder.' })]),
-        msg('She mentions her cart.', [{ type: 'npc_fact', id: 'maren', field: 'fact', text: 'Her cart squeaks.' }]),
+        msg('She mentions her cart.', [{ type: 'npc_fact', v: 2, id: 'maren', field: 'fact', text: 'Her cart squeaks.' }]),
     ];
     const play = npcPlayState(chat, [], {});
     const m = play.find(n => n.id === 'maren');
@@ -167,7 +167,7 @@ import { groupEntries, registerRenderer, renderEntry } from '../../plugin/ui/act
 import { createStamp } from './fixtures/hesk.v2.mjs';
 
 test('activity log: entries from message data, session calls, and plug-in kinds', () => {
-    const msg = { mes: 'x', extra: { worldscrawl_flag: { kind: 'discover', hint: 'cellar', source: 'tool' }, worldscrawl_npc: [{ type: 'npc_fact', id: 'hesk', text: 'hates rats' }],
+    const msg = { mes: 'x', extra: { worldscrawl_flag: { kind: 'discover', hint: 'cellar', source: 'tool' }, worldscrawl_npc: [{ type: 'npc_fact', v: 2, id: 'hesk', text: 'hates rats' }],
         worldscrawl_wait: { label: '1h', seconds: 3600 }, worldscrawl_remember: { name: 'Bram', status: 'review' }, worldscrawl_enabled: true, worldscrawl_newthing: { a: 1 } } };
     addCallNote(msg, { kind: 'ws_flag discover', status: 'skipped', reason: 'dig failed' });
     const e = messageActivity(msg, 4, { extra: [{ kind: 'roll', label: 'Tam sighting', roll: 71, chance: 40, present: false }] });
@@ -200,7 +200,7 @@ test('card appearance: the Summary reads this chat, not the cast file, after a r
     assert.equal(file.changed, false);
     assert.deepEqual(cardAppearance(hesk, { looks: hesk.looks, body: hesk.body, outfit: hesk.outfit, appearanceHow: 'base' }).changed, false);
 
-    const owner = { type: 'npc_appearance', id: 'hesk', owner: 'o1', swipe: 0, start: 0, lasts: 60, contentId: 'c1', candidate: null, identity: { owner: 'o1', message: 'm', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, committed: { kind: 'appearance', intent: 'magically young', fields: 'body,outfit', layer: { body: 'Years younger: the same raw-boned frame, but the grey is gone.', outfit: 'A bright linen dress instead of widow\'s black.' } } };
+    const owner = { type: 'npc_appearance', v: 2, id: 'hesk', owner: 'o1', swipe: 0, start: 0, lasts: 60, contentId: 'c1', candidate: null, identity: { owner: 'o1', message: 'm', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, committed: { kind: 'appearance', intent: 'magically young', fields: 'body,outfit', layer: { body: 'Years younger: the same raw-boned frame, but the grey is gone.', outfit: 'A bright linen dress instead of widow\'s black.' } } };
     const rewrite = { looks: 'a young woman with copper braids, in a bright dress', body: owner.committed.layer.body, outfit: owner.committed.layer.outfit };
     const chat = [{ mes: 'The beam hits Hesk.', is_user: false, swipe_id: 0, extra: { [NPC_KEY]: [owner] } }];
     const landed = npcPlayState(chat, cast, {}).find(n => n.id === 'hesk');
@@ -224,7 +224,7 @@ test('person pane: pending is not narrator text, and a temporary transformation 
 
     const cast = client(RIVERTON).get('/cast').json().npcs;
     const hesk = cast.find(n => n.id === 'hesk');
-    const tag = { type: 'npc_appearance', id: 'hesk', owner: 'o1', swipe: 0, start: 0, lasts: 60, contentId: 'c1', candidate: null, identity: { owner: 'o1', message: 'm', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, committed: { kind: 'appearance', intent: 'magically young', fields: 'body,outfit', layer: {} } };
+    const tag = { type: 'npc_appearance', v: 2, id: 'hesk', owner: 'o1', swipe: 0, start: 0, lasts: 60, contentId: 'c1', candidate: null, identity: { owner: 'o1', message: 'm', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, committed: { kind: 'appearance', intent: 'magically young', fields: 'body,outfit', layer: {} } };
     const chat = [{ mes: 'The beam hits Hesk.', is_user: false, swipe_id: 0, extra: { [NPC_KEY]: [{ swipe: 0, ...tag }] } }];
     const env = { exists: () => true, relocate: {}, names: a => a, playerAt: () => BAR, clock: () => ({ day: 1, hour: 18, minute: 0, minutes: 1080, elapsed: 0 }) };
     const pending = npcPlayState(chat, cast, env).find(n => n.id === 'hesk');
@@ -283,7 +283,7 @@ test('person pane: pending is not narrator text, and a temporary transformation 
     assert.match(factRow.value, /hates rats/);
     assert.match(factRow.source, /message #0/);
 
-    const two = resolvedCard({ ...hesk, line: 'old' }, { line: 'new', stamps: [{ type: 'npc_fact', field: 'personality.summary', msg: 2 }, { type: 'npc_fact', field: 'personality.summary', msg: 5 }] });
+    const two = resolvedCard({ ...hesk, line: 'old' }, { line: 'new', stamps: [{ type: 'npc_fact', v: 2, field: 'personality.summary', msg: 2 }, { type: 'npc_fact', v: 2, field: 'personality.summary', msg: 5 }] });
     assert.equal(two.find(r => r.key === 'Personality').source, 'message #2, message #5');
 
     const sched = structuredClone(seed);

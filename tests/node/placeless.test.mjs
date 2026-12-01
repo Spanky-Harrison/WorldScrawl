@@ -114,7 +114,7 @@ test('found is accepted only inside a map near, and the where-label stamp covers
     assert.match(judgeFound(john, { minutes: 8 * 60 }, BAR, env(BAR), story).reason, /not on the map/);
     const ned = validateRecord({ schema: 2, id: 'ned', name: 'Ned', identity: { gist: 'A fisher.' }, schedule: [{ activity: 'fishing', where: 'the camp', near: 'a fishing camp up the river' }] }, { file: 'ned.json', places: rooms, nearIndex: index });
     assert.match(judgeFound(ned, { minutes: 8 * 60 }, BAR, env(BAR), story).reason, /not near a mapped place/);
-    const stamped = [msg('found her', { [NPC_KEY]: [{ type: 'npc_found', id: 'hesk', where: 'her own room', place: UP, source: 'flag', swipe: 0 }], [FOUND_KEY]: [{ swipe: 0, name: 'Hesk', id: 'hesk', ok: true, reason: asleep.reason, where: 'her own room', place: UP, source: 'flag' }] })];
+    const stamped = [msg('found her', { [NPC_KEY]: [{ type: 'npc_found', v: 2, id: 'hesk', where: 'her own room', place: UP, source: 'flag', swipe: 0 }], [FOUND_KEY]: [{ swipe: 0, name: 'Hesk', id: 'hesk', ok: true, reason: asleep.reason, where: 'her own room', place: UP, source: 'flag' }] })];
     const morning = scheduleAt(framesOf(stamped, 0, [n])[0].get('hesk'), { minutes: 8 * 60 }, env(UP, 8));
     const midday = scheduleAt(framesOf(stamped, 0, [n])[0].get('hesk'), { minutes: 12 * 60 }, env(UP, 12));
     assert.equal(morning.how, 'found');
@@ -126,7 +126,7 @@ test('found is accepted only inside a map near, and the where-label stamp covers
     assert.deepEqual(presentAt(stamped, 0, [n], env(BAR, 8)).map(p => p.id), [], 'found in the upstairs room, not the bar');
     const undone = framesOf([msg('undo')], 0, [n])[0].get('hesk');
     assert.equal(scheduleAt(undone, { minutes: 8 * 60 }, env(UP, 8)).offmap, true);
-    const off = [msg('off', { [NPC_KEY]: [{ type: 'npc_found', id: 'hesk', where: 'her own room', place: UP, off: true, swipe: 0 }] })];
+    const off = [msg('off', { [NPC_KEY]: [{ type: 'npc_found', v: 2, id: 'hesk', where: 'her own room', place: UP, off: true, swipe: 0 }] })];
     assert.equal(scheduleAt(framesOf(off, 0, [n])[0].get('hesk'), { minutes: 8 * 60 }, env(UP)).offmap, true);
     assert.equal(foundEditOk(n, 'her own room', SQUARE, env(SQUARE)).ok, false);
     assert.equal(foundEditOk(n, 'her own room', BAR, env(BAR)).place, BAR);
@@ -194,7 +194,7 @@ test('Riverton ships Hesk asleep off the map, near the Drowned Rat, and lists Wi
 
 test('[name] records a per-actor name stamp, and the activity log shows the bracket', () => {
     const n = validateRecord({ id: 'hesk', name: 'Hesk', unknownAs: 'the landlady', line: 'The landlady.', schedule: [{ place: BAR, activity: 'pouring drinks' }] }, { file: 'hesk.json', places: rooms });
-    const stamp = { type: 'npc_name', id: 'hesk', who: 'player', source: 'bracket', swipe: 0 };
+    const stamp = { type: 'npc_name', v: 2, id: 'hesk', who: 'player', source: 'bracket', swipe: 0 };
     const chat = [msg('I [name] Hesk', { worldscrawl_bracket: { verb: 'name', target: 'Hesk', status: 'ok' }, [NPC_KEY]: [stamp] })];
     assert.equal(knows(framesOf(chat, 0, [n])[0].get('hesk')).reason, 'known: name bracket');
     const act = messageActivity(chat[0], 0);

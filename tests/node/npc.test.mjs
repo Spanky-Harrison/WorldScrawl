@@ -143,10 +143,10 @@ test('she does not vanish mid-scene; the note escalates, and a staying stamp cov
     assert.equal(sayLine(late[0].overdue), 'Hesk is an hour late for work.');
     const just = presentAt(chat, 1, cast, envOf(BAR, i => clock(i === 0 ? 16 : 17, i === 0 ? 0 : 10, 1, i === 0 ? 16 * 3600 : 17 * 3600 + 600)));
     assert.equal(sayLine(just[0].overdue), 'Hesk should be at the forge by now (work).');
-    chat[1].extra = npc([{ type: 'npc_staying', id: 'hesk', elapsed: 17 * 3600 }]);
+    chat[1].extra = npc([{ type: 'npc_staying', v: 2, id: 'hesk', elapsed: 17 * 3600 }]);
     const stayed = presentAt(chat, 1, cast, envOf(BAR, i => clock(i === 0 ? 16 : 17, i === 0 ? 0 : 30, 1, i === 0 ? 16 * 3600 : 17 * 3600 + 1800)));
     assert.equal(sayLine(stayed[0].overdue), '');
-    chat.push(msg('She goes.', npc([{ type: 'npc_leave', id: 'hesk' }])));
+    chat.push(msg('She goes.', npc([{ type: 'npc_leave', v: 2, id: 'hesk' }])));
     const gone = presentAt(chat, 2, cast, envOf(BAR, i => at(Math.min(i, 1))));
     assert.deepEqual(gone, []);
 });
@@ -154,8 +154,8 @@ test('she does not vanish mid-scene; the note escalates, and a staying stamp cov
 test('told to stay holds this place until the next entry, a return, or follow', () => {
     const cast = [hesk()];
     const chat = [
-        msg('Come with me.', npc([{ type: 'npc_follow', id: 'hesk', who: 'player' }])),
-        msg('Wait here.', npc([{ type: 'npc_stay', id: 'hesk', place: FORGE }])),
+        msg('Come with me.', npc([{ type: 'npc_follow', v: 2, id: 'hesk', who: 'player' }])),
+        msg('Wait here.', npc([{ type: 'npc_stay', v: 2, id: 'hesk', place: FORGE }])),
     ];
     const along = presentAt(chat, 0, cast, envOf(FORGE, clock(9)));
     assert.equal(along[0].kind, 'follow');
@@ -175,15 +175,15 @@ test('told to stay holds this place until the next entry, a return, or follow', 
     assert.notEqual(due[0].kind, 'stay');
     assert.match(sayLine(due[0].overdue), /should be at .* by now/);
     const trip = [
-        msg('Come.', npc([{ type: 'npc_follow', id: 'hesk' }])),
-        msg('Wait.', npc([{ type: 'npc_stay', id: 'hesk', place: FORGE }])),
+        msg('Come.', npc([{ type: 'npc_follow', v: 2, id: 'hesk' }])),
+        msg('Wait.', npc([{ type: 'npc_stay', v: 2, id: 'hesk', place: FORGE }])),
         msg('I leave.'),
         msg('I come back.'),
     ];
     const back = presentAt(trip, 3, cast, envOf(i => (i === 2 ? SQUARE : FORGE), clock(9)));
     assert.equal(back[0].id, 'hesk');
     assert.match(sayLine(back[0].overdue), /should be at .* by now/);
-    trip.push(msg('Come along.', npc([{ type: 'npc_follow', id: 'hesk' }])));
+    trip.push(msg('Come along.', npc([{ type: 'npc_follow', v: 2, id: 'hesk' }])));
     const again = presentAt(trip, 4, cast, envOf(i => (i === 2 ? SQUARE : i === 4 ? BAR : FORGE), clock(9)));
     assert.equal(again[0].kind, 'follow');
     assert.equal(again[0].place, BAR);
@@ -192,8 +192,8 @@ test('told to stay holds this place until the next entry, a return, or follow', 
     const maren = validateRecord({ schema: 2, id: 'maren', name: 'Maren', identity: { gist: 'A knife-grinder.' }, schedule: [{ might: [BAR], activity: 'grinding knives', from: '16:00', to: '17:00' }] }, { file: 'maren.json', places });
     const day = 3;
     const sight = [
-        msg('She is here.', npc([{ type: 'npc_appear', id: 'maren', place: BAR, blockStart: day * 1440 + 16 * 60 }, { type: 'npc_follow', id: 'maren' }])),
-        msg('Wait.', npc([{ type: 'npc_stay', id: 'maren', place: FORGE }])),
+        msg('She is here.', npc([{ type: 'npc_appear', v: 2, id: 'maren', place: BAR, blockStart: day * 1440 + 16 * 60 }, { type: 'npc_follow', v: 2, id: 'maren' }])),
+        msg('Wait.', npc([{ type: 'npc_stay', v: 2, id: 'maren', place: FORGE }])),
         msg('The hour turns.'),
     ];
     const hour = presentAt(sight, 1, [maren], envOf(FORGE, clock(16, 30, day)));
@@ -211,14 +211,14 @@ test('disposition moves one step, memory stays capped, and a no lasts for the sc
     assert.equal(clampDisposition('friendly', 'friendly'), 'friendly');
     const cast = [hesk()];
     const stamps = [];
-    for (let i = 0; i < 9; i++) stamps.push({ type: 'npc_memory', id: 'hesk', note: `note ${i}` });
-    stamps.push({ type: 'npc_disposition', id: 'hesk', who: 'player', value: 'helpful', reason: 'A rescue.' });
+    for (let i = 0; i < 9; i++) stamps.push({ type: 'npc_memory', v: 2, id: 'hesk', note: `note ${i}` });
+    stamps.push({ type: 'npc_disposition', v: 2, id: 'hesk', who: 'player', value: 'helpful', reason: 'A rescue.' });
     const chat = [msg('talk', npc(stamps))];
     const frame = framesOf(chat, 0, cast)[0].get('hesk');
     assert.equal(frame.memory.length, 8);
     assert.equal(frame.memory[0], 'note 1');
     assert.equal(frame.disposition.player.value, 'friendly');
-    const declined = [msg('no', npc([{ type: 'npc_decline', name: 'the barmaid' }])), msg('later')];
+    const declined = [msg('no', npc([{ type: 'npc_decline', v: 2, name: 'the barmaid' }])), msg('later')];
     const same = declinesInScene(declined, 1, () => BAR);
     assert.ok(same.has('the barmaid'));
     const moved = declinesInScene(declined, 1, i => (i === 0 ? BAR : UP));
@@ -269,7 +269,7 @@ test('slices, suggestions, read-back and tags', () => {
 });
 
 test('keeping pulls a record, and export writes a new file instead of overwriting', () => {
-    const chat = [msg('A woman introduces herself as Maren, a knife-grinder with a squeaky cart.', npc([createStamp('maren', { name: 'Maren', gist: 'A knife-grinder with a squeaky cart.' }), { type: 'npc_fact', id: 'maren', field: 'fact', text: 'Her cart squeaks.' }, { type: 'npc_follow', id: 'maren' }]))];
+    const chat = [msg('A woman introduces herself as Maren, a knife-grinder with a squeaky cart.', npc([createStamp('maren', { name: 'Maren', gist: 'A knife-grinder with a squeaky cart.' }), { type: 'npc_fact', v: 2, id: 'maren', field: 'fact', text: 'Her cart squeaks.' }, { type: 'npc_follow', v: 2, id: 'maren' }]))];
     const made = framesOf(chat, 0, [])[0].get('maren');
     const rec = exportRecord({ ...made, facts: made.facts, disposition: made.disposition, fromCast: [] });
     assert.equal(rec.following, undefined);
@@ -447,7 +447,7 @@ test('name knowledge: per actor, from stamps only, never from chat text', () => 
     assert.equal(knows(flagged).known, false, 'an npc flag means met, not named (#95 name tools name them)');
     assert.equal(flagged.rel.player.state, 'met');
     assert.equal(knows(flagged, 'tam').known, false, 'a flag is the player\'s, not everyone\'s');
-    const named = [bot('"I\'m Hesk," she says.', { [NPC_KEY]: [{ type: 'npc_name', id: 'hesk', who: 'player', source: 'flag', swipe: 0 }] })];
+    const named = [bot('"I\'m Hesk," she says.', { [NPC_KEY]: [{ type: 'npc_name', v: 2, id: 'hesk', who: 'player', source: 'flag', swipe: 0 }] })];
     const folded = framesOf(named, 0, [rec()])[0].get('hesk');
     assert.deepEqual(knows(folded), { known: true, reason: 'known: name flag' });
     assert.equal(knows(folded, 'tam').known, false);
@@ -512,12 +512,12 @@ test('editor: every card field round-trips in Base mode and stamps in In-this-ch
     const g = formFromPlay(play);
     g.outfit = 'Changed.'; g.unknownAs = 'the widow'; g.history = 'New past.';
     assert.deepEqual(chatStamps(play, g).stamps, [
-        { type: 'npc_baseline', field: 'outfit', text: 'Changed.' },
-        { type: 'npc_fact', field: 'history', text: 'New past.' },
-        { type: 'npc_fact', field: 'unknownAs', text: 'the widow' },
+        { type: 'npc_baseline', v: 2, field: 'outfit', text: 'Changed.' },
+        { type: 'npc_fact', v: 2, field: 'history', text: 'New past.' },
+        { type: 'npc_fact', v: 2, field: 'unknownAs', text: 'the widow' },
     ]);
-    const approved = { type: 'npc_baseline', id: 'hesk', owner: 'o_outfit', swipe: 0, start: 0, lasts: null, contentId: 'c_outfit', candidate: null, identity: { owner: 'o_outfit', message: 'm', swipe: 0, npc: 'hesk', domain: 'baseline', chat: 'c' }, committed: { kind: 'baseline', field: 'outfit', text: 'Changed.' } };
-    const chat = [bot('x', { [NPC_KEY]: [approved, { type: 'npc_fact', id: 'hesk', field: 'history', text: 'New past.', swipe: 0 }, { type: 'npc_fact', id: 'hesk', field: 'unknownAs', text: 'the widow', swipe: 0 }] })];
+    const approved = { type: 'npc_baseline', v: 2, id: 'hesk', owner: 'o_outfit', swipe: 0, start: 0, lasts: null, contentId: 'c_outfit', candidate: null, identity: { owner: 'o_outfit', message: 'm', swipe: 0, npc: 'hesk', domain: 'baseline', chat: 'c' }, committed: { kind: 'baseline', field: 'outfit', text: 'Changed.' } };
+    const chat = [bot('x', { [NPC_KEY]: [approved, { type: 'npc_fact', v: 2, id: 'hesk', field: 'history', text: 'New past.', swipe: 0 }, { type: 'npc_fact', v: 2, id: 'hesk', field: 'unknownAs', text: 'the widow', swipe: 0 }] })];
     const n = framesOf(chat, 0, [rec()])[0].get('hesk');
     assert.deepEqual([n.outfit, n.unknownAs, n.deep.history], ['Changed.', 'the widow', 'New past.']);
 });
@@ -543,7 +543,7 @@ test('no play: the card as is', () => {
 });
 
 test('found placement fills the where-label, marked as this chat, and the current entry is flagged', () => {
-    const play = { record: card, stamps: [{ type: 'npc_found', where: 'her own room', place: UP, msg: 3 }],
+    const play = { record: card, stamps: [{ type: 'npc_found', v: 2, where: 'her own room', place: UP, msg: 3 }],
         why: { schedule: { activity: 'asleep', where: 'her own room', address: UP } } };
     const rows = liveSchedule(card, play);
     assert.equal(rows[1].place, UP);
@@ -556,7 +556,7 @@ test('found placement fills the where-label, marked as this chat, and the curren
 
 test('turned-off found stamps are ignored; chat edits and follow/stay overrides show', () => {
     const edited = { schedule: [{ ...card.schedule[0], activity: 'mopping the floor' }, card.schedule[1]] };
-    const rows = liveSchedule(card, { record: edited, stamps: [{ type: 'npc_found', where: 'her own room', place: UP, off: true }], held: { place: BAR }, why: { held: { active: true }, schedule: { activity: 'mopping the floor', where: '', address: BAR } } });
+    const rows = liveSchedule(card, { record: edited, stamps: [{ type: 'npc_found', v: 2, where: 'her own room', place: UP, off: true }], held: { place: BAR }, why: { held: { active: true }, schedule: { activity: 'mopping the floor', where: '', address: BAR } } });
     assert.equal(rows[0].activity, 'staying here');
     assert.equal(rows[0].current, true);
     assert.equal(rows[1].src, 'chat');
@@ -598,7 +598,7 @@ test('live places include a room discovered in this chat; found, presence and th
     const j = judgeFound(n, { minutes: 480 }, NEW, env, { player: false }); // the tracker's found (the player's [find] treats off the map as nowhere)
     assert.equal(j.ok, true, j.reason);
     assert.equal(judgeFound(n, { minutes: 480 }, NEW, env).ok, false, 'the player\'s [find] never reaches an off-map entry');
-    const chat = [{ mes: 'found', is_user: true, extra: { [NPC_KEY]: [{ type: 'npc_found', id: 'hesk', where: 'her own room', place: NEW, source: 'tracker', swipe: 0 }] } }];
+    const chat = [{ mes: 'found', is_user: true, extra: { [NPC_KEY]: [{ type: 'npc_found', v: 2, id: 'hesk', where: 'her own room', place: NEW, source: 'tracker', swipe: 0 }] } }];
     assert.deepEqual(presentAt(chat, 0, [n], env).map(p => p.id), ['hesk']);
     assert.deepEqual(presentAt(chat, 0, [n], baseEnv).map(p => p.id), [], 'the old base-only lookup lost her');
     assert.equal(foundEditOk(n, 'her own room', NEW, env).ok, true);
@@ -702,15 +702,15 @@ test("level '' requests keep the exact-room rule", () => {
 });
 test('a claimed person field that is not on the card is a warning', () => {
     const npc = { id: 'hesk', name: 'Hesk', line: 'stern', facts: ['hates rats'], memory: ['owes a favor'], relations: { player: { attitude: 'indifferent', reason: '' } }, effects: [], deep: { history: 'She runs the inn.' } };
-    assert.equal(claimResult(npc, { type: 'npc_fact', field: 'fact', text: 'hates rats' }), 'landed');
-    assert.equal(claimResult(npc, { type: 'npc_fact', field: 'fact', text: 'soaked' }), 'missed', 'facts are the only fact list (no temporary facts)');
-    assert.equal(claimResult(npc, { type: 'npc_fact', field: 'personality.summary', text: 'kinder' }), 'missed');
-    assert.equal(claimResult(npc, { type: 'npc_fact', field: 'fact', text: 'a new scar', pending: true }), 'waiting');
-    assert.equal(claimResult(npc, { type: 'npc_appearance', intent: 'magically young' }), 'missed');
-    assert.equal(claimResult({ ...npc, liveOps: [{ owner: 'o1', lasts: 60 }] }, { type: 'npc_appearance', owner: 'o1', lasts: 60, committed: { intent: 'magically young' } }), 'landed');
-    assert.equal(claimResult(npc, { type: 'npc_disposition', who: 'player', value: 'helpful' }), 'missed');
-    assert.equal(claimResult(npc, { type: 'npc_memory', note: 'owes a favor' }), 'landed');
-    const warns = claimWarnings(npc, [{ type: 'npc_fact', field: 'personality.summary', text: 'kinder' }, { type: 'npc_fact', field: 'fact', text: 'hates rats' }]);
+    assert.equal(claimResult(npc, { type: 'npc_fact', v: 2, field: 'fact', text: 'hates rats' }), 'landed');
+    assert.equal(claimResult(npc, { type: 'npc_fact', v: 2, field: 'fact', text: 'soaked' }), 'missed', 'facts are the only fact list (no temporary facts)');
+    assert.equal(claimResult(npc, { type: 'npc_fact', v: 2, field: 'personality.summary', text: 'kinder' }), 'missed');
+    assert.equal(claimResult(npc, { type: 'npc_fact', v: 2, field: 'fact', text: 'a new scar', pending: true }), 'waiting');
+    assert.equal(claimResult(npc, { type: 'npc_appearance', v: 2, intent: 'magically young' }), 'missed');
+    assert.equal(claimResult({ ...npc, liveOps: [{ owner: 'o1', lasts: 60 }] }, { type: 'npc_appearance', v: 2, owner: 'o1', lasts: 60, committed: { intent: 'magically young' } }), 'landed');
+    assert.equal(claimResult(npc, { type: 'npc_disposition', v: 2, who: 'player', value: 'helpful' }), 'missed');
+    assert.equal(claimResult(npc, { type: 'npc_memory', v: 2, note: 'owes a favor' }), 'landed');
+    const warns = claimWarnings(npc, [{ type: 'npc_fact', v: 2, field: 'personality.summary', text: 'kinder' }, { type: 'npc_fact', v: 2, field: 'fact', text: 'hates rats' }]);
     assert.deepEqual(warns, ['Warning: a person update for Hesk did not land on the card.']);
 });
 }

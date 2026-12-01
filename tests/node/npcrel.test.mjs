@@ -11,27 +11,27 @@ const fold = chat => framesOf(chat, chat.length - 1, [HESK]).at(-1).get('hesk');
 
 test('rel: unmet until the first engagement, which sets met and moves unknown to indifferent', () => {
     assert.deepEqual(relOf(fold([bot()])), { state: 'unmet', at: null, by: '' });
-    const h = fold([bot(), bot([{ type: 'npc_memory', id: 'hesk', note: 'Joe asked about rooms.' }])]);
+    const h = fold([bot(), bot([{ type: 'npc_memory', v: 2, id: 'hesk', note: 'Joe asked about rooms.' }])]);
     assert.deepEqual(h.rel.player, { state: 'met', at: 1, by: 'memory' });
     assert.deepEqual(h.disposition.player, { value: 'indifferent', reason: 'just met' });
     const f = fold([bot([], { [NPC_FLAG_KEY]: [{ swipe: 0, names: ['Hesk'] }] })]);
     assert.deepEqual(f.rel.player, { state: 'met', at: 0, by: 'npc flag' });
-    const d = fold([bot([{ type: 'npc_disposition', id: 'hesk', value: 'friendly', reason: 'tipped well' }])]);
+    const d = fold([bot([{ type: 'npc_disposition', v: 2, id: 'hesk', value: 'friendly', reason: 'tipped well' }])]);
     assert.equal(d.rel.player.by, 'disposition');
-    assert.equal(fold([bot([{ type: 'npc_follow', id: 'hesk' }])]).rel.player.state, 'met');
+    assert.equal(fold([bot([{ type: 'npc_follow', v: 2, id: 'hesk' }])]).rel.player.state, 'met');
 });
 
 test('rel: the #95 name tools write named; automatic changes never go back; only a player edit does', () => {
-    const named = [bot([{ type: 'npc_name', id: 'hesk', who: 'player', source: 'bracket' }]), bot([{ type: 'npc_memory', id: 'hesk', note: 'Joe paid.' }])];
+    const named = [bot([{ type: 'npc_name', v: 2, id: 'hesk', who: 'player', source: 'bracket' }]), bot([{ type: 'npc_memory', v: 2, id: 'hesk', note: 'Joe paid.' }])];
     const h = fold(named);
     assert.deepEqual(h.rel.player, { state: 'named', at: 0, by: 'name bracket' });
     assert.deepEqual(knows(h), { known: true, reason: 'known: name bracket' });
-    named.push(bot([{ type: 'npc_rel', id: 'hesk', who: 'player', state: 'met' }]));
+    named.push(bot([{ type: 'npc_rel', v: 2, id: 'hesk', who: 'player', state: 'met' }]));
     assert.deepEqual(fold(named).rel.player, { state: 'met', at: 2, by: 'player edit' });
     assert.equal(knows(fold(named)).known, false);
-    named.push(bot([{ type: 'npc_rel', id: 'hesk', state: 'bogus' }]));
+    named.push(bot([{ type: 'npc_rel', v: 2, id: 'hesk', state: 'bogus' }]));
     assert.equal(fold(named).rel.player.state, 'met', 'unknown state ignored');
-    assert.match(stampSummary({ type: 'npc_rel', id: 'hesk', state: 'unmet' }, 'Hesk'), /The player set Hesk to hasn't met/);
+    assert.match(stampSummary({ type: 'npc_rel', v: 2, id: 'hesk', state: 'unmet' }, 'Hesk'), /The player set Hesk to hasn't met/);
 });
 
 test('rel: /ws-know arguments', () => {

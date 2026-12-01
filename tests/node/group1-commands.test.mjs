@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { RIVERTON, TAVERN, copytree, tmpPath, write, clientDir, isTrackerCall } from './helpers.mjs';
 import { makeDoc } from './fakedom.mjs';
+import { createStamp } from './fixtures/hesk.v2.mjs';
 
 class Chan {
     static all = [];
@@ -36,6 +37,7 @@ const cmds = {};
 }
 const ext = await import('../../extension/index.js');
 const NPC = await import('../../extension/npc.mjs');
+const NPC_SHARED = await import('../../plugin/shared/npc.mjs');
 const scene = await import('../../extension/scene.mjs');
 const MV = await import('../../extension/movement.mjs');
 const GEN = await import('../../extension/generations.mjs');
@@ -405,7 +407,7 @@ async function notFoundFor(c, rec, id, name) {
 test('identity: a known name gets "<name> is the landlady of the Drowned Rat." right after the not-found line; unknown name gets none and no real name', async () => {
     {
         const { c, rec } = boot({ time: '08:00' });
-        c.chat[0].extra[NPC_KEY] = [{ type: 'npc_name', id: 'hesk', who: 'player', source: 'bracket' }];
+        c.chat[0].extra[NPC_KEY] = [{ type: 'npc_name', v: 2, id: 'hesk', who: 'player', source: 'bracket' }];
         const lines = await notFoundFor(c, rec, 'hesk', 'Hesk');
         const i = lines.findIndex(l => /looked for Hesk and did not find them/.test(l));
         assert.ok(i >= 0, lines.join('\n'));
@@ -419,30 +421,33 @@ test('identity: a known name gets "<name> is the landlady of the Drowned Rat." r
         assert.doesNotMatch(lines.join('\n'), /Hesk/);
     }
 });
-test('identity: a saved job spot beats "Is at"; offmap job text; no pick takes the top "Is at" building; neither is the bare label; no doubled "of X"; no label, no line', async () => {
-    const make = (id, name, as, extra = []) => [{ type: 'npc_create', id, name, line: 'a local', ...(as ? { unknownAs: as } : {}), facts: [] }, { type: 'npc_name', id, who: 'player', source: 'bracket' }, ...extra];
-    const sched = (id, job) => ({ type: 'npc_schedule', id, schedule: [], pick: { pattern: 'works', job, job_activity: 'working', home: null, favorites: [] } });
+test('identity: the work place is read from the schedule entries (workPlaceOf); offmap job text; neither is the bare label; no doubled "of X"; no label, no line; an authored role is used as written', async () => {
+    // v2 (LD-7 M1): no pick on a kept stamp and no job key; the entries a pick expands to carry the work place.
+    const make = (id, name, as, extra = [], flat = {}) => [createStamp(id, { name, gist: 'a local', ...(as ? { unknownAs: as } : {}), ...flat }), { type: 'npc_name', v: 2, id, who: 'player', source: 'bracket' }, ...extra];
+    const sched = (id, job, area = false) => ({ type: 'npc_schedule', v: 2, id, schedule: NPC_SHARED.expandPattern({ pattern: 'day shift', job, job_activity: 'working', home: null, favorites: [], ...(area ? { job_area: true } : {}) }) });
     const cases = [
-        ['ada', 'Ada', 'the cook', [sched('ada', 'riverton:general_store/shop')], /^Ada is the cook of Marlow's General Store\.$/],
-        ['bo', 'Bo', 'the porter', [sched('bo', 'offmap: the docks')], /^Bo is the porter of the docks\.$/],
-        ['cy', 'Cy', 'the Drowned Rat\'s potboy', [sched('cy', 'riverton:drowned_rat/cellar')], /^Cy is the Drowned Rat's potboy\.$/],
-        ['di', 'Di', 'the drifter', [], /^Di is the drifter\.$/],
-        ['ed', 'Ed', '', [], null],
+        ['ada', 'Ada', 'the cook', [sched('ada', 'riverton:general_store/shop')], {}, /^Ada is the cook of Marlow's General Store\.$/],
+        ['bo', 'Bo', 'the porter', [sched('bo', 'offmap: the docks')], {}, /^Bo is the porter of the docks\.$/],
+        ['cy', 'Cy', 'the Drowned Rat\'s potboy', [sched('cy', 'riverton:drowned_rat/cellar')], {}, /^Cy is the Drowned Rat's potboy\.$/],
+        ['di', 'Di', 'the drifter', [], {}, /^Di is the drifter\.$/],
+        ['ed', 'Ed', '', [], {}, null],
+        ['fy', 'Fy', 'the stranger', [sched('fy', 'riverton:smithy', true)], { role: 'farrier' }, /^Fy is the farrier of Brask's Smithy\.$/],
+        ['gil', 'Gil', '', [sched('gil', 'riverton:smithy', true)], { role: 'a farrier' }, /^Gil is a farrier of Brask's Smithy\.$/],
     ];
-    for (const [id, name, as, extra, want] of cases) {
+    for (const [id, name, as, extra, flat, want] of cases) {
         const { c, rec } = boot({ time: '10:00' });
-        c.chat[0].extra[NPC_KEY] = make(id, name, as, extra);
+        c.chat[0].extra[NPC_KEY] = make(id, name, as, extra, flat);
         const lines = await notFoundFor(c, rec, id, name);
         const i = lines.findIndex(l => l.includes(`looked for ${name} and did not find them`));
         assert.ok(i >= 0, `${id}: ${lines.join(' | ')}`);
-        if (want) assert.match(lines[i + 1] ?? '', want, id);
+        if (want) assert.match(lines[i + 1] ?? '', want, `${id}: ${lines[i + 1]}`);
         else assert.equal(lines[i + 1], undefined, `${id}: no unknownAs, no identity line`);
     }
-    // A saved card with "Is at" entries (Hesk: the common room is high importance) and no pick: that building.
+    // Hesk's authored role already says where: a schedule edit to another work place adds no second "of X".
     const { c, rec } = boot({ time: '08:00' });
-    c.chat[0].extra[NPC_KEY] = [{ type: 'npc_name', id: 'hesk', who: 'player', source: 'bracket' }, sched('hesk', 'offmap: the smithy')];
+    c.chat[0].extra[NPC_KEY] = [{ type: 'npc_name', v: 2, id: 'hesk', who: 'player', source: 'bracket' }, sched('hesk', 'offmap: the smithy')];
     const lines = await notFoundFor(c, rec, 'hesk', 'Hesk');
-    assert.ok(lines.includes('Hesk is the landlady of the smithy.'), `the job spot beats the "Is at" inn: ${lines.join(' | ')}`);
+    assert.ok(lines.includes('Hesk is the landlady of the Drowned Rat.'), lines.join(' | '));
 });
 
 // ---------------------------------------------------------------- hide mechanism

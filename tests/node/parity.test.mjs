@@ -85,7 +85,7 @@ test('both expiry orders and an earlier lasting removal recompute without that c
 });
 
 test('a lasting baseline replacement is one replay step and a temp does not enter the lasting result', () => {
-    const base = makeOwner({ type: 'npc_baseline', kind: 'baseline', id: 'hesk', field: 'body', text: 'broader shoulders', start: 0, lasts: null, message: 'm', swipe: 0 });
+    const base = makeOwner({ type: 'npc_baseline', v: 2, kind: 'baseline', id: 'hesk', field: 'body', text: 'broader shoulders', start: 0, lasts: null, message: 'm', swipe: 0 });
     base.committed = { kind: 'baseline', field: 'body', text: 'broader shoulders' };
     base.contentId = 'c_base';
     base.candidate = null;
@@ -126,9 +126,9 @@ test('discard during fill leaves the committed owner, and an expired candidate c
 
 test('player undo of the only name stamp drops named; a second memory keeps met; appearance expiry does not', () => {
     const chat = [{ mes: 'b', swipe_id: 0, extra: { worldscrawl_mid: 'x', worldscrawl_npc: [
-        { type: 'npc_name', id: 'hesk', who: 'player', swipe: 0, owner: 'n1', identity: { owner: 'n1', message: 'x', swipe: 0, npc: 'hesk', domain: 'npc_name', chat: 'c' }, decisionRev: 1 },
-        { type: 'npc_memory', id: 'hesk', note: 'she promised a room', swipe: 0, owner: 'mem1', identity: { owner: 'mem1', message: 'x', swipe: 0, npc: 'hesk', domain: 'npc_memory', chat: 'c' }, decisionRev: 1 },
-        { type: 'npc_memory', id: 'hesk', note: 'she laughed', swipe: 0, owner: 'mem2', identity: { owner: 'mem2', message: 'x', swipe: 0, npc: 'hesk', domain: 'npc_memory', chat: 'c' }, decisionRev: 1 },
+        { type: 'npc_name', v: 2, id: 'hesk', who: 'player', swipe: 0, owner: 'n1', identity: { owner: 'n1', message: 'x', swipe: 0, npc: 'hesk', domain: 'npc_name', chat: 'c' }, decisionRev: 1 },
+        { type: 'npc_memory', v: 2, id: 'hesk', note: 'she promised a room', swipe: 0, owner: 'mem1', identity: { owner: 'mem1', message: 'x', swipe: 0, npc: 'hesk', domain: 'npc_memory', chat: 'c' }, decisionRev: 1 },
+        { type: 'npc_memory', v: 2, id: 'hesk', note: 'she laughed', swipe: 0, owner: 'mem2', identity: { owner: 'mem2', message: 'x', swipe: 0, npc: 'hesk', domain: 'npc_memory', chat: 'c' }, decisionRev: 1 },
     ] } }];
     const named = npcAt(chat, 0, cast, 'hesk');
     assert.equal(named.rel.player.state, 'named');
@@ -138,7 +138,7 @@ test('player undo of the only name stamp drops named; a second memory keeps met;
     decideNpc(chat, chat[0].extra.worldscrawl_npc[0].identity, chat[0].extra.worldscrawl_npc[0].decisionRev, 'undo', {});
     const still = npcAt(chat, 0, cast, 'hesk');
     assert.equal(still.rel.player.state, 'met');
-    chat[0].extra.worldscrawl_npc.push({ type: 'npc_appearance', id: 'hesk', owner: 'app', swipe: 0, start: 0, lasts: 60, contentId: 'capp', candidate: null, identity: { owner: 'app', message: 'x', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, decisionRev: 1, committed: { kind: 'appearance', intent: 'taller', fields: 'body', layer: { body: 'a towering woman' } } });
+    chat[0].extra.worldscrawl_npc.push({ type: 'npc_appearance', v: 2, id: 'hesk', owner: 'app', swipe: 0, start: 0, lasts: 60, contentId: 'capp', candidate: null, identity: { owner: 'app', message: 'x', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, decisionRev: 1, committed: { kind: 'appearance', intent: 'taller', fields: 'body', layer: { body: 'a towering woman' } } });
     const during = npcAt(chat, 0, cast, 'hesk', () => ({ elapsed: 0 }));
     assert.equal(during.body, 'a towering woman');
     assert.equal(during.rel.player.state, 'met');
