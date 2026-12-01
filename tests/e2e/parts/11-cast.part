@@ -225,9 +225,9 @@
     await cw.locator('.cast-edit:not([disabled])').click();
     await cw.waitForTimeout(200);
     const factCtl = await cw.locator('.cf-row[data-field="facts"]').evaluate(r => [...r.querySelectorAll('input, select, textarea')].map(e => `${e.tagName}|${e.type || ''}|${e.className}|${e.name || ''}|${e.placeholder || ''}`));
-    check('the Cast editor fact row has no duration control', factCtl.length === 1 && /^TEXTAREA/.test(factCtl[0]) && !/lasts|duration|hour|minute/i.test(factCtl.join(' ')), JSON.stringify(factCtl));
-    const factBox = cw.locator('.cf-row[data-field="facts"] textarea');
-    await factBox.fill(((await factBox.inputValue()) + '\nkeeps a cudgel under the bar').trim());
+    check('the Cast editor fact rows have no duration control (a text and a core box each)', factCtl.length > 0 && factCtl.every(x => /^INPUT\|text\|pf-input cf-facts-text\|/.test(x) || /^INPUT\|checkbox\|cf-facts-core\|/.test(x)) && !/lasts|duration|hour|minute/i.test(factCtl.join(' ')), JSON.stringify(factCtl));
+    await cw.locator('.cf-row[data-field="facts"] .cf-addfacts').click();
+    await cw.locator('.cf-row[data-field="facts"] .cf-facts-text').last().fill('keeps a cudgel under the bar');
     await cw.evaluate(() => { const post = BroadcastChannel.prototype.postMessage; window.__wsPost = post; BroadcastChannel.prototype.postMessage = function (d) { return post.call(this, d?.type === 'npc_chat_edit' ? { ...d, stamps: (d.stamps ?? []).map(s => (s.type === 'npc_fact' ? { ...s, lasts: 180 } : s)) } : d); }; });
     await cw.locator('.cast-save').click();
     await cw.locator('.cast-review .cast-confirm').click();

@@ -192,7 +192,7 @@
         return { creates: ch.flatMap(x => x.extra?.worldscrawl_npc ?? []).filter(s => s.type === 'npc_create' && s.record?.name === 'Maren').length,
             lines: [...document.querySelectorAll('.worldscrawl_npcchange')].filter(e => /Maren remembered/.test(e.textContent)).length,
             // Remember also writes her daily pattern (the day shift picked above) and a stay where she was met: one note each.
-            sched: [...document.querySelectorAll('.worldscrawl_npcchange')].filter(e => /Maren: schedule — Day shift at the grinding yard by the mill/.test(e.textContent)).length,
+            sched: [...document.querySelectorAll('.worldscrawl_npcchange')].filter(e => /Maren: schedule — works at the grinding yard by the mill/.test(e.textContent)).length,
             stay: [...document.querySelectorAll('.worldscrawl_npcchange')].filter(e => /Maren stays/.test(e.textContent)).length,
             decided: Object.entries(m?.extra?.worldscrawl_decided ?? {}).filter(([k]) => k.startsWith('remember_')).map(([, d]) => d.action), pendingLeft: !!document.querySelector('.worldscrawl_remembercard.worldscrawl_pending'), res };
     });
