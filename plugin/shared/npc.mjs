@@ -53,12 +53,12 @@ export function gistKeyOfTarget(target) {
 
 /**
  * The words a gistFrom key stands for in an appearance (a fallback Looks line, and the suggester): a field's text, or a feature's.
- * build reads build_detail's first clause, else "<build> build"; size reads "<size> size"; marks read each mark's first clause.
+ * build reads "<build> build" then build_detail's first clause; size reads "<size> size"; marks read each mark's first clause.
  */
 export function gistFieldText(appearance, key, clause = x => x) {
     const a = appearance ?? {};
     if (a.features && Object.prototype.hasOwnProperty.call(a.features, key)) return clause(featureTextOf(a.features[key])); // a feature of that name wins
-    if (key === 'build') return clause(String(a.build_detail ?? '')) || (a.build ? `${a.build} build` : '');
+    if (key === 'build') return [a.build ? `${a.build} build` : '', clause(String(a.build_detail ?? ''))].filter(Boolean).join(', ');
     if (key === 'size') return a.size ? `${a.size} size` : '';
     if (key === 'marks') return (Array.isArray(a.marks) ? a.marks : []).map(m => clause(String(m?.text ?? ''))).filter(Boolean).join(', ');
     if (key === 'age' || key === 'gait') return clause(String(a[key] ?? ''));

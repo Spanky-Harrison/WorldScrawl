@@ -435,7 +435,7 @@ export function castPanel(doc, io) {
                         cb.checked = selected.has(k);
                         cb.addEventListener('change', () => {
                             gistFromDirty = true;
-                            f.gistFrom = [...box.querySelectorAll('input[type=checkbox]')].filter(x => x.checked).map(x => x.getAttribute('data-key'));
+                            f.gistFrom = [...box.querySelectorAll('.cf-gistfrom-cb')].filter(x => x.checked).map(x => x.getAttribute('data-key'));
                             check();
                         });
                         return $('label', { class: 'cf-check cf-gistfrom-key' }, cb, ` ${k}`);
