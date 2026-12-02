@@ -1,8 +1,8 @@
 // The cast browser and editor's data side (pure, no DOM): the list (cast files plus people created in play), search and
 // filters, the editor form <-> cast record, inline validation, the in-play view's rows, and the map's NPC markers.
 // The server validates again on save (plugin/npc.mjs validateRecord); these checks are for showing problems inline.
-import { BUILDS, CAPS, NPC_ID, SIZES, authorRecord, exportRecord, isNowhere, mightTable, normName, parseHm, parseMightOption, suggestGistFrom, windowsOverlap } from '../shared/npc.mjs';
-export { suggestGistFrom };
+import { BUILDS, CAPS, GIST_FIELDS, NPC_ID, RESERVED_FEATURE_KEYS, SIZES, authorRecord, exportRecord, gistKeyOfTarget, isNowhere, mightTable, normName, parseHm, parseMightOption, renameGistKey, suggestGistFrom, windowsOverlap } from '../shared/npc.mjs';
+export { suggestGistFrom, renameGistKey };
 import * as C from '../shared/cards.mjs';
 export const DISPOSITIONS = ['hostile', 'unfriendly', 'indifferent', 'friendly', 'helpful'];
 export const IMPORTANCE = ['low', 'normal', 'high'];
@@ -124,7 +124,7 @@ export function formFromRecord(rec = null) {
         pronouns: s(raw.pronouns), kind: s(raw.kind), role: s(ident.role), gist: s(ident.gist),
         looks: s(app.gist), age: s(app.age), size: s(app.size), height: Number.isInteger(app.height) ? String(app.height) : s(app.height), build: s(app.build), build_detail: s(app.build_detail), gait: s(app.gait),
         features: Object.entries(isObjF(app.features) ? app.features : {}).map(([key, v]) => ({ key, text: typeof v === 'string' ? v : s(v?.text), ...(isObjF(v) && s(v.at) ? { at: s(v.at) } : {}) })),
-        marks: (Array.isArray(app.marks) ? app.marks : []).map(m => ({ id: s(m?.id), at: s(m?.at), text: s(m?.text), ...(s(m?.hint) ? { hint: s(m.hint) } : {}) })),
+        marks: (Array.isArray(app.marks) ? app.marks : []).map(m => ({ id: s(m?.id), at: Array.isArray(m?.at) ? m.at.filter(z => typeof z === 'string' && z.trim()).map(z => z.trim()) : [], text: s(m?.text), ...(s(m?.where) ? { where: s(m.where) } : {}), ...(s(m?.hint) ? { hint: s(m.hint) } : {}) })),
         gistFrom: Array.isArray(app.gistFrom) ? app.gistFrom.map(String) : [],
         body: s(app.notes),
         worn: (Array.isArray(outfit.worn) ? outfit.worn : []).map(itemRow), carried: (Array.isArray(outfit.carried) ? outfit.carried : []).map(itemRow), outfit: s(outfit.note),
@@ -238,9 +238,11 @@ export function recordFromForm(f, ctx = {}) {
     const features = {};
     for (const r of f.features ?? []) if (s(r.key) && s(r.text)) features[s(r.key)] = r.at ? { text: s(r.text), at: s(r.at) } : s(r.text);
     if (Object.keys(features).length) app.features = features;
-    const marks = (f.marks ?? []).filter(m => s(m.text)).map(m => ({ ...(s(m.id) ? { id: s(m.id) } : {}), ...(s(m.at) ? { at: s(m.at) } : {}), text: s(m.text), ...(s(m.hint) ? { hint: s(m.hint) } : {}) }));
+    const marks = (f.marks ?? []).filter(m => s(m.text)).map(m => ({ ...(s(m.id) ? { id: s(m.id) } : {}), ...((m.at ?? []).length ? { at: [...m.at] } : {}), ...(s(m.where) ? { where: s(m.where) } : {}), text: s(m.text), ...(s(m.hint) ? { hint: s(m.hint) } : {}) }));
     if (marks.length) app.marks = marks;
-    if ((f.gistFrom ?? []).length) app.gistFrom = [...f.gistFrom];
+    // Written from: a renamed or removed feature never leaves its old key behind; a field name (age, notes…) always stays valid.
+    const gistFrom = (f.gistFrom ?? []).filter(k => GIST_FIELDS.includes(k) || features[k] !== undefined);
+    if (gistFrom.length) app.gistFrom = gistFrom;
     if (s(f.body)) app.notes = s(f.body);
     if (Object.keys(app).length) out.appearance = app;
     const outfit = {};
@@ -314,7 +316,7 @@ export function formProblems(f, { places = null, ids = new Set(), resolve = null
     if (s(f.build) && !BUILDS.includes(s(f.build))) p.build = `One of ${BUILDS.join(', ')}.`;
     if (s(f.height) && !(/^\d+$/.test(s(f.height)) && Number(s(f.height)) <= CAPS.height)) p.height = 'Whole inches, like 71.';
     (f.features ?? []).forEach((r, i) => { if (s(r.text) && !s(r.key)) p[`features.${i}.key`] = 'Which feature (hair, eyes, …)?'; });
-    (f.marks ?? []).forEach((m, i) => { if (!s(m.text) && (s(m.at) || s(m.id))) p[`marks.${i}.text`] = 'What does the mark look like?'; });
+    (f.marks ?? []).forEach((m, i) => { if (!s(m.text) && ((m.at ?? []).length || s(m.id) || s(m.where))) p[`marks.${i}.text`] = 'What does the mark look like?'; });
     (f.worn ?? []).forEach((r, i) => { if (!s(r.garment) && !s(r.text) && ['color', 'material', 'note'].some(k => s(r[k]))) p[`worn.${i}.garment`] = 'Name the garment.'; });
     (f.carried ?? []).forEach((r, i) => { if (!s(r.garment) && !s(r.text) && s(r.where)) p[`carried.${i}.text`] = 'What do they carry?'; });
     (f.secrets ?? []).forEach((x, i) => { if (s(x.cover) && !s(x.text)) p[`secrets.${i}.text`] = 'What is the secret?'; });
@@ -358,6 +360,9 @@ export function formWarnings(f, { resolve = null, baseMode = false } = {}) {
     const w = {};
     const rows = f.schedule ?? [];
     const add = (i, m) => { const k = `schedule.${i}.warn`; w[k] = w[k] ? `${w[k]} ${m}` : m; };
+    // A feature named like a field (build, age, notes…) wins that name in Written from, which shadows the field; the validator says the same on save.
+    const clash = (f.features ?? []).map(r => String(r.key ?? '').trim()).filter(k => RESERVED_FEATURE_KEYS.includes(k));
+    if (clash.length) w['features.warn'] = `${[...new Set(clash)].join(', ')} ${new Set(clash).size > 1 ? 'are' : 'is'} also a field name. In Written from the name means the feature, not the field. Rename the feature to keep both.`;
     rows.forEach((e, i) => {
         if (e.kind !== 'might') return;
         const opts = splitOptions(e.options).filter(o => o.text && !isNowhere(o.text));
@@ -435,11 +440,13 @@ function factLabels(play, fields) {
     const want = new Set(fields);
     return onStamps(play).filter(s => s.type === 'npc_fact' && want.has(s.field || 'fact')).map(s => `message #${s.msg}`);
 }
+/** Where a mark is, for reading: its zone ids (a model-written mark has plain words in `where` instead). */
+const markWhere = m => (Array.isArray(m?.at) && m.at.length ? m.at.join(', ') : String(m?.where ?? ''));
 const stampTarget = s => s.committed?.target || s.target || '';
 function targetTouchesField(target, field) {
     const t = String(target ?? '');
     if (t === 'appearance' || t === 'full') return true; // a full-scope rewrite touches every folded field
-    if (field === 'looks') return t === 'appearance.gist' || t.startsWith('appearance.features.') || t === 'appearance.age' || t === 'appearance.build';
+    if (field === 'looks') return t === 'appearance.gist' || !!gistKeyOfTarget(t); // a feature, or age, build (and its detail), size, gait, marks or notes
     if (field === 'body') return t === 'appearance.notes' || t.startsWith('appearance.');
     if (field === 'outfit') return t === 'outfit.note' || t.startsWith('outfit.');
     return false;
@@ -541,7 +548,7 @@ export function resolvedCard(rec, play) {
     const plain = (label, value) => { if (value) rows.push({ key: label, value, source: fieldSource(play, file, value, value) }); };
     plain('Age', a.age); plain('Size', a.size); plain('Height', a.height != null && a.height !== '' ? `${a.height} in` : ''); plain('Build', [a.build, a.build_detail].filter(Boolean).join(', ')); plain('Gait', a.gait);
     plain('Features', Object.entries(a.features ?? {}).map(([k, v]) => `${k}: ${typeof v === 'string' ? v : v?.text ?? ''}`).join('; '));
-    plain('Marks', (a.marks ?? []).map(m => `${m.text}${m.at ? ` (${m.at})` : ''}`).join('; '));
+    plain('Marks', (a.marks ?? []).map(m => `${m.text}${markWhere(m) ? ` (${markWhere(m)})` : ''}`).join('; '));
     const itemText = x => [x.color, x.material, x.garment ?? x.text].filter(Boolean).join(' ') + (x.note ? ` (${x.note})` : '') + (x.where ? ` ${x.where}` : '');
     plain('Worn', (src.worn ?? []).map(itemText).join('; '));
     plain('Carried', (src.carried ?? []).map(itemText).join('; '));

@@ -295,3 +295,17 @@ svg .npcmark { cursor: pointer; }
 .cast-sched li.src-chat { color: var(--accent, #6cf); }
 .cast-sched li.current { font-weight: 600; }
 .cast-sched .cast-schednote { font-style: italic; }
+/* The paper-doll area picker (paperdoll.mjs): front and back figures, one clickable shape per body zone. */
+.paperdoll { display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--SmartThemeBorderColor); border-radius: 6px; padding: 6px; margin: 4px 0; }
+.paperdoll .pd-regions, .paperdoll .pd-bar { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.paperdoll .pd-region.on, .paperdoll .pd-zonelist .pd-zone.on { background: var(--SmartThemeQuoteColor, #3a7bd5); color: #fff; }
+.paperdoll .pd-region.some { outline: 1px dashed var(--SmartThemeQuoteColor, #3a7bd5); }
+.paperdoll .pd-figures { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+.paperdoll .pd-view { display: flex; flex-direction: column; align-items: center; }
+.paperdoll .pd-figure { max-width: 100%; height: auto; }
+.paperdoll .pd-zone { cursor: pointer; outline: none; }
+.paperdoll .pd-figure .pd-zone > :not(title) { fill: rgba(128, 128, 128, .22); stroke: var(--SmartThemeBorderColor, #888); stroke-width: .8; }
+.paperdoll .pd-figure .pd-zone:hover > :not(title), .paperdoll .pd-figure .pd-zone:focus > :not(title) { fill: rgba(224, 160, 48, .45); }
+.paperdoll .pd-figure .pd-zone.on > :not(title) { fill: var(--SmartThemeQuoteColor, #3a7bd5); }
+.paperdoll .pd-zonegroup { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; }
+.castform .cf-zones { display: flex; flex-direction: column; gap: 3px; }
