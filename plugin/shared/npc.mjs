@@ -109,7 +109,7 @@ export function mergeFullMarks(existing, answered) {
         const text = String(m.text ?? '').trim();
         if (!text) continue;
         const where = typeof m.where === 'string' && m.where.trim() ? m.where.trim().slice(0, CAPS.where) : '';
-        const prev = typeof m.id === 'string' ? old.get(m.id) : null;
+        const prev = typeof m.id === 'string' && !used.has(m.id.trim()) ? old.get(m.id.trim()) : null; // a repeated id is a new mark, not the old one's zones twice
         let id = typeof m.id === 'string' && m.id.trim() ? m.id.trim() : '';
         if (!id || used.has(id)) id = `mk_${out.length + 1}`;
         while (used.has(id)) id += '_';
