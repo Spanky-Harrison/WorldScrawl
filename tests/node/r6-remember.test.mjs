@@ -111,7 +111,7 @@ for (const [what, bad] of Object.entries(BAD)) {
         const { c, calls, doc, card } = await rememberCard({ remember: n => (n <= 2 ? bad : FULL) });
         assert.equal(calls.remember.length, 2, 'two tries');
         failedCard(remEl(doc), what);
-        assert.deepEqual(card().proposal, { name: 'Maren', failed: true });
+        assert.equal(card().proposal.failed, true); assert.equal(card().proposal.name, 'Maren'); assert.ok(card().proposal.reason, 'the failure keeps its reason');
         assert.ok(callNotes(c.chat[1]).some(n => /remember/.test(n.kind) && n.status === 'failed'), 'the call note says failed');
         assert.equal(stampsOf(c.chat[1], 'npc_create').length, 0);
         byText(remEl(doc), 'Check again').click();
@@ -142,7 +142,7 @@ test('R6 F3: Approve clicked while the answer is on its way, and the answer fail
     assert.doesNotMatch(remEl(doc).textContent, /Saving…/);
     const el = remEl(draw([0, 1]));
     failedCard(el, 'after a failed Approve, drawn again');
-    assert.ok(toasts.some(([k, t]) => k === 'warning' && t === "WorldScrawl: could not prepare Maren's card, so nothing was saved. Use Check again on the card."), JSON.stringify(toasts));
+    assert.ok(toasts.some(([k, t]) => k === 'warning' && t === "WorldScrawl: could not prepare Maren's card, so nothing was saved. Use the retry button on the card."), JSON.stringify(toasts));
     assert.ok(!toasts.some(([k]) => k === 'success'), 'no "remembered" toast');
     // Check again, then Approve: saved for real.
     byText(el, 'Check again').click();
@@ -162,7 +162,7 @@ test('R6 F3: Approve with no card drawn (keepRemember asks itself) and a failed 
     assert.equal(calls.remember.length, 2);
     const card = c.chat[1].extra[scene.REMEMBER_KEY];
     assert.equal(card.status, 'review');
-    assert.deepEqual(card.proposal, { name: 'Maren', failed: true });
+    assert.equal(card.proposal.failed, true); assert.equal(card.proposal.name, 'Maren'); assert.ok(card.proposal.reason, 'the failure keeps its reason');
     assert.equal(stampsOf(c.chat[1], 'npc_create').length, 0);
     failedCard(remEl(draw([0, 1])), 'no card drawn');
 });
@@ -171,7 +171,7 @@ test('R6 F3: Approve with no card drawn (keepRemember asks itself) and a failed 
 const { messageActivity } = await import('../../extension/activity.mjs');
 const failedReasons = c => callNotes(c.chat[1]).filter(n => /^remember/.test(n.kind) && n.status === 'failed').map(n => n.reason);
 const CAUSES = {
-    'cut off': /^no usable person: cut off \(the reply stopped before its JSON closed\)$/,
+    'cut off': /^no usable person: cut off \(the reply stopped before its JSON closed\) — answer began "\{"name":"Maren"/,
     'not JSON': /^no usable person: not JSON \("Maren is a knife-grinder\."\)$/,
     empty: /^no usable person: empty answer$/,
     'model error': /^no usable person: the call failed \(the server is down\)$/,
@@ -188,14 +188,15 @@ for (const [what, bad] of Object.entries(BAD)) {
 }
 test('R8: a Remember answer that is JSON without a name and a line says so', async () => {
     const { c } = await rememberCard({ remember: () => JSON.stringify({ name: 'Maren', personality: {} }) });
-    assert.deepEqual(failedReasons(c), ['no usable person: no name or no identity.gist in the JSON']);
+    assert.deepEqual(failedReasons(c), ['no usable person: no name or no identity.gist in the JSON — answer began "{"name":"Maren","personality":{}}"']);
 });
-test('R8: a Remember call that times out says so (the side-call timer, shortened)', async () => {
+test('R8: a Remember call that times out says so (the 180 s Remember timer, shortened)', async () => {
     const real = globalThis.setTimeout;
-    globalThis.setTimeout = (fn, ms, ...a) => real(fn, ms === 60000 ? 5 : ms, ...a);
+    globalThis.setTimeout = (fn, ms, ...a) => real(fn, ms === 180000 ? 5 : ms, ...a);
     try {
-        const { c } = await rememberCard({ remember: () => new Promise(() => {}) });
-        assert.deepEqual(failedReasons(c), ['no usable person: timed out (no answer in time)']);
+        const { c, calls } = await rememberCard({ remember: () => new Promise(() => {}) });
+        assert.equal(calls.remember.length, 1, 'one call: no second try after a timeout');
+        assert.deepEqual(failedReasons(c), ["no usable person: the model didn't answer within 3 minutes (timed out)"]);
     } finally { globalThis.setTimeout = real; }
 });
 test('R8: Approve on a failed answer keeps the toast as it was, and the note names the cause', async () => {
@@ -204,6 +205,164 @@ test('R8: Approve on a failed answer keeps the toast as it was, and the note nam
     reply(c, 'Maren, the knife-grinder, works the wheel by the fire.');
     await scene.offerRemember(c.chat[1], 'Maren');
     await scene.keepRemember(1);
-    assert.ok(toasts.some(([k, t]) => k === 'warning' && t === "WorldScrawl: could not prepare Maren's card, so nothing was saved. Use Check again on the card."), JSON.stringify(toasts));
+    assert.ok(toasts.some(([k, t]) => k === 'warning' && t === "WorldScrawl: could not prepare Maren's card, so nothing was saved. Use the retry button on the card."), JSON.stringify(toasts));
     assert.deepEqual(failedReasons(c), ['no usable person: empty answer']);
 });
+
+// ---- R9: Remember's own 180 s timeout, no automatic retry after a timeout, the failure says why, Retry with no timeout and
+// Cancel. The exact fenced answer a slow local model gave for Tessa (fixtures/tessa-remember.txt). The 60 s and 180 s timers
+// are shortened to 60 ms and 180 ms; an answer after 100 ms is "after 60 s but inside 180 s", one after 300 ms is "after 180 s".
+const TESSA = fs.readFileSync(new URL('./fixtures/tessa-remember.txt', import.meta.url), 'utf8');
+const realTimeout = globalThis.setTimeout;
+const sleep = ms => new Promise(r => realTimeout(r, ms));
+async function shortTimers(fn) {
+    globalThis.setTimeout = (f, ms, ...a) => realTimeout(f, ms === 180000 ? 180 : ms === 60000 ? 60 : ms, ...a);
+    try { return await fn(); } finally { globalThis.setTimeout = realTimeout; }
+}
+/** A model whose Remember answers are `answers[n]`: a delay then the text, or 'hang' (never), or 'held' (until release()). */
+function slowModel(c, answers) {
+    const m = { calls: [], signals: [], releases: [] };
+    c.generateRaw = async args => {
+        const p = String(args?.prompt ?? '');
+        if (!isRemember(p)) return /^Choose a daily pattern for /.test(p) ? JSON.stringify({ pattern: 'passing through', job: null, job_activity: null, home: null, favorites: [] }) : '{"place": null, "people": [], "wait": null}';
+        const n = m.calls.length; m.calls.push(args); m.signals.push(args.signal);
+        const a = answers[Math.min(n, answers.length - 1)];
+        if (a === 'hang') return new Promise(() => {});
+        if (a === 'held') return new Promise(r => { m.releases[n] = () => r(TESSA); });
+        await sleep(a);
+        return TESSA;
+    };
+    return m;
+}
+async function tessaCard(answers, then) {
+    return shortTimers(async () => {
+        const c = boot(), m = slowModel(c, answers);
+        const emitted = [];
+        c.eventTypes = { GENERATION_STOPPED: 'generation_stopped' };
+        c.eventSource = { on() {}, emit: async ev => { emitted.push(ev); } };
+        try {
+            reply(c, '"Delightful." Frankie will [remember] Tessa.');
+            await scene.offerRemember(c.chat[1], 'Tessa');
+            const doc = draw([0, 1]);
+            return await then({ c, m, doc, emitted, card: () => c.chat[1].extra[scene.REMEMBER_KEY], redraw: () => remEl(draw([0, 1])) });
+        } finally { c.eventTypes = {}; c.eventSource = { on() {} }; }
+    });
+}
+
+test('R9: the exact Tessa answer arriving after the old 60 s timer but inside 180 s: one call, a review card, Approve keeps her', async () => {
+    await tessaCard([100], async ({ c, m, doc, card }) => {
+        await flush(250);
+        assert.equal(m.calls.length, 1, 'one call');
+        assert.equal(remEl(doc).dataset.state, 'review');
+        assert.match(remEl(doc).textContent, /New person: Tessa — daughter of Hesk/);
+        assert.equal(card().proposal.got.name, 'Tessa');
+        byText(remEl(doc), 'Approve').click();
+        await flush(150);
+        assert.equal(card().status, 'kept');
+        assert.equal(stampsOf(c.chat[1], 'npc_create').length, 1);
+        assert.equal(stampsOf(c.chat[1], 'npc_create')[0].record.name, 'Tessa');
+        assert.equal(stampsOf(c.chat[1], 'npc_create')[0].v, 2);
+        assert.deepEqual(failedReasons(c), [], 'no failed note');
+    });
+});
+
+test('R9: no answer within 180 s: one call only (no automatic retry), the card says the model timed out, and offers Retry with no timeout', async () => {
+    await tessaCard(['hang'], async ({ c, m, doc, card }) => {
+        await flush(400);
+        assert.equal(m.calls.length, 1, 'exactly one call: a retry would only queue behind the first');
+        failedCardWith(remEl(doc), ['Retry with no timeout', 'Discard']);
+        assert.match(remEl(doc).textContent, /Could not prepare the card\. The model didn't answer within 3 minutes \(timed out\)\./);
+        assert.equal(card().proposal.timedOut, true);
+        assert.deepEqual(failedReasons(c), ["no usable person: the model didn't answer within 3 minutes (timed out)"]);
+        assert.equal(m.calls[0].responseLength, 1200);
+    });
+});
+
+test('R9: Retry with no timeout waits past 180 s and succeeds late; it turns into Cancel while it runs; a double click asks once', async () => {
+    await tessaCard(['hang', 300], async ({ c, m, doc, card, redraw }) => {
+        await flush(400);
+        const b = byText(remEl(doc), 'Retry with no timeout');
+        b.click(); b.click();
+        await flush(30);
+        const live = redraw();
+        assert.equal(live.dataset.state, 'working');
+        assert.deepEqual(btns(live), ['Cancel', 'Approve', 'Discard'], 'the retry button became Cancel');
+        assert.equal(m.calls.length, 2, 'the double click asked once');
+        assert.equal(scene.retryRemember(1), null, 'asking again while a call is running asks nothing');
+        await flush(500); // past the 180 ms (= 180 s) timer: still waiting, then the late answer lands
+        assert.equal(m.calls.length, 2);
+        const done = redraw();
+        assert.equal(done.dataset.state, 'review', 'the late answer made the card');
+        assert.equal(card().proposal.got.name, 'Tessa');
+        assert.equal(card().noTimeout, undefined);
+        byText(done, 'Approve').click();
+        await flush(150);
+        assert.equal(card().status, 'kept');
+        assert.equal(stampsOf(c.chat[1], 'npc_create').length, 1);
+    });
+});
+
+test('R9: Cancel aborts the request (its signal and the stop event), the card returns to failed with Retry, and the late answer is ignored', async () => {
+    await tessaCard(['hang', 'held'], async ({ c, m, doc, card, emitted, redraw }) => {
+        await flush(400);
+        byText(remEl(doc), 'Retry with no timeout').click();
+        await flush(30);
+        assert.equal(m.signals[1]?.aborted, false, 'the call carries a signal');
+        const cancel = byText(redraw(), 'Cancel');
+        cancel.click(); cancel.click();
+        await flush(60);
+        assert.equal(m.signals[1].aborted, true, 'the signal was aborted');
+        assert.deepEqual(emitted, ['generation_stopped'], 'SillyTavern was told to stop the one request, once');
+        const el = redraw();
+        failedCardWith(el, ['Retry with no timeout', 'Discard']);
+        assert.match(el.textContent, /You cancelled the request\./);
+        assert.equal(card().proposal.cancelled, true);
+        assert.equal(m.calls.length, 2);
+        // The model answers anyway, late: nothing changes.
+        m.releases[1]();
+        await flush(80);
+        assert.equal(card().proposal.got, undefined, 'the late answer was dropped');
+        assert.equal(remEl(draw([0, 1])).dataset.state, 'failed');
+        assert.equal(stampsOf(c.chat[1], 'npc_create').length, 0);
+        // Retry once more: it works (a third call).
+        byText(remEl(globalThis.document), 'Retry with no timeout').click();
+        await flush(30);
+        m.releases[2]?.();
+        await flush(80);
+        assert.equal(m.calls.length, 3);
+        assert.equal(remEl(draw([0, 1])).dataset.state, 'review');
+    });
+});
+
+test('R9: a Cancel pressed when nothing is running does nothing', async () => {
+    const { cancelCall, isOwnStop } = await import('../../extension/dig.mjs');
+    assert.equal(await cancelCall('remember:nothing'), false);
+    assert.equal(isOwnStop(), false);
+});
+
+test('R9: an error thrown before the model is asked leaves a visible note, a console line and a reason on the card', async () => {
+    const c = boot();
+    const calls = fakeModel(c);
+    ext.setPrompts({ prompts: PROMPTS.prompts.filter(e => e.id !== 'npc.remember') }); // the prompt piece is gone: the prompt cannot be built
+    const warns = [], realWarn = console.warn;
+    console.warn = (...a) => { warns.push(a.map(String).join(' ')); };
+    try {
+        reply(c, 'Maren, the knife-grinder, works the wheel by the fire.');
+        await scene.offerRemember(c.chat[1], 'Maren');
+        const doc = draw([0, 1]);
+        await flush(80);
+        assert.equal(calls.remember.length, 0, 'the model was never asked');
+        failedCard(remEl(doc), 'a thrown error');
+        assert.match(remEl(doc).textContent, /Could not prepare the card\. Error: WorldScrawl prompt "npc\.remember" is missing\./);
+        assert.deepEqual(failedReasons(c), ['error: WorldScrawl prompt "npc.remember" is missing']);
+        assert.ok(warns.some(w => /\[WorldScrawl\] remember/.test(w) && /npc\.remember/.test(w)), warns.join('\n'));
+        const act = messageActivity(c.chat[1], 1).filter(e => e.kind === 'call' && /^remember/.test(e.label) && e.status === 'failed');
+        assert.equal(act.length, 1);
+        // A plain failure (not a timeout) keeps the ordinary Check again.
+        assert.deepEqual(btns(remEl(doc)), ['Check again', 'Discard']);
+    } finally { console.warn = realWarn; }
+});
+function failedCardWith(el, buttons) {
+    assert.equal(el.dataset.state, 'failed');
+    assert.deepEqual(btns(el), buttons);
+}

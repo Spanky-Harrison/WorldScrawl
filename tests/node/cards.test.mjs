@@ -990,6 +990,16 @@ test('appearance job: working has no buttons; failed has Check again, which asks
     assert.equal((c.chat[0].extra[APPEAR_KEY]?.jobs ?? []).some(j => j.status === 'failed' && j.reason === 'again'), false, 'cleared and asked again');
 });
 
+test('appearance job (the stand-alone card): a timed-out or cancelled one offers Retry with no timeout, a no-timeout run offers Cancel, other failures keep Check again', async () => {
+    const { actionLabel } = await import('../../plugin/ui/card.mjs');
+    const label = v => C.appearJob(v).actions.map(a => actionLabel(a, { state: 'failed', type: 'job' }));
+    assert.deepEqual(label({ key: 'k', name: 'Hesk', status: 'failed', kind: 'timeout', reason: "The model didn't answer within 3 minutes (timed out)." }), ['Retry with no timeout']);
+    assert.deepEqual(label({ key: 'k', name: 'Hesk', status: 'failed', kind: 'cancelled', reason: 'You cancelled the request.' }), ['Retry with no timeout']);
+    assert.deepEqual(label({ key: 'k', name: 'Hesk', status: 'failed', kind: 'malformed', reason: 'x' }), ['Check again']);
+    assert.deepEqual(label({ key: 'k', name: 'Hesk', status: 'working' }), [], 'a working job with a timer has no Cancel');
+    assert.deepEqual(label({ key: 'k', name: 'Hesk', status: 'working', cancelKey: 'rebuild:hesk:body' }), ['Cancel']);
+});
+
 test('resolved and warning lines are drawn by the shared card', () => {
     const c = boot([{ is_user: false, mes: 'x', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_decided: { remember_a: { action: 'approve', swipe: 0, text: 'remembered Maren' } }, [NPC_WARN_KEY]: [{ swipe: 0, text: 'a person update did not land' }] } }]);
     const doc = draw([0]);
