@@ -196,7 +196,7 @@ test('timeout setting: with no setting saved the tracker waits 180 s', async () 
     });
 });
 // ================================================================ the tracker: any failure shows its reason and a Retry
-for (const retry of ['off', 'ask', 'auto']) {
+for (const retry of ['ask', 'auto']) {
     test(`tracker, a model error (retry setting ${retry}): the failure and its reason show with Retry; one click reads the reply again and applies once`, async () => {
         const { c } = boot({ retry, count: 2 });
         const m = model(c, ['throw', soaked()]);
@@ -218,20 +218,30 @@ for (const retry of ['off', 'ask', 'auto']) {
         undo(c);
     });
 }
-test('tracker, a bad (unreadable) answer with Retry on Off still names the cause, with no button; with Ask it offers Retry', async () => {
-    let r = boot({ retry: 'off', tracker: [CUT] });
-    let id = await exchange(r.c, 'I nod.', 'The landlady nods back.');
-    const off = cardAt(r.c, id);
-    assert.match(off.textContent, /^tracking failed: the answer could not be read\. Nothing was added\./, 'Off must not fail silently');
-    assert.deepEqual(btns(off), [], 'Off still has no Retry');
-    r = boot({ retry: 'ask', tracker: [CUT] });
-    id = await exchange(r.c, 'I nod.', 'The landlady nods back.');
-    const ask = cardAt(r.c, id);
+test('tracker, an unreadable answer under Ask names the cause and offers Retry', async () => {
+    const { c, calls } = boot({ retry: 'ask', tracker: [CUT] });
+    const id = await exchange(c, 'I nod.', 'The landlady nods back.');
+    assert.equal(calls(), 1, 'Ask does not retry on its own');
+    const ask = cardAt(c, id);
     assert.match(ask.textContent, /^tracking failed: the answer could not be read\. Nothing was added\./);
     assert.deepEqual(btns(ask), ['Retry']);
-    r = boot({ retry: 'ask', tracker: [''] });
-    id = await exchange(r.c, 'I nod.', 'The landlady nods back.');
-    assert.deepEqual(btns(cardAt(r.c, id)), ['Retry'], 'an empty answer too');
+    const r = boot({ retry: 'ask', tracker: [''] });
+    const id2 = await exchange(r.c, 'I nod.', 'The landlady nods back.');
+    const empty = cardAt(r.c, id2);
+    assert.match(empty.textContent, /^tracking failed: the answer could not be read\. Nothing was added\./);
+    assert.deepEqual(btns(empty), ['Retry'], 'an empty answer too');
+});
+test('settings: the retry panel has no Off option, only Ask and Retry automatically', () => {
+    boot();
+    const doc = makeDoc([0]), els = {}, html = [];
+    doc.getElementById = id => (id === 'extensions_settings2' ? { insertAdjacentHTML: (_, h) => html.push(h) } : (els[id] ??= Object.assign(doc.createElement(/count|url|name|nudge|timeout/.test(id) ? 'input' : 'select'), { id })));
+    doc.querySelectorAll = () => [];
+    globalThis.document = doc;
+    ext.settings().trackerRetry = 'ask';
+    addSettingsPanel();
+    const page = html.join('');
+    assert.match(page, /<option value="ask">Ask \(Retry button\)<\/option><option value="auto">Retry automatically<\/option>/);
+    assert.equal(/value="off"|\bOff<\/option>/.test(page), false, 'no Off option in the panel');
 });
 test('tracker, a failed Retry fails visibly again; a later Retry succeeds and applies once', async () => {
     const { c } = boot({ retry: 'ask' });
@@ -260,7 +270,7 @@ test('tracker, no duplicate application: a Retry of a read that left its stamps 
 });
 
 // ================================================================ the tracker: a successful run never shows Retry
-for (const retry of ['off', 'ask', 'auto']) {
+for (const retry of ['ask', 'auto']) {
     for (const [what, answer, expect] of [['with changes', soaked, 1], ['with no changes', GOOD, 0]]) {
         test(`tracker, a successful run ${what} shows no Retry (retry setting ${retry})`, async () => {
             const { c, calls } = boot({ retry, count: 2, tracker: [answer], autoKeep: true });

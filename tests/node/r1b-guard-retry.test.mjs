@@ -195,7 +195,7 @@ test('3f: ownerCheck (pure): only a named listed person drops; the noun list sti
     assert.match(r('Her cloak is soaked.', [], { ...P, label: 'Wells' }).reason, /check this change is really Wells'\.$/);
 });
 
-// ================================================================ T7 retry: off / ask / auto
+// ================================================================ T7 retry: ask / auto
 test('the retry setting defaults to ask with one retry', () => {
     boot();
     assert.equal(D.trackerRetryMode(), 'ask');
@@ -203,18 +203,10 @@ test('the retry setting defaults to ask with one retry', () => {
     Object.assign(ext.settings(), { trackerRetry: 'bogus', trackerRetryCount: 9 });
     assert.equal(D.trackerRetryMode(), 'ask');
     assert.equal(D.trackerRetryCount(), 3);
+    ext.settings().trackerRetry = 'off';
+    assert.equal(D.trackerRetryMode(), 'ask', 'Off is gone: a leftover value is Ask');
     ext.settings().trackerRetryCount = 0;
     assert.equal(D.trackerRetryCount(), 1);
-});
-test('off: cut-off JSON is one call, a failed call note, nothing stamped, and the failed line with no button', async () => {
-    const { c, calls } = boot({ retry: 'off', tracker: [CUT, soaked] });
-    const id = await exchange(c, 'I nod.', 'The landlady nods back.');
-    assert.equal(calls(), 1);
-    assert.ok(notes(c.chat[id]).some(x => x.kind === 'tracker' && x.status === 'failed' && x.reason === 'the answer was not JSON'));
-    assert.deepEqual(stamps(c.chat[id]), []);
-    const mark = markOf(draw(c), id);
-    assert.match(mark.textContent, /^tracking failed: the answer could not be read\. Nothing was added\./, 'Off must not fail silently: the line still says why');
-    assert.deepEqual(btns(mark), [], 'Off still has no Retry');
 });
 test('ask: the failed marker is the shared card with Retry on the latest reply only; one click is one call, shown as "try 2", and a good answer stamps', async () => {
     const { c, calls, marks } = boot({ retry: 'ask', tracker: [CUT, soaked] });
@@ -281,7 +273,7 @@ test('auto, count 1: two unreadable answers end failed with the Retry card ("2 t
     assert.match(card.textContent, /could not be read \(2 tries\)/);
     assert.deepEqual(btns(card), ['Retry']);
 });
-for (const mode of ['off', 'ask', 'auto']) {
+for (const mode of ['ask', 'auto']) {
     test(`${mode}: a valid empty answer is never retried`, async () => {
         const { c, calls } = boot({ retry: mode, count: 3, tracker: [GOOD, CUT] });
         const id = await exchange(c, 'I nod.', 'The landlady nods back.');
@@ -346,14 +338,18 @@ test('settings: the retry select and count round-trip through the panel', () => 
     addSettingsPanel();
     const page = html.join('');
     assert.match(page, /When the after-reply check can't read its answer/);
-    assert.match(page, /<option value="off">Off<\/option><option value="ask">Ask \(Retry button\)<\/option><option value="auto">Retry automatically<\/option>/);
+    assert.match(page, /<option value="ask">Ask \(Retry button\)<\/option><option value="auto">Retry automatically<\/option>/);
+    assert.equal(page.includes('value="off"') || page.includes('>Off</option>'), false, 'no Off option');
     assert.match(page, /Retries: 1-3/);
     assert.ok(page.indexOf('worldscrawl_tracker_retry') > page.indexOf('<div>Map changes</div>') && page.indexOf('worldscrawl_tracker_retry') < page.indexOf('<div>Movement</div>'), 'under Map changes');
     const sel = els.worldscrawl_tracker_retry, num = els.worldscrawl_tracker_retry_count;
     assert.equal(sel.value, 'auto');
     assert.equal(num.value, '2');
+    sel.value = 'ask'; sel.dispatchEvent({ type: 'change' });
+    assert.equal(ext.settings().trackerRetry, 'ask');
     sel.value = 'off'; sel.dispatchEvent({ type: 'change' });
-    assert.equal(ext.settings().trackerRetry, 'off');
+    assert.equal(ext.settings().trackerRetry, 'ask', 'a leftover Off value is treated as Ask');
+    assert.equal(sel.value, 'ask');
     num.value = '7'; num.dispatchEvent({ type: 'change' });
     assert.equal(ext.settings().trackerRetryCount, 3);
     assert.equal(num.value, '3', 'clamped in the box too');

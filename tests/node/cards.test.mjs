@@ -990,11 +990,9 @@ test('appearance job: working has no buttons; failed has Check again, which asks
     assert.equal((c.chat[0].extra[APPEAR_KEY]?.jobs ?? []).some(j => j.status === 'failed' && j.reason === 'again'), false, 'cleared and asked again');
 });
 
-test('track failed card: Off + unreadable is the failed line with no button; Cancel tooltip mentions group auto-mode', () => {
-    const off = C.trackFailed({ key: 'k', unreadable: true, tries: 1, offerRetry: false });
-    assert.match(off.title, /the answer could not be read\. Nothing was added\./);
-    assert.deepEqual(off.actions, []);
+test('track failed card: an unreadable answer has the failed line and Retry; Cancel tooltip mentions group auto-mode', () => {
     const ask = C.trackFailed({ key: 'k', unreadable: true, tries: 1 });
+    assert.match(ask.title, /the answer could not be read\. Nothing was added\./);
     assert.deepEqual(ask.actions.map(a => a.id), ['again']);
     const work = C.trackWorking({ key: 'k' });
     assert.match(work.actions[0].title, /group auto-mode/);
