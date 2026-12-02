@@ -375,7 +375,15 @@ export function composeAppearance(base, ops, { elapsed = null, caches = {}, pers
         if (payload) {
             const app = (payload.appearance && isObj(payload.appearance)) ? payload.appearance
                 : (payload.gist || payload.notes || payload.features || payload.marks) ? payload : null;
-            if (app) Object.assign(appearance, cloneOf(app));
+            if (app) {
+                // The model never saw `at` or `gistFrom`: marks are matched back by id (an existing mark keeps its zones, a new one is `where` only),
+                // and Written from stays as it was, less any key the rewrite no longer has.
+                const baseMarks = appearance.marks, baseGistFrom = appearance.gistFrom;
+                Object.assign(appearance, cloneOf(app));
+                if (app.marks !== undefined) appearance.marks = npc.mergeFullMarks(baseMarks, app.marks);
+                if (baseGistFrom !== undefined) appearance.gistFrom = baseGistFrom; else delete appearance.gistFrom;
+                if (Array.isArray(appearance.gistFrom)) appearance.gistFrom = appearance.gistFrom.filter(k => npc.GIST_FIELDS.includes(k) || Object.prototype.hasOwnProperty.call(appearance.features ?? {}, k));
+            }
             if (payload.outfit && isObj(payload.outfit)) {
                 if (payload.outfit.note != null) outfit.note = payload.outfit.note;
                 if (payload.outfit.worn) outfit.worn = listOf(payload.outfit.worn);

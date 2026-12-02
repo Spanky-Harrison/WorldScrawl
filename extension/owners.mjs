@@ -2,7 +2,7 @@
 // Other types keep their own stamp fields. Composition jobs are not owners.
 import { FOUND_KEY, liveNpcStamps } from './npc.mjs';
 import { appearanceScope, classifyAppearanceReply, classifyFullReply, classifyGistRewriteReply, classifySplitReply, composeAppearance, fullSetKey, resolveTarget } from './npceffects.mjs';
-import { render as P, text as textLib } from './shared.mjs';
+import { render as P, text as textLib, npc as npcShared } from './shared.mjs';
 import { maskForModel } from './names.mjs';
 import { withWork } from './work.mjs';
 
@@ -551,7 +551,7 @@ export function beginCandidate(stamp, msg) {
 async function askFull(name, baseline, timeout, ops = []) {
     const { baseReply } = await model();
     const base = JSON.stringify({
-        appearance: appearanceBaseOf(baseline).appearance,
+        appearance: npcShared.promptAppearance(appearanceBaseOf(baseline).appearance), // no zone ids (marks[].at) and no gistFrom: the model never sees them
         worn: appearanceBaseOf(baseline).worn,
         carried: appearanceBaseOf(baseline).carried,
         outfitNote: appearanceBaseOf(baseline).outfitNote,

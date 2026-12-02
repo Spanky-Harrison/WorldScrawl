@@ -82,6 +82,43 @@ export function suggestGistFrom(gist, features, appearance = {}) {
     return out.slice(0, CAPS.gistFrom);
 }
 
+/** Feature keys that are also appearance field names. A feature of that name wins in Written from (so the field is shadowed): the validator and the editor warn. */
+export const RESERVED_FEATURE_KEYS = ['age', 'size', 'height', 'build', 'build_detail', 'gait', 'notes', 'marks', 'gist', 'gistFrom'];
+
+/**
+ * The appearance a model sees (a full-scope rewrite's base): no `gistFrom`, and each mark is `{id, text, where}` with no `at`.
+ * Zone ids are the engine's (the paper doll, the §7.6 fold); they never go into a prompt.
+ */
+export function promptAppearance(appearance) {
+    const a = JSON.parse(JSON.stringify(appearance ?? {}));
+    delete a.gistFrom;
+    if (Array.isArray(a.marks)) a.marks = a.marks.map(m => ({ ...(m?.id ? { id: m.id } : {}), text: String(m?.text ?? ''), ...(m?.where ? { where: String(m.where) } : {}) }));
+    return a;
+}
+
+/**
+ * A model's marks from a full rewrite, onto the existing ones: an existing mark (same `id`) keeps its `at` zones (and `hint`) and takes the
+ * model's text and `where`; a mark the model made up is `where` only (no `at`, whatever it wrote there); a mark it left out is gone.
+ */
+export function mergeFullMarks(existing, answered) {
+    if (!Array.isArray(answered)) return Array.isArray(existing) ? existing : [];
+    const old = new Map((Array.isArray(existing) ? existing : []).filter(m => m?.id).map(m => [m.id, m]));
+    const used = new Set(), out = [];
+    for (const m of answered) {
+        if (!m || typeof m !== 'object') continue;
+        const text = String(m.text ?? '').trim();
+        if (!text) continue;
+        const where = typeof m.where === 'string' && m.where.trim() ? m.where.trim().slice(0, CAPS.where) : '';
+        const prev = typeof m.id === 'string' ? old.get(m.id) : null;
+        let id = typeof m.id === 'string' && m.id.trim() ? m.id.trim() : '';
+        if (!id || used.has(id)) id = `mk_${out.length + 1}`;
+        while (used.has(id)) id += '_';
+        used.add(id);
+        out.push({ id, ...(prev && Array.isArray(prev.at) && prev.at.length ? { at: [...prev.at] } : {}), ...(where ? { where } : prev?.where ? { where: prev.where } : {}), text, ...(prev?.hint ? { hint: prev.hint } : {}) });
+    }
+    return out;
+}
+
 /** `list` with `from` replaced by `to` (a renamed feature key), no repeats. */
 export function renameGistKey(list, from, to) {
     const out = [];
@@ -658,6 +695,7 @@ export function readRecordFields(raw, { file = 'npc', fail = () => {}, warn = ()
                 const t = typeof v === 'string' ? v.trim() : isObj(v) && typeof v.text === 'string' ? v.text.trim() : null;
                 if (!t) { fail(`${file}: appearance.features.${k} must be text (or {text, at})`); continue; }
                 if (t.length > CAPS.feature) { fail(`${file}: appearance.features.${k} is at most ${CAPS.feature} characters`); continue; }
+                if (RESERVED_FEATURE_KEYS.includes(k)) warn(`${file}: appearance.features.${k} has the name of the field "${k}"; in Written from the name means this feature, not the field. Rename the feature (e.g. ${k === 'build' ? 'frame' : k + '_look'}).`);
                 out[k] = isObj(v) ? { text: t, ...(typeof v.at === 'string' && v.at.trim() ? { at: v.at.trim() } : {}) } : t;
             }
             if (Object.keys(out).length) appearance.features = out;
