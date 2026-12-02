@@ -16,7 +16,7 @@ test('suggestGistFrom: overlapping content words pick feature keys, no model', (
         eyes: 'pale and watchful',
         build: 'a big, raw-boned woman',
     });
-    assert.deepEqual(keys.sort(), ['build', 'hair']);
+    assert.deepEqual(keys.sort(), ['build', 'hair', 'notes']);
 });
 
 test('Remember: a model answer without gistFrom is suggested from Looks and features, and rememberRecord keeps it', () => {

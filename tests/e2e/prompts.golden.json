@@ -520,5 +520,20 @@
     }
    ]
   ]
+ },
+ {
+  "step": "full rewrite",
+  "calls": [
+   [
+    {
+     "role": "system",
+     "content": "You rewrite a person's whole appearance as JSON for a text adventure, after a change that remakes how they look. Reply with JSON only: a JSON object {\"appearance\":{\"gist\":\"...\",\"features\":{\"hair\":\"...\"},\"notes\":\"...\",\"age\":\"...\",\"build\":\"...\",\"marks\":[{\"id\":\"...\",\"where\":\"...\",\"text\":\"...\"}]},\"outfit\":{\"note\":\"...\",\"worn\":[{\"id\":\"...\",\"garment\":\"...\"}],\"carried\":[{\"id\":\"...\",\"text\":\"...\"}]}}. Write present-tense description text. Write them as they are now from scratch: their frame and build, skin, fur or scales, head and face, hands, and how the clothes fit the body as it is now. Do not keep the base's sentences or follow its sentence structure. Carry over only identifying details that still make sense on the new body, such as a scar or eye colour, and drop everything that belonged to the old body (a gnoll has a muzzle, fur and a gnoll's build, not a freckled face with a few words swapped). Keep a mark's id when you carry that mark over; \"where\" is a few plain words (\"left eyebrow\"). Write how they look in third person (she, he, they), as a portrait would show them: no actions, poses or setting. Never copy a previous combined description; start from the base. If an active change describes only a passing moment (holding, glancing, gesturing, posture, mood) and not a lasting change to how they look, leave the notes exactly as the base. No other keys, no commentary."
+    },
+    {
+     "role": "user",
+     "content": "Rewrite the whole appearance for the landlady.\nBase:\n{\n  \"appearance\": {\n    \"age\": \"late forties\",\n    \"build_detail\": \"raw-boned, broad through the shoulders from years of hauling casks\",\n    \"gait\": \"a heavy, unhurried walk\",\n    \"size\": \"medium\",\n    \"build\": \"heavy\",\n    \"height\": 71,\n    \"features\": {\n      \"hair\": \"two thick copper braids, threaded with grey at the temples, hanging to her waist\",\n      \"face\": \"weathered and freckled, with a hard jaw\",\n      \"eyes\": \"pale grey\"\n    },\n    \"marks\": [\n      {\n        \"id\": \"brow-scar\",\n        \"text\": \"a thin white scar through her left eyebrow\"\n      },\n      {\n        \"id\": \"anchor\",\n        \"text\": \"a faded anchor tattoo over her heart\"\n      }\n    ],\n    \"gist\": \"a big, raw-boned woman in her late forties with long copper braids\"\n  },\n  \"worn\": [\n    {\n      \"id\": \"shift\",\n      \"garment\": \"chemise\",\n      \"color\": \"white\",\n      \"material\": \"linen\"\n    },\n    {\n      \"id\": \"dress\",\n      \"garment\": \"peasant_dress\",\n      \"color\": \"black\",\n      \"material\": \"wool\",\n      \"bare\": [\n        \"forearms\"\n      ],\n      \"note\": \"sleeves rolled to the elbow\"\n    },\n    {\n      \"id\": \"apron\",\n      \"garment\": \"apron\",\n      \"color\": \"brown\",\n      \"material\": \"leather\",\n      \"note\": \"stained\"\n    },\n    {\n      \"id\": \"belt\",\n      \"garment\": \"belt\",\n      \"material\": \"leather\",\n      \"layer\": \"outer\",\n      \"where\": \"at her waist\"\n    }\n  ],\n  \"carried\": [\n    {\n      \"id\": \"keys\",\n      \"text\": \"a ring of iron keys\",\n      \"on\": \"belt\",\n      \"where\": \"hanging from her belt\"\n    }\n  ],\n  \"outfitNote\": \"\"\n}\nActive intents (oldest first):\nfull-scope rewrite\nturned into a gnoll\nReply with the appearance JSON object."
+    }
+   ]
+  ]
  }
 ]
