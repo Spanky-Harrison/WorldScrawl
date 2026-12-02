@@ -959,7 +959,7 @@ test('the person card is laid out like the place card: summary list, framed Remo
     assert.ok(card);
     assert.match(card.textContent, /Proposed person change:/);
     const items = card.querySelectorAll('li').map(li => li.textContent);
-    assert.deepEqual(items, ['Hesk: body rewritten (for 1h)']);
+    assert.deepEqual(items, ['Hesk: notes changed (for 1h)']);
     const place = card.querySelector('.wsdiff-place');
     assert.ok(place, 'framed panel like a place');
     assert.match(place.querySelector('.wsdiff-title').textContent, /^Hesk/);
@@ -1501,7 +1501,8 @@ test('a kept temporary change: Edit → Approve edited saves the typed for-now t
     byText(rowOf(), '.worldscrawl_card_btn', 'Edit').click();
     await flush();
     const tas = rowOf().querySelectorAll('.worldscrawl_npc_text');
-    assert.deepEqual(tas.map(t => [t.dataset.part, t.dataset.field, t.value]), [['live', 'body', 'a furred gnoll']]);
+    // a full rewrite is now on target appearance (no notes fallback), so its card edits every text it rewrote
+    assert.deepEqual(tas.map(t => [t.dataset.part, t.dataset.field, t.value]), [['live', 'body', 'a furred gnoll'], ['live', 'outfit', 'wool']]);
     tas[0].value = 'a grey-furred gnoll';
     tas[0].dispatchEvent({ type: 'input' });
     const before = prompts.length;

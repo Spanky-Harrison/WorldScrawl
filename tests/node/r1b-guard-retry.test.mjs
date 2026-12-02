@@ -103,7 +103,7 @@ for (const autoKeep of [false, true]) {
         assert.equal(o.committed ?? null, null, 'not applied: a card for the player');
         assert.deepEqual((m.extra[WARN] ?? []).map(w => [w.text, w.source]), [[STRANGER_WARN, 'tracker']]);
         assert.equal(notes(m).some(x => x.kind === 'tracker owner'), false, 'no drop note');
-        assert.ok(messageActivity(m, id).some(e => (e.reason ?? '').includes(STRANGER_WARN)), 'the warning is in the Activity log');
+        assert.ok(messageActivity(m, id).some(e => e.kind === 'warning' && (e.text ?? '').includes(STRANGER_WARN)), 'the warning is in the Activity log, as a warning');
         const el = draw(c).querySelector(`.mes[mesid="${id}"]`);
         assert.ok(el.querySelector('.worldscrawl_card_person'), 'the review card is drawn');
         assert.ok(el.textContent.includes(`⚠ ${STRANGER_WARN}`));
