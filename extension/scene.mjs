@@ -3,7 +3,7 @@ import { appearanceScope, normalizeAppearanceItem } from './npceffects.mjs';
 import { messageActivity } from './activity.mjs';
 import { noticeIdOf, newNoticeId, decisionOf, markDecided, unmarkDecided, once } from './notices.mjs';
 import { render as P, cards as C, npc as Npc } from './shared.mjs';
-import { PLAYER, positionOf } from './actors.mjs';
+import { PLAYER, LOC_KEY, positionOf } from './actors.mjs';
 import { authorRecord, freeId, nameIn, normName, resolveSchedulePlace } from './shared.mjs';
 import { NPC_KEY, NPC_STAMP_V, FOUND_KEY, SUGGEST_AFTER, personPlaces, declinesInScene, focusRules, framesOf, absentAt, npcAt, npcPlayState, npcSlices, npcWhy, narratorView, unsavedPeople, whoAt, presentAt, readBack, readRememberAnswer, rememberRecord, fileDiff, npcTiers, askedLoreNames,  judgeFound, appearanceFor, stampsOn, offMapReport, scheduleAt, flaggedPeople, sceneStartOf, loreFor, addLoreRequest, activeLore, loreRequests, lastsMinutes, FACT_NO_END, factHasEnd, comingsAndGoings, parseRelArg, targetIndex } from './npc.mjs';
 import { activeEffects, bumpEpoch, decideNpc, epochOf as ownerEpoch, fillCandidate, makeOwner, recompose, refreshSiblings, reviewTyped, askRewriteGist, askSplitFeatures } from './owners.mjs';
@@ -12,7 +12,7 @@ import { isOwnerStamp, messageKey } from './replay.mjs';
 import { capFirst, configureNames, handleOf, placeLevel, resolvePerson, scopeLevel, judgeLearn, maskForModel, maskText, nameLeaks, saidNameOf, shownName } from './names.mjs';
 import { LOOK_AROUND_RE, arrival, arrivalReminder, attemptLines, factsText } from './brackets.mjs';
 import { parseJsonAnswer } from './carriers.mjs';
-import { calendarLib, chatElapsed, clockAt, defaultWorldId, gameDate, gameDateAt, loadCalendar, narratorWeather, placeWeatherNow, rememberWorlds, worldCasts, worldTimes } from './clock.mjs';
+import { calendarLib, chatElapsed, clockAt, defaultWorldId, gameDate, gameDateAt, loadCalendar, narratorWeather, placeWeatherNow, rememberWorlds, worldCasts, worldTimes, castGeneration } from './clock.mjs';
 import { askValid, baseReply, callTimeoutMs, cancelCall, gen, markLast, noteCall } from './dig.mjs';
 import { timeoutText } from './ownedcall.mjs';
 import { syncSwipeExtra } from './discovery.mjs';
@@ -1109,26 +1109,39 @@ const clockBefore = (chat, i, ends) => {
     return Number.isFinite(el) && el < ends;
 };
 
-/** Cheap identity of a message for the in-play memo: a swipe, edit, or delete changes it. */
+/** Cheap identity of a message for the in-play memo: a swipe, edit, or delete changes it.
+ *  Covers swipe_id, the active mes text, location (scene presence), move, wait, patches that relocate, and the
+ *  live stamps themselves (type/id/off/place, not a count). */
 function msgPlaySig(m) {
     const x = m?.extra ?? {};
+    const loc = x[LOC_KEY];
+    const locSig = typeof loc === 'string' ? loc : (loc && typeof loc === 'object' ? JSON.stringify(loc) : '');
     const stamps = stampsOn(m).map(s => `${s.type}:${s.id ?? ''}:${s.off ? 1 : 0}:${s.place ?? s.at ?? ''}:${s.swipe ?? ''}`).join(',');
-    return `${m?.swipe_id ?? 0}|${x.worldscrawl_mid ?? ''}|${x[MOVE_KEY]?.to ?? ''}|${x.worldscrawl_wait?.seconds ?? ''}|${stamps}`;
+    const reloc = (x[PATCH_KEY] ?? []).map(p => p && p.off !== true ? JSON.stringify(p.relocate ?? {}) : '').join(',');
+    return `${m?.swipe_id ?? 0}|${m?.mes ?? ''}|${x.worldscrawl_mid ?? ''}|${x[MOVE_KEY]?.to ?? ''}|${locSig}|${x.worldscrawl_wait?.seconds ?? ''}|${reloc}|${stamps}`;
 }
 
 /**
- * In-play memo, keyed on the chat array (a fresh chat is a new array).
+ * In-play memo, keyed on the open chat id (SillyTavern reuses one chat array and splices a new chat into it).
  * byId: { at } = earliest message they were in play; { through } = last message scanned while still unmet.
  * sigs[i] is msgPlaySig(chat[i]); a delete, swipe, or edit that changes a prefix rewinds the memo from there
  * so the next look resumes safely (never a stale "in play", never a skip over a new stamp or presence).
+ * A bare greeting can look the same in two chats; the chat id keeps one chat's at:0 from leaking into the next.
+ * The memo is also dropped when the packed cast is reloaded (an Update can change a schedule and presence).
  */
-const playMemo = new WeakMap();
+const playMemo = new Map();
+export function clearPlayMemo() { playMemo.clear(); }
+function currentChatId() {
+    return String(ctx()?.getCurrentChatId?.() ?? ctx()?.chatId ?? '');
+}
 function playMemoOf(chat) {
+    const id = currentChatId();
+    const gen = castGeneration();
     const sigs = (chat ?? []).map(msgPlaySig);
-    let m = playMemo.get(chat);
-    if (!m) {
-        m = { sigs, byId: new Map() };
-        playMemo.set(chat, m);
+    let m = playMemo.get(id);
+    if (!m || m.castGen !== gen) {
+        m = { sigs, byId: new Map(), castGen: gen };
+        playMemo.set(id, m);
         return m;
     }
     let same = 0;
