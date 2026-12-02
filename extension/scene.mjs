@@ -13,7 +13,7 @@ import { capFirst, configureNames, handleOf, placeLevel, resolvePerson, scopeLev
 import { LOOK_AROUND_RE, arrival, arrivalReminder, attemptLines, factsText } from './brackets.mjs';
 import { parseJsonAnswer } from './carriers.mjs';
 import { calendarLib, chatElapsed, clockAt, defaultWorldId, gameDate, gameDateAt, loadCalendar, narratorWeather, placeWeatherNow, rememberWorlds, worldCasts, worldTimes } from './clock.mjs';
-import { REMEMBER_TIMEOUT_MS, askValid, baseReply, cancelCall, gen, markLast, noteCall } from './dig.mjs';
+import { askValid, baseReply, callTimeoutMs, cancelCall, gen, markLast, noteCall } from './dig.mjs';
 import { timeoutText } from './ownedcall.mjs';
 import { syncSwipeExtra } from './discovery.mjs';
 import { api, currentLocation, doorOverrides, ensurePrompts } from './doors.mjs';
@@ -686,7 +686,7 @@ function rememberStory(chat, id, name) {
  */
 export function rememberFailure(raw, err = null) {
     if (err) {
-        if (err.code === 'timeout') return `the model didn't answer within ${timeoutText(err.ms ?? REMEMBER_TIMEOUT_MS)} (timed out)`;
+        if (err.code === 'timeout') return `the model didn't answer within ${timeoutText(err.ms ?? callTimeoutMs())} (timed out)`;
         if (err.code === 'cancelled') return 'you cancelled the request';
         return `the call failed (${String(err?.message ?? err).trim() || 'unknown error'})`;
     }
@@ -729,7 +729,7 @@ async function askRememberTry(id, name, { kind, hint, keep, noTimeout, out }) {
     let got = null;
     for (let t = 0; t < 2 && !got; t++) {
         let raw = null, cause = '';
-        try { raw = await gen(kind, { prompt, systemPrompt: P('npc.remember_system', { reply: baseReply('json'), fact_rules: P('npc.fact_rules'), memory_rules: P('npc.memory_rules') }), responseLength: REMEMBER_LENGTH }, { at: id, shown: 'card', retry: t > 0, timeout: noTimeout ? 0 : REMEMBER_TIMEOUT_MS, cancelKey: nid ? rememberKey(nid) : null }); } catch (e) {
+        try { raw = await gen(kind, { prompt, systemPrompt: P('npc.remember_system', { reply: baseReply('json'), fact_rules: P('npc.fact_rules'), memory_rules: P('npc.memory_rules') }), responseLength: REMEMBER_LENGTH }, { at: id, shown: 'card', retry: t > 0, timeout: noTimeout ? 0 : callTimeoutMs(), cancelKey: nid ? rememberKey(nid) : null }); } catch (e) {
             cause = rememberFailure(null, e);
             if (e?.code === 'timeout' || e?.code === 'cancelled') {
                 markLast(id, kind, 'failed', `no usable person: ${cause}`);
@@ -1242,7 +1242,6 @@ function clearAppearJob(msg, id, key) {
 /** Same bound as a map-change question: two tries, then a visible failure. */
 export const APPEARANCE_TRIES = 2;
 /** This call owns the wait. A late answer is ignored even when the provider cannot abort. */
-export const APPEARANCE_TIMEOUT_MS = 180000;
 const appearEpoch = new WeakMap();
 const appearFlights = new Map(); // `${msgId}|${id}|${key}` -> token
 const newToken = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
@@ -1282,7 +1281,7 @@ export function appearanceJobFor(chat, id) {
  * otherwise every present person with a pending appearance. Off-screen expiry waits until
  * someone is present (prepareNpcs / a later call with no ids filter).
  */
-async function ensureAppearanceRebuilds(msgId, { ids = null, timeout = APPEARANCE_TIMEOUT_MS, noTimeout = false } = {}) {
+async function ensureAppearanceRebuilds(msgId, { ids = null, timeout = null, noTimeout = false } = {}) {
     const chat = ctx().chat ?? [];
     const msg = chat[msgId];
     if (!msg || !isOn()) return;

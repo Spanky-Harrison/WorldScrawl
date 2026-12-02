@@ -532,8 +532,16 @@ function drawTrackMark(el, msg, id) {
     const mark = trackMark(msg);
     if (!mark) return;
     const failed = mark === 'failed' ? trackFailure(msg) : null;
-    if (failed?.unreadable && trackerRetryMode() !== 'off') {
-        const card = drawCard(C.trackFailed({ key: `${id}|track`, tries: failed.tries ?? 1 }), 'track', ticketFor('track', { id, msg }));
+    // A read running with no timeout shows Cancel. A failed read offers Retry: any failure (an error, a timeout, a cancel);
+    // an unreadable answer only when the retry setting is not Off.
+    if (mark === 'tracking' && trackTry(msg)?.noTimeout) {
+        const card = drawCard(C.trackWorking({ key: `${id}|track` }), 'track', ticketFor('track', { id, msg, working: true }));
+        card.classList.add('worldscrawl_trackmark', 'worldscrawl_trackmark_tracking');
+        (el.querySelector('.mes_block') ?? el).appendChild(card);
+        return;
+    }
+    if (failed && (!failed.unreadable || trackerRetryMode() !== 'off')) {
+        const card = drawCard(C.trackFailed({ key: `${id}|track`, tries: failed.tries ?? 1, unreadable: !!failed.unreadable, reason: failed.reason ?? '', timedOut: !!failed.timedOut, cancelled: !!failed.cancelled }), 'track', ticketFor('track', { id, msg }));
         card.classList.add('worldscrawl_trackmark', 'worldscrawl_trackmark_failed');
         (el.querySelector('.mes_block') ?? el).appendChild(card);
         return;
