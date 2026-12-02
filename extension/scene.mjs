@@ -1103,38 +1103,108 @@ async function applyFacts({ carry = false, type = 'normal' } = {}) {
 
 // ---- Person expiries: a temporary appearance or fact that ran out. The replay already dropped it; these name it.
 const elapsedAt = chat => i => npcClock(chat, i).elapsed;
-/** The expiries between game times `before` and `after`, with each person as they are at message `end`. `party` words "known only as". */
+const clockBefore = (chat, i, ends) => {
+    let el = Infinity;
+    try { el = elapsedAt(chat)(i); } catch { /* no clock */ }
+    return Number.isFinite(el) && el < ends;
+};
+
+/** Cheap identity of a message for the in-play memo: a swipe, edit, or delete changes it. */
+function msgPlaySig(m) {
+    const x = m?.extra ?? {};
+    const stamps = stampsOn(m).map(s => `${s.type}:${s.id ?? ''}:${s.off ? 1 : 0}:${s.place ?? s.at ?? ''}:${s.swipe ?? ''}`).join(',');
+    return `${m?.swipe_id ?? 0}|${x.worldscrawl_mid ?? ''}|${x[MOVE_KEY]?.to ?? ''}|${x.worldscrawl_wait?.seconds ?? ''}|${stamps}`;
+}
+
+/**
+ * In-play memo, keyed on the chat array (a fresh chat is a new array).
+ * byId: { at } = earliest message they were in play; { through } = last message scanned while still unmet.
+ * sigs[i] is msgPlaySig(chat[i]); a delete, swipe, or edit that changes a prefix rewinds the memo from there
+ * so the next look resumes safely (never a stale "in play", never a skip over a new stamp or presence).
+ */
+const playMemo = new WeakMap();
+function playMemoOf(chat) {
+    const sigs = (chat ?? []).map(msgPlaySig);
+    let m = playMemo.get(chat);
+    if (!m) {
+        m = { sigs, byId: new Map() };
+        playMemo.set(chat, m);
+        return m;
+    }
+    let same = 0;
+    const n = Math.min(m.sigs.length, sigs.length);
+    while (same < n && m.sigs[same] === sigs[same]) same++;
+    if (same < m.sigs.length) {
+        for (const [id, v] of [...m.byId]) {
+            if (v.at != null) { if (v.at >= same) m.byId.delete(id); }
+            else if ((v.through ?? -1) >= same) { v.through = same - 1; if (v.through < 0) m.byId.delete(id); }
+        }
+    }
+    m.sigs = sigs;
+    return m;
+}
+
+/** One pass: each person's earliest stamp index on messages 0..last. */
+function earliestStampsThrough(chat, last) {
+    const out = new Map();
+    for (let i = 0; i <= last; i++) for (const s of stampsOn(chat[i])) if (s?.id && !out.has(s.id)) out.set(s.id, i);
+    return out;
+}
+
 /**
  * Was this person already in the chat (a stamp, or in the scene) at a message whose clock is still before `ends`?
  * Presence is checked with a one-person cast so a full-cast replay does not pin unmet people as a side effect.
+ * Stamp hits come from a single scan (`stamps`); presence is memoized per chat+id and resumes after the last
+ * checked index while they are unmet (start = (through ?? -1) + 1).
  */
-function personInPlayBefore(chat, id, ends, end, cast) {
+function personInPlayBefore(chat, id, ends, end, cast, stamps) {
     const last = Math.min(end, (chat?.length ?? 0) - 1);
-    const rec = (cast ?? []).find(n => n?.id === id);
+    const si = stamps?.get(id);
+    if (si != null && si <= last && clockBefore(chat, si, ends)) return true;
+
+    const memo = playMemoOf(chat);
+    const rec = memo.byId.get(id);
+    if (rec?.at != null && rec.at <= last && clockBefore(chat, rec.at, ends)) return true;
+    if (rec?.at != null) return false; // in play only from rec.at, which is at or after `ends`
+
+    const person = (cast ?? []).find(n => n?.id === id);
+    if (!person) return false;
     let env = null;
     try { env = { ...npcEnv(chat, null), pin: false }; } catch { env = null; }
-    for (let i = 0; i <= last; i++) {
-        let el = Infinity;
-        try { el = elapsedAt(chat)(i); } catch { /* no clock */ }
-        if (!Number.isFinite(el) || el >= ends) continue;
-        if (stampsOn(chat[i]).some(s => s?.id === id)) return true;
-        if (env && rec) {
-            try { if (presentAt(chat, i, [rec], env).some(p => p.id === id)) return true; } catch { /* no location yet */ }
-        }
+    if (!env) return false;
+
+    const start = (rec?.through ?? -1) + 1;
+    let through = rec?.through ?? -1;
+    for (let i = start; i <= last; i++) {
+        if (!clockBefore(chat, i, ends)) continue;
+        try {
+            if (presentAt(chat, i, [person], env).some(p => p.id === id)) {
+                memo.byId.set(id, { at: i });
+                return true;
+            }
+        } catch { /* no location yet */ }
+        through = i;
     }
+    memo.byId.set(id, { through });
     return false;
 }
+
+/** The expiries between game times `before` and `after`, with each person as they are at message `end`. `party` words "known only as". */
 function personExpiriesIn(chat, before, after, party = partyText(), end = (chat?.length ?? 0) - 1) {
     // Imported effects are only named for a person this chat had already in play before the effect ended (a stamp, or
     // in the scene). "Already pinned" is not enough: a full-cast replay pins everyone, including unmet off-screen people.
     // An unmet person's effects lapse quietly; the first replay shows the reverted look, and no notice, narrator note
     // or tracker line is posted for them. People already in play are pinned here (that person only) so a first wait
     // after meeting still sees their imported effects; personExpiryTurn runs before prepareNpcs.
+    // One stamp scan, then at most one presence walk per person (memoized). The pin look (ends = Infinity)
+    // fills the memo; the item look is then a clock comparison against the cached index, not a second walk.
+    const last = Math.min(end, (chat?.length ?? 0) - 1);
     const cast = castPack()?.npcs ?? [];
-    for (const n of cast) if (n?.id && n.fileEffects?.length && chat?.length && personInPlayBefore(chat, n.id, Infinity, end, cast)) npcAt(chat, Math.max(0, end), [n], n.id, elapsedAt(chat));
+    const stamps = earliestStampsThrough(chat, last);
+    for (const n of cast) if (n?.id && n.fileEffects?.length && chat?.length && personInPlayBefore(chat, n.id, Infinity, last, cast, stamps)) npcAt(chat, Math.max(0, end), [n], n.id, elapsedAt(chat));
     const items = personExpiriesBetween(chat, before, after, elapsedAt(chat));
     if (!items.length) return [];
-    const named = items.filter(it => !String(it.key ?? '').startsWith('imp:') || personInPlayBefore(chat, it.id, it.ends, end, cast));
+    const named = items.filter(it => !String(it.key ?? '').startsWith('imp:') || personInPlayBefore(chat, it.id, it.ends, last, cast, stamps));
     if (!named.length) return [];
     return describeExpiries(named, id => npcAt(chat, end, [cast.find(n => n?.id === id)].filter(Boolean), id, i => npcClock(chat, i)), party);
 }

@@ -596,8 +596,13 @@ export function stampsOn(msg, swipe = null) {
     return liveNpcStamps(msg, swipe);
 }
 
+/** Calls of framesOf in this process (tests: a long unmet-expiry walk must not grow with every turn). */
+export const framesOfStats = { calls: 0 };
+export function resetFramesOfStats() { framesOfStats.calls = 0; }
+
 /** State after each message through `index`. Cast entries that did not validate are left out. */
 export function framesOf(chat, index, cast = [], clock = null, { pin = true } = {}) {
+    framesOfStats.calls++;
     const end = Math.max(-1, Math.min(index ?? -1, (chat?.length ?? 0) - 1));
     const state = new Map();
     for (const rec of cast ?? []) if (rec?.ok && rec.id && !state.has(rec.id)) state.set(rec.id, blankFrom(rec));
