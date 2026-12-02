@@ -42,7 +42,7 @@ function addSettingsPanel() {
       <label class="checkbox_label"><input id="worldscrawl_flag_npcs" type="checkbox"> Let the after-reply check propose NPC changes</label>
       <small>On: the after-reply tracker may propose person updates. Off: it does not. [ws_npc] tags in story replies are removed and ignored; person changes come from the after-reply tracker.</small>
       <label for="worldscrawl_tracker_retry">When the after-reply check can't read its answer</label>
-      <div class="flex-container"><select id="worldscrawl_tracker_retry" class="text_pole flex1"><option value="off">Off</option><option value="ask">Ask (Retry button)</option><option value="auto">Retry automatically</option></select>
+      <div class="flex-container"><select id="worldscrawl_tracker_retry" class="text_pole flex1"><option value="ask">Ask (Retry button)</option><option value="auto">Retry automatically</option></select>
         <label for="worldscrawl_tracker_retry_count" style="white-space:nowrap;align-self:center;">Retries: 1-3</label>
         <input id="worldscrawl_tracker_retry_count" class="text_pole" type="number" min="1" max="3" step="1" style="width:4em;"></div>
       <label for="worldscrawl_call_timeout">Model call timeout (seconds)</label>
@@ -99,8 +99,11 @@ function addSettingsPanel() {
     flagTags.checked = !!settings().flagTags;
     flagTags.addEventListener('change', () => { settings().flagTags = flagTags.checked; applyNudge(); ctx().saveSettingsDebounced(); });
     const retry = document.getElementById('worldscrawl_tracker_retry');
-    retry.value = ['off', 'ask', 'auto'].includes(settings().trackerRetry) ? settings().trackerRetry : 'ask';
-    retry.addEventListener('change', () => { settings().trackerRetry = retry.value; ctx().saveSettingsDebounced(); renderPatchCards(); });
+    retry.value = ['ask', 'auto'].includes(settings().trackerRetry) ? settings().trackerRetry : 'ask';
+    retry.addEventListener('change', () => {
+        const v = ['ask', 'auto'].includes(retry.value) ? retry.value : 'ask';
+        settings().trackerRetry = v; retry.value = v; ctx().saveSettingsDebounced(); renderPatchCards();
+    });
     const retries = document.getElementById('worldscrawl_tracker_retry_count');
     retries.value = String(Math.min(3, Math.max(1, Math.round(Number(settings().trackerRetryCount)) || 1)));
     retries.addEventListener('change', () => {
