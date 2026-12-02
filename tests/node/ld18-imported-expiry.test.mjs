@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { client, copytree, RIVERTON, TAVERN, tmpPath, isTrackerCall } from './helpers.mjs';
+import { client, copytree, RIVERTON, SQUARE, TAVERN, tmpPath, isTrackerCall } from './helpers.mjs';
 import { hesk, v2 } from './fixtures/hesk.v2.mjs';
 import { makeDoc } from './fakedom.mjs';
 
@@ -83,6 +83,9 @@ const mesEl = (doc, id) => doc.querySelectorAll('.mes').find(m => m.getAttribute
 const btns = root => root.querySelectorAll('.worldscrawl_card_btn').map(b => b.textContent);
 const byText = (root, t) => root.querySelectorAll('.worldscrawl_card_btn').find(b => b.textContent === t);
 const keysOf = c => notices(c).flatMap(x => x.m.extra.worldscrawl_notice_people.map(p => p.key));
+/** A story message that already has Hesk in play (a follow stamp), so an imported expiry can be announced. */
+const seen = (stamps = []) => bot([{ swipe: 0, v: 2, type: 'npc_follow', id: 'hesk' }, ...stamps]);
+
 
 /** The file a source chat exports with Include active effects: Hesk in the rain, 25 minutes in (35 left on three, 65 on the mark). */
 async function exportedFile(w) {
@@ -97,7 +100,7 @@ test('A. a fresh chat from an exported file: the effects end with one notice eac
     const w = world(), { c } = w;
     const f = await exportedFile(w);
     assert.deepEqual(f.activeEffects.map(e => e.remaining), [35, 35, 35, 65]);
-    c.chat = [bot([]), userWait(30)];
+    c.chat = [seen(), userWait(30)];
     await narrate();
     assert.equal(notices(c).length, 0, '30 minutes: nothing has ended yet');
     c.chat.push(userWait(10));
@@ -139,12 +142,12 @@ test('B. the window: an end before the last story reply is old news; one on the 
     const w = world(), { c, blocks } = w;
     await exportedFile(w);
     // ended while the story was already being told: nothing new
-    c.chat = [bot([]), userWait(40), reply('She dries off by the fire.'), user('I look at her.')];
+    c.chat = [seen(), userWait(40), reply('She dries off by the fire.'), user('I look at her.')];
     await narrate();
     assert.equal(notices(c).length, 0, 'the narrator already spoke after it ended');
     assert.deepEqual(scene.freshPersonExpiries(c.chat, c.chat.length - 1), []);
     // ended on the wait just asked
-    c.chat = [bot([]), reply('Rain.'), userWait(40)];
+    c.chat = [seen(), reply('Rain.'), userWait(40)];
     const fresh = scene.freshPersonExpiries(c.chat, c.chat.length - 1);
     assert.deepEqual(fresh.map(x => x.key), ['imp:hesk:0', 'imp:hesk:1', 'imp:hesk:2']);
     assert.equal(fresh[0].shown, 'the landlady', 'named the way the player knows her');
@@ -156,22 +159,22 @@ test('B. the window: an end before the last story reply is old news; one on the 
     await scene.applyFacts();
     assert.match(blocks.worldscrawl_facts ?? '', /^These people are as they were before:$/m);
     assert.match(blocks.worldscrawl_facts, /- The landlady: "caught in the rain" has worn off/);
-    assert.doesNotMatch(blocks.worldscrawl_facts, /Hesk/, 'through the name portal');
+    assert.doesNotMatch(blocks.worldscrawl_facts, /^- Hesk:/m, 'the wore-off lines use the name the player knows, not her real name');
     // the tracker is told what the engine already did
-    const seen = [];
+    const prompts = [];
     const gen = c.generateRaw;
-    c.generateRaw = async a => { if (isTrackerCall(a)) seen.push(String(a.prompt ?? '') + String(a.systemPrompt ?? '')); return gen(a); };
+    c.generateRaw = async a => { if (isTrackerCall(a)) prompts.push(String(a.prompt ?? '') + String(a.systemPrompt ?? '')); return gen(a); };
     c.chat.push(reply('Hesk wrings out her shawl.'));
     await (await import('../../extension/discovery.mjs')).onReplyForFlags(c.chat.length - 1);
     await flush(30);
-    assert.ok(seen.some(t => /caught in the rain/.test(t)), 'the tracker\'s "already done" lines name it');
+    assert.ok(prompts.some(t => /caught in the rain/.test(t)), 'the tracker\'s "already done" lines name it');
 });
 
 test('C. a temporary full rewrite that came with the file ends with the notice and no model call; she is the file\'s Hesk again', async () => {
     const w = world(), { c, model } = w;
     const gnoll = { appearance: { gist: 'a hulking gnoll with a spotted pelt', notes: 'hyena-headed, spotted fur' }, outfit: { note: 'a dusty pelt' } };
     w.write('hesk', withEffects([{ op: 'full', target: 'appearance', remaining: 20, intent: 'turned into a gnoll', result: gnoll }]));
-    c.chat = [bot([]), userWait(10)];
+    c.chat = [seen(), userWait(10)];
     const before = npcAt(c.chat, 1, w.castRows(), 'hesk', i => scene.npcClock(c.chat, i));
     assert.equal(before.appearance.gist, gnoll.appearance.gist);
     await narrate();
@@ -221,15 +224,32 @@ test('D. a failed rebuild after an imported effect ends: the notice shows the fa
     assert.equal(notices(c).length, 1, 'still one notice');
 });
 
-test('E. a wait before the person was ever replayed still announces: the baseline is pinned on the way', async () => {
-    const w = world(), { c } = w;
+test('E. an unmet person\'s imported effects lapse quietly: no notice, no narrator line, no tracker line; the first meeting shows the reverted look', async () => {
+    const w = world(), { c, blocks } = w;
     w.write('hesk', withEffects([{ op: 'set', target: 'appearance.features.hair', text: 'wet', remaining: 5, intent: 'caught in the rain' }]));
-    c.chat = [bot([]), userWait(10)];
+    // The player is on the square, off-screen from Hesk, and has never met her.
+    c.chat = [user('I stand in the square.', { worldscrawl_move: { to: SQUARE } }), bot([]), userWait(10)];
     assert.equal(c.chat[0].extra.worldscrawl_npc_baseline, undefined, 'nothing has replayed her yet');
-    const posted = await scene.postPersonExpiryNotices();
-    assert.ok(posted, 'announced');
-    assert.deepEqual(posted.extra.worldscrawl_notice_people.map(p => p.key), ['imp:hesk:0']);
-    assert.equal(c.chat[0].extra.worldscrawl_npc_baseline.hesk.effects.length, 1, 'pinned once, with the file\'s effects');
+    assert.equal(await scene.postPersonExpiryNotices(), null, 'no notice: she has not been in play');
+    assert.equal(c.chat[0].extra.worldscrawl_npc_baseline, undefined, 'an unmet person is not pinned just to look for expiries');
+    await narrate();
+    assert.equal(notices(c).length, 0, 'no notice after the turn either');
+    await scene.applyFacts();
+    assert.doesNotMatch(blocks.worldscrawl_facts ?? '', /wore off|caught in the rain/, 'no narrator line');
+    const prompts = [];
+    const gen = c.generateRaw;
+    c.generateRaw = async a => { if (isTrackerCall(a)) prompts.push(String(a.prompt ?? '') + String(a.systemPrompt ?? '')); return gen(a); };
+    c.chat.push(reply('The common room is quiet.'));
+    await (await import('../../extension/discovery.mjs')).onReplyForFlags(c.chat.length - 1);
+    await flush(30);
+    assert.equal(prompts.some(t => /caught in the rain|wore off|ran out/.test(t)), false, 'the tracker is not told');
+    assert.equal(notices(c).length, 0);
+    // first meeting: the look has reverted, and the lapse is still not announced
+    c.chat.push(user('I step into the inn.', { worldscrawl_move: { to: TAVERN } }), reply('Hesk looks up from the bar.'));
+    await narrate();
+    assert.equal(notices(c).length, 0, 'the lapse is not announced on first meeting either');
+    const now = npcAt(c.chat, c.chat.length - 1, w.castRows(), 'hesk', i => scene.npcClock(c.chat, i));
+    assert.doesNotMatch(JSON.stringify(now.appearance ?? {}), /wet/, 'first replay shows the reverted look');
 });
 
 test('F. one native and several imported effects: distinct keys, ordered by end; one person is one card; an end at another time is another notice', async () => {
@@ -274,7 +294,7 @@ test('G. an imported effect that ends while she stays in the scene: one "fades" 
 test('H. Edit on an imported expiry notice writes a normal lasting change on the notice; deleting the notice removes it; the effect does not come back', async () => {
     const w = world(), { c } = w;
     w.write('hesk', withEffects([{ op: 'set', target: 'appearance.features.hair', text: 'wet', remaining: 5, intent: 'caught in the rain' }]));
-    c.chat = [bot([]), userWait(10)];
+    c.chat = [seen(), userWait(10)];
     await narrate();
     const [notice] = notices(c);
     assert.ok(notice);
