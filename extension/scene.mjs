@@ -1104,13 +1104,33 @@ async function applyFacts({ carry = false, type = 'normal' } = {}) {
 // ---- Person expiries: a temporary appearance or fact that ran out. The replay already dropped it; these name it.
 const elapsedAt = chat => i => npcClock(chat, i).elapsed;
 /** The expiries between game times `before` and `after`, with each person as they are at message `end`. `party` words "known only as". */
+/** Was this person already in the chat (a stamp, or in the scene) at a message whose clock is still before `ends`? */
+function personInPlayBefore(chat, id, ends, end, cast) {
+    const last = Math.min(end, (chat?.length ?? 0) - 1);
+    let env = null;
+    try { env = npcEnv(chat, null); } catch { env = null; }
+    for (let i = 0; i <= last; i++) {
+        let el = Infinity;
+        try { el = elapsedAt(chat)(i); } catch { /* no clock */ }
+        if (!Number.isFinite(el) || el >= ends) continue;
+        if (stampsOn(chat[i]).some(s => s?.id === id)) return true;
+        if (env) {
+            try { if (presentAt(chat, i, cast, env).some(p => p.id === id)) return true; } catch { /* no location yet */ }
+        }
+    }
+    return false;
+}
 function personExpiriesIn(chat, before, after, party = partyText(), end = (chat?.length ?? 0) - 1) {
-    // Imported effects are only named for a person this chat has already pinned the usual way (a replay). An unmet
-    // person's effects lapse quietly; the first replay shows the reverted look, and no notice is posted for them.
+    // Imported effects are only named for a person this chat had already in play before the effect ended (a stamp, or
+    // in the scene). "Already pinned" is not enough: a full-cast replay pins everyone, including unmet off-screen people.
+    // An unmet person's effects lapse quietly; the first replay shows the reverted look, and no notice, narrator note
+    // or tracker line is posted for them.
     const items = personExpiriesBetween(chat, before, after, elapsedAt(chat));
     if (!items.length) return [];
     const cast = castPack()?.npcs ?? [];
-    return describeExpiries(items, id => npcAt(chat, end, cast, id, i => npcClock(chat, i)), party);
+    const named = items.filter(it => !String(it.key ?? '').startsWith('imp:') || personInPlayBefore(chat, it.id, it.ends, end, cast));
+    if (!named.length) return [];
+    return describeExpiries(named, id => npcAt(chat, end, cast, id, i => npcClock(chat, i)), party);
 }
 /** The expiries the reply after message `end` has not narrated yet (see expiryWindow). */
 function freshPersonExpiries(chat, end, party = partyText()) {
