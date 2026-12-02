@@ -8,14 +8,16 @@ export const ACTIONS = {
     // A person change whose rewrite failed keeps Edit and the scope switch: the Change box is how it is asked again.
     person: { working: ['again', 'discard'], review: ['again', 'edit', 'close', 'scope', 'rewrite', 'approve', 'discard'], failed: ['again', 'edit', 'close', 'scope', 'rewrite', 'discard'], kept: ['edit', 'close', 'save', 'off', 'undo'], off: ['on', 'undo'], info: [] },
     // A failed rebuild for what the change went back to adds the job card's Check again (the same action and handler).
-    expiry: { info: ['again', 'edit', 'close', 'save'] },
+    expiry: { info: ['cancel', 'again', 'edit', 'close', 'save'] },
     // Approve while it is still preparing saves the card as soon as it is ready (the call in flight, never a second one).
-    // extra:schedule is Check schedule again: it asks only the daily pattern question again.
-    remember: { working: ['approve', 'discard'], review: ['again', 'edit', 'close', 'extra:schedule', 'rewrite', 'approve', 'discard'], failed: ['again', 'discard'] },
+    // extra:schedule is Check schedule again: it asks only the daily pattern question again. Cancel shows only while a
+    // Retry with no timeout runs (it kills that request).
+    remember: { working: ['cancel', 'approve', 'discard'], review: ['again', 'edit', 'close', 'extra:schedule', 'rewrite', 'approve', 'discard'], failed: ['again', 'discard'] },
     fact: { review: ['edit', 'close', 'approve', 'discard'], kept: ['edit', 'close', 'save', 'off', 'undo'], off: ['on', 'undo'] },
     found: { kept: ['edit', 'close', 'save', 'off', 'undo'], off: ['on', 'undo'] },
     wait: { review: ['edit', 'close', 'approve', 'discard'] },
-    job: { working: [], failed: ['again'] },
+    // Cancel shows only while a Retry with no timeout runs (it kills that request).
+    job: { working: ['cancel'], failed: ['again'] },
     // The after-reply check that could not read its answer: Retry (labelled so on the card) reads the reply once more.
     track: { failed: ['again'] },
 };
@@ -27,6 +29,8 @@ export function within(type, state, actions) {
     return actions.filter(a => a && ok.has(a.id));
 }
 const act = (id, title, decides = false, more = {}) => ({ id, title, decides, ...more });
+/** A failure reason as a sentence on a card: first letter up, a full stop at the end. */
+export const failureText = r => { const t = String(r ?? '').trim(); return t ? `${t[0].toUpperCase()}${t.slice(1)}${/[.!?]$/.test(t) ? '' : '.'}` : ''; };
 
 /**
  * A proposed map change (area flag in review). v: {key, invalid, summary, relocateTo, busy ('light'|'full'|''), scoped,
@@ -134,10 +138,13 @@ export function personKept(v) {
  */
 function expiryJobs(key, jobs, editing) {
     const notes = [], actions = [];
-    for (const j of jobs ?? []) {
-        const job = appearJob({ key, name: j.name, status: j.status, reason: j.reason ?? '', domain: j.domain, part: j.part });
-        notes.push(job.state === 'failed' ? { text: `⚠ ${job.title}`, tone: 'error', cls: 'worldscrawl_remember_failed' } : { text: job.title, tone: 'busy', cls: 'worldscrawl_rebuilding' });
-        if (!editing && !actions.length) actions.push(...job.actions); // one Check again asks again for every failed rebuild on the card
+    const list = (jobs ?? []).map(j => appearJob({ key, name: j.name, status: j.status, reason: j.reason ?? '', domain: j.domain, part: j.part, kind: j.kind, cancelKey: j.cancelKey }));
+    for (const job of list) notes.push(job.state === 'failed' ? { text: `⚠ ${job.title}`, tone: 'error', cls: 'worldscrawl_remember_failed' } : { text: job.title, tone: 'busy', cls: 'worldscrawl_rebuilding' });
+    if (!editing) {
+        const cancel = (jobs ?? []).some(j => j.status !== 'failed' && j.cancelKey);
+        if (cancel) actions.push(jobCancel());
+        const failed = (jobs ?? []).filter(j => j.status === 'failed');
+        if (failed.length) actions.push(jobAgain({ ...failed[0], kind: failed.some(jobNeedsPatience) ? 'timeout' : failed[0].kind })); // one retry asks again for every failed rebuild on the card
     }
     return { notes, actions };
 }
@@ -262,7 +269,7 @@ export function rememberReview(v) {
     const notes = [];
     if (v.saving) notes.push({ text: 'Saving…', tone: 'muted', cls: 'worldscrawl_remember_preparing' });
     else if (phase === 'working') notes.push({ text: 'Preparing…', tone: 'muted', cls: 'worldscrawl_remember_preparing' });
-    else if (phase === 'failed') notes.push({ text: 'Could not prepare the card.', tone: 'error', cls: 'worldscrawl_remember_failed' });
+    else if (phase === 'failed') notes.push({ text: `Could not prepare the card.${v.failure?.reason ? ` ${failureText(v.failure.reason)}` : ''}`, tone: 'error', cls: 'worldscrawl_remember_failed' });
     let summary = [], panel = null;
     if (phase === 'review' && got) {
         summary = [`New person: ${got.name} — ${[got.role, got.gist].filter(Boolean).join('; ')}`, ...(got.unknownAs ? [`Shown as "${got.unknownAs}" until the name is learned`] : [])];
@@ -277,7 +284,11 @@ export function rememberReview(v) {
     if (v.scheduleError) notes.push({ text: `⚠ ${v.scheduleError}`, tone: 'error', cls: 'worldscrawl_schedule_error' });
     else if (v.scheduleWarning) notes.push({ text: `Schedule: ${v.scheduleWarning}`, tone: 'warn', cls: 'worldscrawl_schedule_warning' });
     const actions = [];
-    if (phase === 'review' || phase === 'failed') actions.push(act('again', 'Ask the model again', true));
+    if (phase === 'working' && v.cancelable && !v.saving) actions.push(act('cancel', 'Stop the request to the model. The card goes back to failed, and you can retry.'));
+    if (phase === 'review') actions.push(act('again', 'Ask the model again', true));
+    else if (phase === 'failed') actions.push(v.failure?.timedOut || v.failure?.cancelled
+        ? act('again', 'Ask the model again and wait for the answer however long it takes (Cancel stops it)', true, { label: 'Retry with no timeout' })
+        : act('again', 'Ask the model again', true));
     if (phase === 'review') actions.push(v.editing ? act('close', 'Forget the edits') : act('edit', 'Change any part of this card before saving it'));
     if (phase === 'review' && sch && sch.phase !== 'working') actions.push(act('extra:schedule', 'Ask again only for the daily pattern (job, home and favorite spots)'));
     if (phase === 'review' && v.editing) actions.push(act('rewrite', 'Ask again with the Change note: every field you typed stays as you typed it, the model fills only the rest', true));
@@ -407,12 +418,18 @@ export function appearJob(v) {
     const what = jobWhat(v);
     return {
         key: v.key, type: 'job', state, pending: state === 'failed', cls: 'worldscrawl_appearpending',
-        title: state === 'failed' ? `${what} failed.${v.reason ? ` ${v.reason}` : ''}` : `${what}: working…`,
+        title: state === 'failed' ? `${what} failed.${v.reason ? ` ${failureText(v.reason)}` : ''}` : `${what}: working…`,
         titleCls: state === 'failed' ? 'worldscrawl_remember_failed' : '',
         summary: [], notes: [], panel: null, editor: null,
-        actions: within('job', state, state === 'failed' ? [act('again', v.domain === 'place' ? 'Ask the model again to rebuild the text' : 'Ask the model again to rewrite the appearance', true)] : []),
+        actions: within('job', state, state === 'failed' ? [jobAgain(v)] : v.cancelKey ? [jobCancel()] : []),
     };
 }
+/** A rebuild that timed out (or that you cancelled) is retried with no timeout; any other failure is plainly asked again. */
+export const jobNeedsPatience = v => v?.kind === 'timeout' || v?.kind === 'cancelled';
+const jobAgain = v => (jobNeedsPatience(v)
+    ? act('again', 'Ask the model again and wait for the answer however long it takes (Cancel stops it)', true, { label: 'Retry with no timeout' })
+    : act('again', v.domain === 'place' ? 'Ask the model again to rebuild the text' : 'Ask the model again to rewrite the appearance', true));
+const jobCancel = () => act('cancel', 'Stop the request to the model. The rebuild goes back to failed, and you can retry.');
 
 /** The after-reply check failed: its answer could not be read. v: {key, tries}. Retry reads the reply once more. */
 export function trackFailed(v) {

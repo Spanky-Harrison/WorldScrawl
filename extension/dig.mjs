@@ -1,6 +1,6 @@
 // Moved out of index.js unchanged (see docs/CODEMAP.md).
 import { addCallNote, markCall } from './calllog.mjs';
-import { ownedCall } from './ownedcall.mjs';
+import { ownedCall, timeoutText } from './ownedcall.mjs';
 import { withCall } from './work.mjs';
 import { render as P } from './shared.mjs';
 import { loadPatchLib, parseJsonAnswer } from './carriers.mjs';
@@ -36,15 +36,53 @@ const markLast = (at, kind, status, reason) => { try { const chat = ctx().chat ?
  * on the busy line, or on the card `shown` names ('card', 'marker', 'map').
  */
 export const SIDE_CALL_TIMEOUT_MS = 60000;
-function gen(kind, args, { at, retry = false, note = true, timeout = SIDE_CALL_TIMEOUT_MS, shown = null } = {}) {
-    return withCall(kind, shown, () => genNow(kind, args, { at, retry, note, timeout }));
+/** A person's Remember card writes a whole character sheet, so it gets longer (a slow local model took 106 s for one). */
+export const REMEMBER_TIMEOUT_MS = 180000;
+// Calls the player can cancel (a "Retry with no timeout" run): cancelKey -> the AbortController of the call running now.
+const cancellable = new Map();
+let ownStop = false;
+/** True while cancelCall itself emits the stop event (the extension's own stop listener ignores it). */
+export const isOwnStop = () => ownStop;
+/** Is a cancellable call running under `key`? */
+export const callRunning = key => cancellable.has(key);
+/**
+ * Cancel the cancellable call under `key`: aborts its signal (the call stops waiting, its late answer is dropped) and asks
+ * SillyTavern to stop the raw generation, which aborts the request to the backend. SillyTavern's generateRaw takes no signal,
+ * so its stop event is the only way to kill the request; it ends any other raw generation running at that moment too.
+ * Returns true when a call was cancelled.
+ */
+export async function cancelCall(key) {
+    const ctl = cancellable.get(key);
+    if (!ctl || ctl.signal.aborted) return false;
+    ctl.abort();
+    const { eventSource, eventTypes } = ctx();
+    if (typeof eventSource?.emit === 'function' && eventTypes?.GENERATION_STOPPED) {
+        ownStop = true;
+        try { await eventSource.emit(eventTypes.GENERATION_STOPPED); } catch (e) { console.warn('[WorldScrawl] cancel: stop event', e?.message || e); } finally { ownStop = false; }
+    }
+    return true;
 }
-async function genNow(kind, args, { at, retry, note, timeout }) {
-    const raced = await ownedCall(ctx().generateRaw(args), timeout);
+/** `timeout` 0 (or null) waits for the answer with no timer. `cancelKey` makes the call cancellable (cancelCall). */
+function gen(kind, args, { at, retry = false, note = true, timeout = SIDE_CALL_TIMEOUT_MS, shown = null, cancelKey = null } = {}) {
+    return withCall(kind, shown, () => genNow(kind, args, { at, retry, note, timeout, cancelKey }));
+}
+async function genNow(kind, args, { at, retry, note, timeout, cancelKey }) {
+    const ctl = cancelKey ? new AbortController() : null;
+    if (ctl) cancellable.set(cancelKey, ctl);
+    let raced;
+    try { raced = await ownedCall(ctx().generateRaw(ctl ? { ...args, signal: ctl.signal } : args), timeout, ctl?.signal); }
+    finally { if (ctl && cancellable.get(cancelKey) === ctl) cancellable.delete(cancelKey); }
+    if (raced.aborted) {
+        const err = new Error('you cancelled the request');
+        err.code = 'cancelled';
+        if (note) noteCall(at, { kind, status: 'failed', reason: err.message, retry });
+        throw err;
+    }
     if (raced.timeout) {
         const err = new Error('the request did not answer in time');
         err.code = 'timeout';
-        if (note) noteCall(at, { kind, status: 'failed', reason: err.message, retry });
+        err.ms = timeout;
+        if (note) noteCall(at, { kind, status: 'failed', reason: `the request did not answer within ${timeoutText(timeout)} (timed out)`, retry });
         throw err;
     }
     if (raced.error) {

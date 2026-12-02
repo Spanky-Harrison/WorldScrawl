@@ -13,7 +13,7 @@ import { api, ensurePrompts, getStoredLocation } from './doors.mjs';
 import { exitsCache } from './footer.mjs';
 import { ctx, isOn } from './index.js';
 import { once } from './notices.mjs';
-import { askTried, clearJob, exhausted, setJob, writeCompose } from './owners.mjs';
+import { askTried, clearJob, exhausted, rebuildKey, setJob, writeCompose } from './owners.mjs';
 import { composeRecords, findCompose } from './replay.mjs';
 import { renderPatchCards } from './waits.mjs';
 import { mapCtx } from './patches.mjs';
@@ -25,7 +25,7 @@ const flights = new Map();
 const labelOf = need => targetLabel(need.target, castPack()?.labels ?? {});
 
 /** Same bound as an appearance rebuild. */
-export const PLACE_REVERT_TIMEOUT_MS = 45000;
+export const PLACE_REVERT_TIMEOUT_MS = 180000;
 const PART = 'place';
 const swipeOf = m => m?.swipe_id ?? 0;
 const lc = s => String(s ?? '').toLowerCase();
@@ -60,13 +60,13 @@ const lineOf = (w, n) => `${n ? `${n}. ` : '- '}${noteOf(w)}. It made the text: 
 const rewriteOf = need => (need.active.some(w => w.change?.rewrite === 'full') ? 'full' : 'light');
 
 /** Ask for one text. Returns {ok, text} or {ok: false, kind, reason}. */
-async function askRevert(need, base, at, timeout) {
+async function askRevert(need, base, at, timeout, cancelKey = null) {
     const rewrite = patchShared.rewritePiece?.(rewriteOf(need)) ?? '';
     return askTried('map rebuild', {
         prompt: P('change.revert', { revert_text: base.label, revert_before: base.text || '(empty)', revert_ended: need.dropped.map(w => lineOf(w)).join('\n') || '(none)', revert_kept: need.active.map((w, i) => lineOf(w, i + 1)).join('\n') }),
         systemPrompt: P('change.revert_system', { reply: baseReply('json'), rewrite, style: P('change.style', { timeless: P('change.timeless') }) }),
         responseLength: 600,
-    }, { timeout, note: true, at, timeoutReason: 'the rebuild did not answer in time', read: raw => {
+    }, { timeout, note: true, at, cancelKey, read: raw => {
         const a = parseJsonAnswer(raw);
         const text = typeof a?.text === 'string' ? a.text.trim() : '';
         return text ? { ok: true, text } : { kind: 'malformed', reason: 'the answer was not {"text": "..."} JSON' };
@@ -78,7 +78,7 @@ async function askRevert(need, base, at, timeout) {
  * Awaited by the generation interceptor, like the appearance rebuild, so the narrator sees the result; a failure
  * leaves the plain replay in place and a failed job (Check again) on that message.
  */
-export async function ensurePlaceRebuilds(msgId, { timeout = PLACE_REVERT_TIMEOUT_MS, only = null } = {}) {
+export async function ensurePlaceRebuilds(msgId, { timeout = PLACE_REVERT_TIMEOUT_MS, only = null, noTimeout = false } = {}) {
     const c = ctx(), chat = c.chat ?? [], msg = chat[msgId];
     if (!msg || !isOn()) return { called: 0 };
     let needs = pendingPlaceRebuilds(chat);
@@ -100,9 +100,10 @@ export async function ensurePlaceRebuilds(msgId, { timeout = PLACE_REVERT_TIMEOU
         let landed;
         flights.set(need.key, { done: new Promise(r => { landed = r; }) });
         // Never silent: the expiry card that covers it (or the shared job card) shows the rebuild working.
-        const end = beginWork(msg, { id: need.target, npc: need.target, domain: PART, name: base.label, key: need.key, part: PART });
+        const cancelKey = noTimeout ? rebuildKey(need.target, need.key) : null;
+        const end = beginWork(msg, { id: need.target, npc: need.target, domain: PART, name: base.label, key: need.key, part: PART, ...(cancelKey ? { cancelKey } : {}) });
         let asked;
-        try { asked = await askRevert(need, base, msgId, timeout); } finally { flights.delete(need.key); end(); landed(); }
+        try { asked = await askRevert(need, base, msgId, noTimeout ? 0 : timeout, cancelKey); } finally { flights.delete(need.key); end(); landed(); }
         if (!asked.ok) {
             setJob(msg, swipe, { npc: need.target, domain: PART, name: base.label, key: need.key, part: PART, status: 'failed', kind: asked.kind || 'malformed', reason: asked.reason || 'the answer was not usable' });
             continue;
@@ -118,13 +119,13 @@ export async function ensurePlaceRebuilds(msgId, { timeout = PLACE_REVERT_TIMEOU
 }
 
 /** Check again on a failed place rebuild job: drop the failure and ask once more. */
-export function retryPlaceRebuild(msgId, target, key) {
+export function retryPlaceRebuild(msgId, target, key, { noTimeout = false } = {}) {
     const msg = ctx().chat?.[msgId];
     if (!msg) return Promise.resolve({ ok: false, error: 'That message is gone.' });
     return once(`place-rebuild:${msgId}:${target}:${key || ''}`, async () => {
         clearJob(msg, swipeOf(msg), target, key, PART);
         syncSwipeExtra(msg);
-        await ensurePlaceRebuilds(msgId, { only: target });
+        await ensurePlaceRebuilds(msgId, { only: target, noTimeout });
         const { applyFacts } = await import('./scene.mjs');
         await applyFacts();
         return { ok: true };

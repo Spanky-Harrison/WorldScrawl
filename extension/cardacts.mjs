@@ -4,6 +4,7 @@
 // ticket after their own awaits where the engine call below them does not already (carriers' flag tickets, the person
 // candidate's token/epoch/revision).
 import { once } from './notices.mjs';
+import { cancelCall } from './dig.mjs';
 import { editLib } from './cardlib.mjs';
 import { NPC_KEY, foundEditOk, gotFromRecord, npcAt, rememberRecord, stampSig } from './npc.mjs';
 import { normName } from './shared.mjs';
@@ -17,13 +18,13 @@ import { TRACKED_KEY, trackFailure } from './tracker.mjs';
 import { retryPlaceRebuild } from './placerevert.mjs';
 import { isPlaceExpiryNotice, keepExpiryEdit, keptForGood, openEditor, openForms, saveKeptEdit, toggleFromCard } from './patches.mjs';
 import { getStoredLocation } from './doors.mjs';
-import { REMEMBER_KEY, appearJobs, applyFacts, castPack, npcClock, npcEnv, refreshLivePlaces, discardRemember, editExpiryRevert, editKeptAppearance, keepRemember, rememberWith, retryAppearance, retryRemember, settleNpc } from './scene.mjs';
+import { REMEMBER_KEY, appearJobs, applyFacts, castPack, npcClock, npcEnv, refreshLivePlaces, discardRemember, editExpiryRevert, editKeptAppearance, keepRemember, rememberWith, retryAppearance, retryRemember, cancelRemember, settleNpc } from './scene.mjs';
 import { NPC_EXPIRED_KIND } from './npcexpiry.mjs';
 import { npc as Npc } from './shared.mjs';
 import { retrySchedule, scheduleErrors, scheduleWarnings, scheduleWith } from './schedulepick.mjs';
 
 /** Actions that ask the model or write a decision: each must carry its card's ticket. */
-export const ASYNC_ACTIONS = new Set(['again', 'scope', 'rewrite', 'approve', 'save']);
+export const ASYNC_ACTIONS = new Set(['again', 'scope', 'rewrite', 'approve', 'save', 'cancel']);
 const swipeOf = m => m?.swipe_id ?? 0;
 const E = () => editLib();
 /** The card's editor: the chat card's open editor, or the values a map-window card sent with its click. */
@@ -71,7 +72,8 @@ const TICKETS = {
     /** An appearance rebuild job: current while the same job is still failed on that message and swipe. */
     job({ id, msg, job }) {
         const swipe = swipeOf(msg), same = j => j.id === job.id && j.key === job.key && j.status === job.status && (j.token ?? null) === (job.token ?? null);
-        return { type: 'job', id, msg, job, key: `${id}|job|${job.id}|${job.key}`, still: () => ctx().chat?.[id] === msg && swipeOf(msg) === swipe && appearJobs(msg).some(same) };
+        // A working job (a no-timeout run: only Cancel, which asks the call itself) is current while its message is.
+        return { type: 'job', id, msg, job, key: `${id}|job|${job.id}|${job.key}`, still: () => ctx().chat?.[id] === msg && swipeOf(msg) === swipe && (job.status === 'working' || appearJobs(msg).some(same)) };
     },
     /** The failed after-reply check (its answer could not be read): current while that failed read is still the one shown. */
     track({ id, msg }) {
@@ -79,14 +81,14 @@ const TICKETS = {
         return { type: 'track', id, msg, mark, key: `${id}|track`, still: () => ctx().chat?.[id] === msg && swipeOf(msg) === swipe && !!mark && trackFailure(msg) === mark };
     },
     /** An expiry notice: current while that notice is still at its place in the chat, on the same swipe. */
-    expiry({ id, msg, key, kind, person = null, got = null, host = null, job = null, jobs = null }) {
+    expiry({ id, msg, key, kind, person = null, got = null, host = null, job = null, jobs = null, cancels = [] }) {
         const swipe = swipeOf(msg);
         const here = () => ctx().chat?.[id] === msg && swipeOf(msg) === swipe;
         // With failed rebuilds on it (Check again): also current only while those jobs are still failed on their message.
         const list = jobs ?? (job ? [job] : []);
         const hostMsg = host != null ? ctx().chat?.[host] : null;
         const failing = () => !list.length || (ctx().chat?.[host] === hostMsg && list.some(f => appearJobs(hostMsg).some(j => j.id === f.id && j.key === f.key && j.status === 'failed')));
-        return { type: 'expiry', id, msg, key, kind, person, got, host, job, jobs: list,
+        return { type: 'expiry', id, msg, key, kind, person, got, host, job, jobs: list, cancels,
             still: kind === 'person' ? () => here() && msg.extra?.worldscrawl_notice_kind === NPC_EXPIRED_KIND && failing() : () => here() && isPlaceExpiryNotice(msg) && failing() };
     },
 };
@@ -189,7 +191,8 @@ const person = {
 const expiry = {
     // A failed rebuild of what it went back to: the job card's Check again, on the message the rebuild ran on.
     // Several failed place texts on one card: one Check again asks again for each, one after another.
-    again: async t => { let r = null; for (const j of t.jobs) r = await againJob(t.host, j); return r; },
+    again: async t => { let r = null; const noTimeout = t.jobs.some(patient); for (const j of t.jobs) r = await againJob(t.host, j, noTimeout); return r; },
+    cancel: async t => { for (const k of t.cancels ?? []) await cancelCall(k); },
     edit: t => {
         if (t.kind === 'person') { E()?.openCardEditor(t.key); renderPatchCards(); return; }
         return openEditor(t.key, keptForGood(t.got?.ran), { loc: t.got?.address ?? '' });
@@ -214,7 +217,9 @@ const expiry = {
 
 // ---- the Remember card
 const remember = {
-    again: t => once(`remember-retry:${t.id}`, async () => { E()?.closeCardEditor(t.key); await retryRemember(t.id); }),
+    // A failed card that timed out (or that you cancelled) is asked again with no timeout; the call runs on and the card shows Cancel.
+    again: t => once(`remember-retry:${t.id}`, async () => { E()?.closeCardEditor(t.key); retryRemember(t.id, { noTimeout: !!(t.card.proposal?.timedOut || t.card.proposal?.cancelled) }); }),
+    cancel: t => once(`remember-cancel:${t.id}`, () => cancelRemember(t.id)),
     edit: t => { E()?.openCardEditor(t.key); renderPatchCards(); },
     close: t => { E()?.closeCardEditor(t.key); renderPatchCards(); },
     // Rewrite with this: the Change note, and every field the player typed stays exactly; the model fills only the rest.
@@ -380,9 +385,12 @@ const wait = {
     discard: t => { E()?.closeCardEditor(t.key); return discardWait(t.id); },
 };
 // ---- a rebuild job (a person's appearance, or a place text after a temporary change ran out): Check again asks again
-const againJob = (id, j) => (j.domain === 'place' ? retryPlaceRebuild(id, j.id, j.key) : retryAppearance(id, j.id, j.key));
+// A job that timed out (or that was cancelled) is asked again with no timeout; the call runs on and the card shows Cancel.
+const patient = j => j?.kind === 'timeout' || j?.kind === 'cancelled';
+const againJob = (id, j, noTimeout = patient(j)) => (j.domain === 'place' ? retryPlaceRebuild(id, j.id, j.key, { noTimeout }) : retryAppearance(id, j.id, j.key, { noTimeout }));
 const job = {
     again: t => againJob(t.id, t.job),
+    cancel: t => (t.job.cancelKey ? cancelCall(t.job.cancelKey) : { ok: false }),
 };
 
 // ---- the failed after-reply check: Retry reads the reply once more (one call, shown on the marker as the next try)

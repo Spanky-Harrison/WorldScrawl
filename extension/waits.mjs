@@ -326,6 +326,7 @@ function rememberEl(msg, id, remember) {
     const editing = phase === 'review' && !saving && !!editLib()?.editorOpen(key);
     const schedule = scheduleView(remember);
     const desc = C.rememberReview({ key, name: remember.name, suggested: !!remember.suggested, phase, saving, got: prop?.got ?? null, editing,
+        failure: prop?.failed ? { reason: prop.reason ?? '', timedOut: !!prop.timedOut, cancelled: !!prop.cancelled } : null, cancelable: !!remember.noTimeout,
         schedule, scheduleError: scheduleErrors.get(key) ?? '', scheduleWarning: scheduleWarnings.get(key) ?? '', scheduleFields: editing && schedule ? scheduleFields(remember.schedule?.pick ?? null) : [] });
     return drawCard(desc, 'remember', ticketFor('remember', { id, msg, card: remember }));
 }
@@ -426,8 +427,10 @@ function cardJobs(chat, id, group) {
     if (host < 0) return { host, jobs: [] };
     return { host, jobs: jobsOf(chat[host]).filter(j => shownJob(j) && group.some(p => covers(p, j)) && coveringNotice(chat, host, j) === id) };
 }
+/** The cancel keys of the no-timeout rebuilds running on an expiry card. */
+const cancelsOf = jobs => jobs.filter(j => j.status !== 'failed' && j.cancelKey).map(j => j.cancelKey);
 /** A job as the expiry card shows it. */
-const jobView = (j, names) => ({ name: jobName(j, names), status: j.status, reason: j.reason ?? '', part: j.part });
+const jobView = (j, names) => ({ name: jobName(j, names), status: j.status, reason: j.reason ?? '', part: j.part, kind: j.kind, cancelKey: j.cancelKey });
 /** One card per person on a notice (the collapse rule: their changes that ran out share one rebuild). */
 function expiredPersonEl(msg, id, group) {
     const chat = ctx().chat ?? [], p = group[0];
@@ -443,7 +446,7 @@ function expiredPersonEl(msg, id, group) {
     const fields = editing ? rows.map(r => ({ key: r.field, label: r.label, value: now[r.field] ?? '', cls: 'worldscrawl_npc_text', data: { part: 'lasting', field: r.field } })) : [];
     const names = personNames(chat), who = names.get(p.id) || p.name || 'Someone';
     return drawCard(C.personExpiry({ key, who, whats: group.map(x => x.what ?? ''), rows, editing, fields, edited: edited || !now, jobs: jobs.map(j => jobView(j, names)) }), 'expiry',
-        ticketFor('expiry', { id, msg, key, kind: 'person', person: p, ...(failed.length ? { host, jobs: failed } : {}) }));
+        ticketFor('expiry', { id, msg, key, kind: 'person', person: p, cancels: cancelsOf(jobs), ...(failed.length ? { host, jobs: failed } : {}) }));
 }
 
 /**
@@ -463,7 +466,7 @@ function expiredPlaceEl(msg, id, got) {
         jobs: jobs.map(j => jobView(j)) });
     if (desc.editor) desc.editor.formEl = form.el;
     const failed = jobs.filter(j => j.status === 'failed');
-    const rc = drawCard(desc, 'expiry', ticketFor('expiry', { id, msg, key, kind: 'place', got, ...(failed.length ? { host, jobs: failed } : {}) }));
+    const rc = drawCard(desc, 'expiry', ticketFor('expiry', { id, msg, key, kind: 'place', got, cancels: cancelsOf(jobs), ...(failed.length ? { host, jobs: failed } : {}) }));
     if (form && !edited && rc._panel) {
         const at = { changes: chatChanges(ch.slice(0, id + 1)), now: chatElapsed(ch.slice(0, id + 1)) };
         form.diffBox = rc._panel; form.onLive = ops => liveDiff(rc._panel, ops, at, form);
@@ -628,7 +631,7 @@ export function renderPatchCards() {
         for (const w of npcWarns) card.append(drawCard(C.warnNote(w.text), 'warn', null));
         const npcNames = personNames(ch);
         for (const job of jobsOf(msg)) if (shownJob(job) && !elsewhere(ch, id, job))
-            card.append(drawCard(C.appearJob({ key: `${id}|job|${job.id}|${job.key}|${job.part ?? ''}`, name: jobName(job, npcNames), status: job.status, reason: job.reason ?? '', domain: job.domain, part: job.part }), 'job', ticketFor('job', { id, msg, job })));
+            card.append(drawCard(C.appearJob({ key: `${id}|job|${job.id}|${job.key}|${job.part ?? ''}`, name: jobName(job, npcNames), status: job.status, reason: job.reason ?? '', domain: job.domain, part: job.part, kind: job.kind, cancelKey: job.cancelKey }), 'job', ticketFor('job', { id, msg, job })));
         let exported = new Set();
         for (const s of npcStamps) {
             if (s.type === 'npc_found') continue; // drawn below, with Edit / Undo
