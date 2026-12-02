@@ -14,7 +14,7 @@ import { makeDoc } from './fakedom.mjs';
 const ext = await import('../../extension/index.js');
 const scene = await import('../../extension/scene.mjs');
 const { renderPatchCards } = await import('../../extension/waits.mjs');
-const { NPC_KEY, npcAt, comingsAndGoings, framesOfStats, resetFramesOfStats } = await import('../../extension/npc.mjs');
+const { NPC_KEY, npcAt, comingsAndGoings, framesOfStats, resetFramesOfStats, presentAt } = await import('../../extension/npc.mjs');
 const { NPC_EXPIRED_KIND, personExpiriesBetween, effectWhat } = await import('../../extension/npcexpiry.mjs');
 const { exitsCache } = await import('../../extension/footer.mjs');
 const { importedOwners } = await import('../../extension/replay.mjs');
@@ -41,7 +41,7 @@ function world() {
     };
     const castRows = () => srv.get('/cast').json().npcs;
     const reopen = () => { srv = client(dir); }; // the plugin keeps the cast it loaded: a file written behind its back needs a new server
-    const refresh = () => rememberWorlds({ default: 'riverton', worlds: [{ id: 'riverton', name: 'Riverton', cast: castRows() }] });
+    const refresh = () => rememberWorlds(srv.get('/worlds').json()); // packed places + start_date, so a schedule can put someone in the scene
     refresh();
     const c = SillyTavern.getContext();
     const id = `ld18-${++chats}`;
@@ -376,4 +376,106 @@ test('the in-play memo rewinds when an earlier message is edited: a new stamp is
     c.chat[1].extra[NPC_KEY] = [];
     c.chat = c.chat.filter(m => m.extra?.worldscrawl_notice_kind !== NPC_EXPIRED_KIND);
     assert.equal(await scene.postPersonExpiryNotices(), null, 'the deleted stamp is not kept as in-play');
+});
+
+const LOC = 'worldscrawl_location';
+const at = (mes, address, extra = {}) => user(mes, { worldscrawl_move: { to: address }, [LOC]: address, ...extra });
+const heskHere = (c, w, i) => {
+    const rec = scene.castPack()?.npcs?.find(n => n.id === 'hesk') ?? w.castRows().find(n => n.id === 'hesk');
+    const env = { ...scene.npcEnv(c.chat, null), pin: false };
+    return presentAt(c.chat, i, [rec], env).some(p => p.id === 'hesk');
+};
+function swipeAway(msg, mes, extra) {
+    msg.swipe_info = [{ extra: JSON.parse(JSON.stringify(msg.extra ?? {})) }, { extra: { worldscrawl_intent_checked: true, ...extra } }];
+    msg.swipes = [msg.mes, mes];
+    msg.mes = mes;
+    msg.swipe_id = 1;
+    msg.extra = msg.swipe_info[1].extra;
+}
+async function noExpiryTold(c, blocks, label) {
+    assert.equal(await scene.postPersonExpiryNotices(), null, `${label}: no notice`);
+    await scene.applyFacts();
+    assert.doesNotMatch(blocks.worldscrawl_facts ?? '', /wore off|caught in the rain/, `${label}: no narrator line`);
+    const prompts = [];
+    const gen = c.generateRaw;
+    c.generateRaw = async a => { if (isTrackerCall(a)) prompts.push(String(a.prompt ?? '') + String(a.systemPrompt ?? '')); return gen(a); };
+    c.chat.push(reply('Time has passed.'));
+    await (await import('../../extension/discovery.mjs')).onReplyForFlags(c.chat.length - 1);
+    await flush(30);
+    c.generateRaw = gen;
+    assert.equal(prompts.some(t => /caught in the rain|wore off|ran out/.test(t)), false, `${label}: the tracker is not told`);
+    assert.equal(notices(c).length, 0, `${label}: still no notice`);
+}
+
+/** Meet her at the tavern at 16:00 by walking in (presence, no person stamp). Effect lasts 10 hours. */
+function meetByPresence(w) {
+    w.write('hesk', withEffects([{ op: 'set', target: 'appearance.features.hair', text: 'wet', remaining: 600, intent: 'caught in the rain' }]));
+    const { c } = w;
+    c.chat = [
+        at('I stand in the square.', SQUARE),
+        userWait(8 * 60), // 16:00, still on the square: she is pouring drinks at the inn
+        at('I go into the inn.', TAVERN),
+    ];
+    return c.chat.length - 1; // k
+}
+
+test('swiping away the presence-only meeting: the imported effect ends with no notice, narrator line, or tracker line', async () => {
+    const w = world(), { c, blocks } = w;
+    const k = meetByPresence(w);
+    assert.equal(heskHere(c, w, k), true, 'she is in the scene at k (no person stamp)');
+    assert.equal((c.chat[k].extra[NPC_KEY] ?? []).length, 0, 'no person stamp on k');
+    assert.deepEqual(scene.personExpiriesIn(c.chat, 0, scene.npcClock(c.chat, k).elapsed, 'you'), [], 'memo fills; nothing has ended yet (8h of 10h)');
+    swipeAway(c.chat[k], 'I stay in the square.', { worldscrawl_move: { to: SQUARE }, [LOC]: SQUARE });
+    assert.equal(heskHere(c, w, k), false, 'after the swipe she is no longer in the scene at k');
+    c.chat.push(userWait(3 * 60)); // 11h: the effect has ended
+    await noExpiryTold(c, blocks, 'swipe');
+});
+
+test('deleting the presence-only meeting: the imported effect ends with no notice, narrator line, or tracker line', async () => {
+    const w = world(), { c, blocks } = w;
+    const k = meetByPresence(w);
+    assert.equal(heskHere(c, w, k), true, 'she is in the scene at k');
+    assert.deepEqual(scene.personExpiriesIn(c.chat, 0, scene.npcClock(c.chat, k).elapsed, 'you'), []);
+    c.chat.splice(k, 1);
+    c.chat.push(userWait(3 * 60));
+    await noExpiryTold(c, blocks, 'delete');
+});
+
+test('the in-play memo does not leak into a new chat spliced into the same array', async () => {
+    const w = world(), { c, blocks } = w;
+    w.write('hesk', withEffects([{ op: 'set', target: 'appearance.features.hair', text: 'wet', remaining: 600, intent: 'caught in the rain' }]));
+    let chatId = 'chat-A';
+    c.chatId = chatId;
+    c.getCurrentChatId = () => chatId;
+    // At 16:00 in the tavern on message 0: she is in the scene (no person stamp).
+    c.chat = [at('Evening in the common room.', TAVERN, { worldscrawl_wait: { seconds: 8 * 3600 } })];
+    assert.equal(heskHere(c, w, 0), true, 'present at msg 0 in chat A');
+    assert.deepEqual(scene.personExpiriesIn(c.chat, 0, scene.npcClock(c.chat, 0).elapsed, 'you'), [], 'memo fills in chat A');
+    // SillyTavern reuses the same array: splice in a new chat where she is unmet.
+    chatId = 'chat-B';
+    c.chatId = chatId;
+    c.chat.splice(0, c.chat.length, at('Hello.', SQUARE), userWait(11 * 60));
+    assert.equal(heskHere(c, w, 0), false, 'unmet in chat B');
+    await noExpiryTold(c, blocks, 'chat switch');
+});
+
+test('the in-play memo does not leak into a new chat when the messages sign the same', async () => {
+    const w = world(), { c, blocks } = w;
+    w.write('hesk', withEffects([{ op: 'set', target: 'appearance.features.hair', text: 'wet', remaining: 600, intent: 'caught in the rain' }]));
+    let chatId = 'chat-A';
+    c.chatId = chatId;
+    c.getCurrentChatId = () => chatId;
+    const evening = at('Evening in the common room.', TAVERN, { worldscrawl_wait: { seconds: 8 * 3600 } });
+    c.chat = [evening];
+    assert.equal(heskHere(c, w, 0), true, 'present at msg 0 in chat A');
+    assert.deepEqual(scene.personExpiriesIn(c.chat, 0, scene.npcClock(c.chat, 0).elapsed, 'you'), [], 'memo fills in chat A');
+    // Same message signature in chat B, but her schedule no longer puts her here (cast-pack
+    // mutate, not rememberWorlds: the generation must stay put so only the chat-id key isolates the memo).
+    const rec = scene.castPack().npcs.find(n => n.id === 'hesk');
+    rec.schedule = [];
+    chatId = 'chat-B';
+    c.chatId = chatId;
+    c.chat.splice(0, c.chat.length, { ...evening, extra: { ...evening.extra } }, userWait(3 * 60));
+    assert.equal(heskHere(c, w, 0), false, 'unmet in chat B (same greeting, empty schedule)');
+    await noExpiryTold(c, blocks, 'chat switch, same signature');
 });
