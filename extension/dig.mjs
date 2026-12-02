@@ -63,7 +63,7 @@ export async function cancelCall(key) {
     return true;
 }
 /** `timeout` 0 (or null) waits for the answer with no timer. `cancelKey` makes the call cancellable (cancelCall). */
-function gen(kind, args, { at, retry = false, note = true, timeout = SIDE_CALL_TIMEOUT_MS, shown = null, cancelKey = null } = {}) {
+function gen(kind, args, { at, retry = false, note = true, timeout = SIDE_CALL_TIMEOUT_MS, cancelKey = null, shown = null } = {}) {
     return withCall(kind, shown, () => genNow(kind, args, { at, retry, note, timeout, cancelKey }));
 }
 async function genNow(kind, args, { at, retry, note, timeout, cancelKey }) {

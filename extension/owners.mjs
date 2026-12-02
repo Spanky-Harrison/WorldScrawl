@@ -149,8 +149,8 @@ export async function askTried(kind, args, { timeout = FILL_TIMEOUT_MS, read, no
             raw = await gen(kind, args, { retry: attempt > 0, note, timeout, at, cancelKey, shown: 'card' }); // its rebuild shows on a card (withWork / beginWork)
         } catch (e) {
             // A timeout or a cancel ends it: a model too slow for one try is too slow for the next (which would also queue behind it).
-            if (e?.code === 'timeout') return { ok: false, kind: 'timeout', reason: `the model didn't answer within ${timeoutText(e.ms ?? timeout)} (timed out)` };
-            if (e?.code === 'cancelled') return { ok: false, kind: 'cancelled', reason: 'you cancelled the request' };
+            if (e?.code === 'timeout') return { ok: false, kind: 'timeout', reason: `The model didn't answer within ${timeoutText(e.ms ?? timeout)} (timed out).` };
+            if (e?.code === 'cancelled') return { ok: false, kind: 'cancelled', reason: 'You cancelled the request.' };
             last = { kind: 'application', reason: e?.message || String(e) }; continue;
         }
         const r = read(raw);

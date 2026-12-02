@@ -418,7 +418,7 @@ export function appearJob(v) {
     const what = jobWhat(v);
     return {
         key: v.key, type: 'job', state, pending: state === 'failed', cls: 'worldscrawl_appearpending',
-        title: state === 'failed' ? `${what} failed.${v.reason ? ` ${failureText(v.reason)}` : ''}` : `${what}: working…`,
+        title: state === 'failed' ? `${what} failed.${v.reason ? ` ${v.reason}` : ''}` : `${what}: working…`,
         titleCls: state === 'failed' ? 'worldscrawl_remember_failed' : '',
         summary: [], notes: [], panel: null, editor: null,
         actions: within('job', state, state === 'failed' ? [jobAgain(v)] : v.cancelKey ? [jobCancel()] : []),
