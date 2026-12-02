@@ -52,24 +52,33 @@ export const callTimeoutMs = () => callTimeoutSeconds() * 1000;
 // Calls the player can cancel (a "Retry with no timeout" run): cancelKey -> the AbortController of the call running now.
 const cancellable = new Map();
 let ownStop = false;
+// Every gen() raw call currently waiting on the model, cancellable or not. Cancel emits SillyTavern's stop event only
+// when this is 1 (the call being cancelled): that event aborts every generateRawData, stops group auto-mode, and clears
+// /inject ephemerals, so a parallel Remember or rebuild would die with it.
+let rawInFlight = 0;
 /** True while cancelCall itself emits the stop event (the extension's own stop listener ignores it). */
 export const isOwnStop = () => ownStop;
+/** How many of our raw model calls are waiting on the model right now. */
+export const rawCallCount = () => rawInFlight;
 /** Is a cancellable call running under `key`? */
 export const callRunning = key => cancellable.has(key);
 /**
- * Cancel the cancellable call under `key`: aborts its signal (the call stops waiting, its late answer is dropped) and asks
- * SillyTavern to stop the raw generation, which aborts the request to the backend. SillyTavern's generateRaw takes no signal,
- * so its stop event is the only way to kill the request; it ends any other raw generation running at that moment too.
- * Returns true when a call was cancelled.
+ * Cancel the cancellable call under `key`: aborts its signal (the call stops waiting, its late answer is dropped).
+ * SillyTavern's generateRaw takes no signal, so the only way to abort the request to the backend is its GENERATION_STOPPED
+ * event — but that event also aborts every other raw generation, stops group auto-mode, and clears /inject ephemerals.
+ * We emit it only when this cancelled call is the only WorldScrawl raw call in flight; otherwise we just drop our late
+ * answer and leave the other call alone. Returns true when a call was cancelled.
  */
 export async function cancelCall(key) {
     const ctl = cancellable.get(key);
     if (!ctl || ctl.signal.aborted) return false;
     ctl.abort();
-    const { eventSource, eventTypes } = ctx();
-    if (typeof eventSource?.emit === 'function' && eventTypes?.GENERATION_STOPPED) {
-        ownStop = true;
-        try { await eventSource.emit(eventTypes.GENERATION_STOPPED); } catch (e) { console.warn('[WorldScrawl] cancel: stop event', e?.message || e); } finally { ownStop = false; }
+    if (rawInFlight === 1) {
+        const { eventSource, eventTypes } = ctx();
+        if (typeof eventSource?.emit === 'function' && eventTypes?.GENERATION_STOPPED) {
+            ownStop = true;
+            try { await eventSource.emit(eventTypes.GENERATION_STOPPED); } catch (e) { console.warn('[WorldScrawl] cancel: stop event', e?.message || e); } finally { ownStop = false; }
+        }
     }
     return true;
 }
@@ -80,9 +89,13 @@ function gen(kind, args, { at, retry = false, note = true, timeout = SIDE_CALL_T
 async function genNow(kind, args, { at, retry, note, timeout, cancelKey }) {
     const ctl = cancelKey ? new AbortController() : null;
     if (ctl) cancellable.set(cancelKey, ctl);
+    rawInFlight++;
     let raced;
     try { raced = await ownedCall(ctx().generateRaw(ctl ? { ...args, signal: ctl.signal } : args), timeout, ctl?.signal); }
-    finally { if (ctl && cancellable.get(cancelKey) === ctl) cancellable.delete(cancelKey); }
+    finally {
+        rawInFlight--;
+        if (ctl && cancellable.get(cancelKey) === ctl) cancellable.delete(cancelKey);
+    }
     if (raced.aborted) {
         const err = new Error('you cancelled the request');
         err.code = 'cancelled';
