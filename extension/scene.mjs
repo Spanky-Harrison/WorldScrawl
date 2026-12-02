@@ -8,7 +8,7 @@ import { authorRecord, freeId, nameIn, normName, resolveSchedulePlace } from './
 import { NPC_KEY, NPC_STAMP_V, FOUND_KEY, SUGGEST_AFTER, personPlaces, declinesInScene, focusRules, framesOf, absentAt, npcAt, npcPlayState, npcSlices, npcWhy, narratorView, unsavedPeople, whoAt, presentAt, readBack, readRememberAnswer, rememberRecord, fileDiff, npcTiers, askedLoreNames,  judgeFound, appearanceFor, stampsOn, offMapReport, scheduleAt, flaggedPeople, sceneStartOf, loreFor, addLoreRequest, activeLore, loreRequests, lastsMinutes, FACT_NO_END, factHasEnd, comingsAndGoings, parseRelArg, targetIndex } from './npc.mjs';
 import { activeEffects, bumpEpoch, decideNpc, epochOf as ownerEpoch, fillCandidate, makeOwner, recompose, refreshSiblings, reviewTyped, askRewriteGist, askSplitFeatures } from './owners.mjs';
 import { NPC_EXPIRED_KIND, describeExpiries, expiryKey, expiryNarratorNote, expiryNoticeText, expiryWindow, noticedExpiries, personExpiriesBetween } from './npcexpiry.mjs';
-import { isOwnerStamp, messageKey, readBaselineMap } from './replay.mjs';
+import { isOwnerStamp, messageKey } from './replay.mjs';
 import { capFirst, configureNames, handleOf, placeLevel, resolvePerson, scopeLevel, judgeLearn, maskForModel, maskText, nameLeaks, saidNameOf, shownName } from './names.mjs';
 import { LOOK_AROUND_RE, arrival, arrivalReminder, attemptLines, factsText } from './brackets.mjs';
 import { parseJsonAnswer } from './carriers.mjs';
@@ -1105,12 +1105,11 @@ async function applyFacts({ carry = false, type = 'normal' } = {}) {
 const elapsedAt = chat => i => npcClock(chat, i).elapsed;
 /** The expiries between game times `before` and `after`, with each person as they are at message `end`. `party` words "known only as". */
 function personExpiriesIn(chat, before, after, party = partyText(), end = (chat?.length ?? 0) - 1) {
-    const cast = castPack()?.npcs ?? [];
-    // A cast file's active effects are read from the baseline pinned the first time the person is replayed: pin it now if no replay has yet.
-    const pinned = readBaselineMap(chat);
-    for (const n of cast) if (n?.id && n.fileEffects?.length && !pinned[n.id] && chat?.length) npcAt(chat, Math.max(0, end), cast, n.id, elapsedAt(chat));
+    // Imported effects are only named for a person this chat has already pinned the usual way (a replay). An unmet
+    // person's effects lapse quietly; the first replay shows the reverted look, and no notice is posted for them.
     const items = personExpiriesBetween(chat, before, after, elapsedAt(chat));
     if (!items.length) return [];
+    const cast = castPack()?.npcs ?? [];
     return describeExpiries(items, id => npcAt(chat, end, cast, id, i => npcClock(chat, i)), party);
 }
 /** The expiries the reply after message `end` has not narrated yet (see expiryWindow). */

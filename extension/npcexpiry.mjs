@@ -23,6 +23,7 @@ export function effectWhat(c, intent = '') {
  * Temporary person changes that run out after game time `before` and by `after` (seconds), in the order they end:
  * [{key, id, kind: 'appearance', what, ends, msg}]. An appearance owner carries its own start. `clock` is unused (kept for the callers' shape).
  * The effects a cast file brought in (importedOwners: no message, start with the chat) are walked too, keyed `imp:<id>:<index>`.
+ * Only people already in the pinned baseline (replayed in this chat) are walked; the key is index-based and fresh-chat-only.
  */
 export function personExpiriesBetween(chat, before, after, clock) {
     const out = [];
