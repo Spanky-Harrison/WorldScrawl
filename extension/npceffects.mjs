@@ -207,11 +207,13 @@ export function suggestGistFrom(gist, features) {
 
 /**
  * A target string to a canonical path. An unknown name falls back to appearance.notes and a warning
- * (the tracker is given the person's key list; a typo must not invent a key).
+ * (the tracker is given the person's key list; a typo must not invent a key). With `op: 'full'` the bare
+ * target `appearance` is the whole-appearance remake the tracker prompt names, so it is kept as it is.
  */
-export function resolveTarget(raw, person) {
+export function resolveTarget(raw, person, { op = '' } = {}) {
     const input = String(raw ?? '').trim();
     if (!input) return { target: 'appearance.notes', warning: 'missing target; fell back to appearance.notes' };
+    if (op === 'full' && input.toLowerCase() === 'appearance') return { target: 'appearance' };
     let t = input.replace(/^features\./i, 'appearance.features.');
     const aliased = TARGET_ALIAS[t] || TARGET_ALIAS[t.toLowerCase()];
     if (aliased) return { target: aliased };
@@ -263,11 +265,31 @@ export function opActive(op, elapsed = null) {
     return elapsed < start + lasts * 60;
 }
 
-/** Stable cache key for the active full-scope set only (npc_appearance_cache). */
+/** The words a full op is asked for: its intent, plus its descriptive text when that says more ("transformation: a dragon-taur ..."). */
+export function fullChangeText(o) {
+    const intent = String(o?.intent ?? '').trim();
+    const text = typeof o?.text === 'string' && !o.text.trim().startsWith('{') ? o.text.trim() : '';
+    if (intent && text && intent.toLowerCase() !== text.toLowerCase()) return `${intent}: ${text}`;
+    return intent || text;
+}
+const isTemp = o => Number(o?.lasts) > 0;
+const fullKey = list => list.filter(o => o && o.op === 'full').map(o => fullChangeText(o).toLowerCase()).filter(Boolean).join('||');
+
+/**
+ * The cache keys of a person's full rewrites, in two layers. The lasting fulls rewrite the pinned base (key = their
+ * changes). The temporary fulls are an overlay on that result, so their key also names the lasting key they sit on.
+ * Sets, adds and removes are applied by the engine on top of both and are never part of a key.
+ */
+export function fullStageKeys(ops) {
+    const fulls = (ops ?? []).filter(o => o && o.op === 'full');
+    const lasting = fullKey(fulls.filter(o => !isTemp(o)));
+    const temp = fullKey(fulls.filter(isTemp));
+    return { lasting, temp: temp ? (lasting ? `${temp} over ${lasting}` : temp) : '' };
+}
+/** The key for all the active fulls together: the top layer's. */
 export function fullSetKey(ops) {
-    // Full ops only. Sets and adds are applied by the engine on top of the cached payload;
-    // putting them in the key would miss the cache when a set expires or a later set arrives.
-    return (ops ?? []).filter(o => o && o.op === 'full').map(o => String(o.intent ?? o.text ?? '').trim().toLowerCase()).filter(Boolean).join('||');
+    const k = fullStageKeys(ops);
+    return k.temp || k.lasting;
 }
 
 /** Looks: the gist (or fallback) plus up to 3 modifier phrases. No model call. */
@@ -341,7 +363,7 @@ function paneModifierRows(active) {
     for (const o of active ?? []) {
         if (!o || o.op === 'full') continue;
         const text = typeof o.text === 'string' ? o.text : (isObj(o.text) ? String(o.text.text ?? o.text.garment ?? '').trim() : '');
-        const row = { target: o.target, text, start: Number(o.start) || 0, lasts: o.lasts, op: o.op, owner: o.owner, identity: o.identity, decisionRev: o.decisionRev, intent: o.intent };
+        const row = { target: o.target, text, start: Number(o.start) || 0, lasts: o.lasts, op: o.op, owner: o.owner, identity: o.identity, decisionRev: o.decisionRev, intent: o.intent, ...(o.imported ? { imported: true } : {}) };
         if (o.op === 'set') sets.set(o.target, row);
         else rows.push(row);
     }
@@ -369,31 +391,33 @@ export function composeAppearance(base, ops, { elapsed = null, caches = {}, pers
     }
 
     const fulls = active.filter(o => o.op === 'full');
-    const key = fullSetKey(active);
+    const stages = fullStageKeys(active);
+    let key = fullSetKey(active);
     let how = 'engine';
     let needsModel = false;
-    if (fulls.length) {
-        const hit = key && caches[key];
-        const fromOp = [...fulls].reverse().find(o => isObj(o.result) || isObj(o.text) || (typeof o.text === 'string' && o.text.trim().startsWith('{')));
+    // One layer of full rewrites: its cached (or stored) payload replaces the appearance it sits on. false: no payload yet.
+    const applyStage = (list, k) => {
+        if (!list.length) return true;
+        const hit = k && caches[k];
+        const fromOp = [...list].reverse().find(o => isObj(o.result) || isObj(o.text) || (typeof o.text === 'string' && o.text.trim().startsWith('{')));
         const payload = hit || (fromOp && (isObj(fromOp.result) ? fromOp.result : isObj(fromOp.text) ? fromOp.text : null));
         if (hit) how = 'reuse';
-        if (payload) {
-            const app = (payload.appearance && isObj(payload.appearance)) ? payload.appearance
-                : (payload.gist || payload.notes || payload.features || payload.marks) ? payload : null;
-            if (app) Object.assign(appearance, cloneOf(app));
-            if (payload.outfit && isObj(payload.outfit)) {
-                if (payload.outfit.note != null) outfit.note = payload.outfit.note;
-                if (payload.outfit.worn) outfit.worn = listOf(payload.outfit.worn);
-                if (payload.outfit.carried) outfit.carried = listOf(payload.outfit.carried);
-            }
-            if (payload.worn) outfit.worn = listOf(payload.worn);
-            if (payload.carried) outfit.carried = listOf(payload.carried);
-            if (payload.outfitNote != null) outfit.note = payload.outfitNote;
-        } else {
-            needsModel = true;
-            how = 'pending';
+        if (!payload) { needsModel = true; how = 'pending'; key = k; return false; }
+        const app = (payload.appearance && isObj(payload.appearance)) ? payload.appearance
+            : (payload.gist || payload.notes || payload.features || payload.marks) ? payload : null;
+        if (app) Object.assign(appearance, cloneOf(app));
+        if (payload.outfit && isObj(payload.outfit)) {
+            if (payload.outfit.note != null) outfit.note = payload.outfit.note;
+            if (payload.outfit.worn) outfit.worn = listOf(payload.outfit.worn);
+            if (payload.outfit.carried) outfit.carried = listOf(payload.outfit.carried);
         }
-    }
+        if (payload.worn) outfit.worn = listOf(payload.worn);
+        if (payload.carried) outfit.carried = listOf(payload.carried);
+        if (payload.outfitNote != null) outfit.note = payload.outfitNote;
+        return true;
+    };
+    // Lasting fulls rewrite the base; the temporary ones overlay that result and wait for it.
+    if (applyStage(fulls.filter(o => !isTemp(o)), stages.lasting)) applyStage(fulls.filter(isTemp), stages.temp);
 
     // A set on appearance.notes with no text is the only remaining light-edit model path.
     if (active.some(o => o.op === 'set' && o.target === 'appearance.notes' && !String(o.text ?? '').trim())) {
@@ -408,7 +432,7 @@ export function composeAppearance(base, ops, { elapsed = null, caches = {}, pers
         if (o.op === 'full') continue;
         const t = o.target;
         if (o.op === 'add' && !t.endsWith('+') && !t.endsWith('-') && !/^appearance\.marks\./.test(t) && !/^outfit\.(worn|carried)\./.test(t)) {
-            modifiers.push({ target: t, text: String(o.text ?? '').trim(), start: Number(o.start) || 0, lasts: o.lasts, op: 'add', owner: o.owner, identity: o.identity, decisionRev: o.decisionRev, intent: o.intent });
+            modifiers.push({ target: t, text: String(o.text ?? '').trim(), start: Number(o.start) || 0, lasts: o.lasts, op: 'add', owner: o.owner, identity: o.identity, decisionRev: o.decisionRev, intent: o.intent, ...(o.imported ? { imported: true } : {}) });
             if (!byTarget.has(t)) byTarget.set(t, { sets: [], adds: [] });
             byTarget.get(t).adds.push(o);
             continue;

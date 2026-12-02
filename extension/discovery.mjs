@@ -266,7 +266,7 @@ async function applyProposedWait(id, w, source = '') {
         await c.saveChat?.(); renderPatchCards();
     }
 }
-/** A warning line on the message's cards (NPC_WARN_KEY), once per text, swipe and source, with its call note. */
+/** A warning line on the message's cards (NPC_WARN_KEY), once per text, swipe and source. */
 function noteNpcWarning(id, text, source = '') {
     const msg = ctx().chat?.[id];
     if (!msg) return;
@@ -274,8 +274,7 @@ function noteNpcWarning(id, text, source = '') {
     const swipe = swipeOf(msg);
     const list = Array.isArray(msg.extra[NPC_WARN_KEY]) ? msg.extra[NPC_WARN_KEY] : [];
     if (list.some(w => w?.text === text && (w?.swipe ?? 0) === swipe && (w?.source ?? '') === source)) return;
-    msg.extra[NPC_WARN_KEY] = [...list, { swipe, text, ...(source ? { source } : {}) }];
-    noteCall(id, { kind: 'warning', status: 'failed', reason: text });
+    msg.extra[NPC_WARN_KEY] = [...list, { swipe, text, ...(source ? { source } : {}) }]; // the Activity log lists it as a warning; it is not a model call, so no call note
 }
 /**
  * 4-G: two tracker appearance items for one person and one field on one message are one change: the intents joined
@@ -310,7 +309,7 @@ async function applyPersonStamps(id, stamped) {
     const appearanceOwner = (s0, cur) => {
         const s = normalizeAppearanceItem(s0);
         const pin = readBaselineMap(c.chat)[s.id] || pinBaseline(c.chat, s.id, { appearance: cur?.appearance, worn: cur?.worn, carried: cur?.carried, outfitNote: cur?.outfit, body: cur?.body, looks: cur?.looks });
-        const resolved = resolveTarget(s.target, cur);
+        const resolved = resolveTarget(s.target, cur, { op: s.op });
         if (resolved.warning) warn(`Warning: ${cur?.name || s.id}: ${resolved.warning}`, s.source === TRACKER_SOURCE ? TRACKER_SOURCE : '');
         const owner = makeOwner({
             id: s.id, op: s.op || 'set', target: resolved.target, text: s.text || '', where: s.where || '',
@@ -342,7 +341,7 @@ async function applyPersonStamps(id, stamped) {
                 // One card per person per target. Items for the same person and target on this message merge.
                 const who = cur?.name || t;
                 s = normalizeAppearanceItem(s);
-                const resolved = resolveTarget(s.target, cur);
+                const resolved = resolveTarget(s.target, cur, { op: s.op });
                 if (resolved.warning) warn(`Warning: ${who}: ${resolved.warning}`, warnFrom);
                 const op = s.op || 'set';
                 const text = String(s.text ?? '').trim();
