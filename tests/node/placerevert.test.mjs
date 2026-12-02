@@ -188,15 +188,15 @@ test('(d) a failed rebuild: the narrator goes ahead with the plain replay, the c
     assert.equal(here(blocks), BOARDS, 'Check again refreshes the narrator facts');
 });
 
-test('(d) a timeout fails the same way', async () => {
+test('(d) a timeout fails the same way (once: no automatic second try)', async () => {
     const { c } = boot();
     const m = model(c, () => new Promise(() => {}));
     const r = await ensurePlaceRebuilds(3, { timeout: 30 });
     assert.equal(r.called, 1);
-    assert.equal(m.calls.length, 2);
+    assert.equal(m.calls.length, 1, 'no second try after a timeout: it would only queue behind the first');
     const job = c.chat[3].extra[JOBS].jobs.find(j => j.domain === 'place');
     assert.equal(job.kind, 'timeout');
-    assert.match(job.reason, /did not answer in time/);
+    assert.match(job.reason, /^The model didn't answer within .+ \(timed out\)\.$/);
     assert.equal(chatChanges().find(x => x.id === 'p_boards').ops[0].text, SMOKE_BOARDS, 'plain replay stays');
 });
 

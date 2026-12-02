@@ -1,0 +1,52 @@
+```json
+{
+  "name": "Tessa",
+  "unknownAs": "",
+  "pronouns": "she",
+  "kind": "human",
+  "identity": {
+    "role": "daughter of Hesk, server at the Drowned Rat",
+    "gist": "Hesk's seventeen-year-old daughter who works in her mother's inn and cooks what she can."
+  },
+  "appearance": {
+    "gist": "solidly built girl around seventeen with auburn hair, green eyes, and freckled sun-reddened skin",
+    "features": {
+      "hair": "auburn, deeper than her mother's copper, pulled in an untidy knot with loose strands sticking to damp neck",
+      "eyes": "green",
+      "face": "sun-reddened cheeks and nose dusted with freckles more prominent than Hesk's"
+    },
+    "notes": "Seventeen or so. Solidly built, not tall but sturdy. Damp skin from the kitchen heat, bare shoulders where her chemise has slipped."
+  },
+  "outfit": {
+    "note": "Thin linen chemise with pushed-up sleeves, dark breeches tucked into mud-caked boots; carries an iron skillet like it weighs nothing."
+  },
+  "personality": {
+    "manner": "Direct and certain despite her youth. Moves deliberately and doesn't shy away from what she sees.",
+    "speech": "Low but sure, same flat quality as Hesk's voice.",
+    "says": "",
+    "wants": "to understand the strange people who wander into their inn"
+  },
+  "attitude": {
+    "value": "indifferent",
+    "reason": "Confused by Frankie but not hostile — just watching him like a puzzle."
+  },
+  "facts": [
+    "is Hesk's daughter",
+    "works at the Drowned Rat inn, cooks and serves food",
+    "serves potato soup with onion, black pepper, and something green from what she made last"
+  ],
+  "memory": [
+    "Hesk called her out to serve Frankie after he dumped coins on the table wanting lunch.",
+    "She brought thick potato soup in a chipped bowl alongside bread on a trencher for Frankie.",
+    "She noticed Frankie's pile of coins and Hesk only took one copper from it."
+  ],
+  "unconfirmed": [
+    "identity.gist",
+    "personality.manner",
+    "personality.speech",
+    "personality.wants",
+    "attitude.reason",
+    "facts[2]"
+  ]
+}
+```
