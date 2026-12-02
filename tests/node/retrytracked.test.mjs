@@ -130,6 +130,75 @@ test('a failed rebuild with no expiry notice after it keeps its own job card (Ch
     assert.deepEqual(btns(card), ['Check again']);
 });
 
+// ---- 1b. a rebuild that times out: the same pattern as Remember (longer timeout, no automatic retry, Retry with no timeout, Cancel)
+const realTimeout = globalThis.setTimeout;
+const sleepReal = ms => new Promise(r => realTimeout(r, ms));
+test('an appearance rebuild that times out: one call, the notice says so, Retry with no timeout runs with no timer, Cancel aborts it, and a late answer after a retry rebuilds', async () => {
+    globalThis.setTimeout = (f, ms, ...a) => realTimeout(f, ms === 180000 ? 150 : ms, ...a); // 180 s -> 150 ms
+    try {
+        const { c } = boot();
+        c.chat = heskChat();
+        const emitted = [], signals = [], releases = [];
+        c.eventTypes = { GENERATION_STOPPED: 'generation_stopped' };
+        c.eventSource = { on() {}, emit: async ev => { emitted.push(ev); } };
+        let calls = 0;
+        c.generateRaw = async args => {
+            if (isTrackerCall(args)) return '{"place": null, "people": [], "wait": null}';
+            const n = calls++; signals.push(args.signal);
+            if (n === 0) return new Promise(() => {}); // the first ask never answers
+            return new Promise(r => { releases[n] = () => r('{"appearance":{"gist":"a scarred landlady","notes":"sturdy, a scar across her cheek"},"outfit":{"note":"wool"}}'); });
+        };
+        await globalThis.worldscrawlInterceptor([], 0, () => {}, 'normal');
+        assert.equal(calls, 1, 'one call: no second try after a timeout');
+        const host = 2, noticeAt = c.chat.findIndex(m => m.extra?.worldscrawl_notice_kind === NPC_EXPIRED_KIND);
+        const job = scene.appearJobs(c.chat[host]).find(j => j.id === 'hesk');
+        assert.equal(job.kind, 'timeout');
+        assert.equal(job.reason, "The model didn't answer within 3 minutes (timed out).");
+        let doc = draw(c);
+        let notice = mesEl(doc, noticeAt).querySelector('.worldscrawl_npcexpired');
+        assert.match(notice.textContent, /Appearance rebuild for Hesk failed\. The model didn't answer within .+ \(timed out\)\./);
+        assert.deepEqual(btns(notice), ['Retry with no timeout', 'Edit']);
+        // Retry with no timeout: working, with Cancel; a double click asks once.
+        const b = byText(notice, 'Retry with no timeout');
+        b.click(); b.click();
+        for (let i = 0; i < 50 && calls < 2; i++) await sleepReal(10);
+        await sleepReal(20);
+        assert.equal(calls, 2, 'one call for a double click');
+        doc = draw(c);
+        notice = mesEl(doc, noticeAt).querySelector('.worldscrawl_npcexpired');
+        assert.match(notice.textContent, /Appearance rebuild for Hesk: working…/);
+        assert.deepEqual(btns(notice), ['Cancel', 'Edit']);
+        await sleepReal(250); // past the shortened 180 s timer: no timeout
+        assert.equal(scene.appearJobs(c.chat[host]).length ? scene.appearJobs(c.chat[host])[0].status : 'working', 'working', 'still waiting');
+        // Cancel kills it.
+        byText(notice, 'Cancel').click();
+        await sleepReal(60);
+        assert.equal(signals[1].aborted, true);
+        assert.deepEqual(emitted, ['generation_stopped']);
+        const cancelled = scene.appearJobs(c.chat[host]).find(j => j.id === 'hesk');
+        assert.equal(cancelled.status, 'failed');
+        assert.equal(cancelled.kind, 'cancelled');
+        doc = draw(c);
+        notice = mesEl(doc, noticeAt).querySelector('.worldscrawl_npcexpired');
+        assert.match(notice.textContent, /You cancelled the request\./);
+        assert.deepEqual(btns(notice), ['Retry with no timeout', 'Edit']);
+        releases[1]?.(); // the cancelled call's answer, late: ignored
+        await sleepReal(60);
+        assert.equal(scene.appearJobs(c.chat[host]).find(j => j.id === 'hesk')?.status, 'failed', 'the late answer of a cancelled call changes nothing');
+        // Retry again; this time the answer lands late and rebuilds.
+        byText(notice, 'Retry with no timeout').click();
+        for (let i = 0; i < 50 && calls < 3; i++) await sleepReal(10);
+        await sleepReal(200);
+        releases[2]();
+        for (let i = 0; i < 50 && scene.appearJobs(c.chat[host]).length; i++) await sleepReal(10);
+        await sleepReal(30);
+        assert.equal(calls, 3);
+        assert.equal(scene.appearJobs(c.chat[host]).length, 0, 'rebuilt');
+        assert.equal(npcAt(c.chat, c.chat.length - 1, [HESK], 'hesk', i => scene.npcClock(c.chat, i)).body, 'sturdy, a scar across her cheek');
+        c.eventTypes = {}; c.eventSource = { on() {} };
+    } finally { globalThis.setTimeout = realTimeout; }
+});
+
 // ---- 2. the tracked marker
 const mark = (doc, id) => mesEl(doc, id)?.querySelector('.worldscrawl_trackmark')?.textContent ?? '';
 function trackerModel(c, answer) {
@@ -215,8 +284,8 @@ test('a failed read says so, muted', async () => {
     c.chat = [user('I step in.', { worldscrawl_move: { to: TAVERN } }), reply('A smoky bar.')];
     await onReplyForFlags(1);
     const doc = draw(c), el = mesEl(doc, 1).querySelector('.worldscrawl_trackmark');
-    assert.equal(el.textContent, 'tracking failed');
-    assert.match(el.style.cssText, /opacity/);
+    assert.match(el.textContent, /^tracking failed: backend down\./);
+    assert.deepEqual(el.querySelectorAll('.worldscrawl_card_btn').map(b => b.textContent), ['Retry'], 'a failed read can be read again');
 });
 
 test('a swipe starts over: nothing while the new swipe is written, then its own marker', async () => {
@@ -232,5 +301,24 @@ test('a swipe starts over: nothing while the new swipe is written, then its own 
     r.swipes.push('New telling.'); r.mes = 'New telling.'; r.swipe_info.push({ extra: {} });
     trackerModel(c, () => { throw new Error('backend down'); });
     await onReplyForFlags(1);
-    assert.equal(mark(draw(c), 1), 'tracking failed', 'the new swipe has its own state');
+    assert.match(mark(draw(c), 1), /^tracking failed: backend down\./, 'the new swipe has its own state');
+});
+
+test('the Model call timeout setting is what an appearance rebuild waits: 45 s asked for, never 180 s, and the notice says 45 seconds', async () => {
+    const asked = [];
+    globalThis.setTimeout = (f, ms, ...a) => { asked.push(ms); return realTimeout(f, ms === 45000 ? 50 : ms, ...a); };
+    try {
+        const { c } = boot();
+        ext.settings().callTimeoutSeconds = 45;
+        c.chat = heskChat();
+        let calls = 0;
+        c.generateRaw = async args => { if (isTrackerCall(args)) return '{"place": null, "people": [], "wait": null}'; calls++; return new Promise(() => {}); };
+        await globalThis.worldscrawlInterceptor([], 0, () => {}, 'normal');
+        assert.equal(calls, 1, 'one call');
+        assert.ok(asked.includes(45000), 'a 45 s timer');
+        assert.equal(asked.includes(180000), false, 'not the default');
+        const job = scene.appearJobs(c.chat[2]).find(j => j.id === 'hesk');
+        assert.equal(job.kind, 'timeout');
+        assert.equal(job.reason, "The model didn't answer within 45 seconds (timed out).");
+    } finally { globalThis.setTimeout = realTimeout; delete ext.settings().callTimeoutSeconds; }
 });

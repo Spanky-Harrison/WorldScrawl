@@ -6,12 +6,12 @@ import { DECIDED_KEY, noticeIdOf, newNoticeId, isDecided, markDecided, once } fr
 import { render as P, cards as C } from './shared.mjs';
 import { cardLib, editLib } from './cardlib.mjs';
 import { runCardAction, ticketFor } from './cardacts.mjs';
-import { NPC_KEY, NPC_WARN_KEY, FOUND_KEY, gotFromRecord, liveNpcStamps, npcAt, fileDiff, reviewSummary, stampSummary } from './npc.mjs';
+import { NPC_KEY, NPC_WARN_KEY, FOUND_KEY, dispositionFold, framesOf, gotFromRecord, liveNpcStamps, npcAt, fileDiff, reviewSummary, stampSummary } from './npc.mjs';
 import { analyzeFlag, clip, flagStatusText, isCarrier, loadPatchLib, parseJsonAnswer, rewritingOf, suggestStart } from './carriers.mjs';
 import { targetLabel, textTargets } from './arearewrite.mjs';
 import { calendarLib, chatChanges, chatElapsed, defaultWorldId, loadCalendar, narratorWeather, placeWeatherNow, weatherLib, worldTimes } from './clock.mjs';
 import { baseReply, gen, markLast, noteCall } from './dig.mjs';
-import { discardFlag, flagMessage, markUnreadTags, syncSwipeExtra, trackerRetryMode } from './discovery.mjs';
+import { discardFlag, flagMessage, markUnreadTags, syncSwipeExtra } from './discovery.mjs';
 import { currentLocation, ensurePrompts, getStoredLocation } from './doors.mjs';
 import { renderAllExits } from './footer.mjs';
 import { FLAG_KEY, WAITCARD_KEY, WAIT_KEY, activeWorld, broadcastMapState, ctx, hooks, isOn, openCarriers, settings } from './index.js';
@@ -286,6 +286,7 @@ function placeKeptEl(msg, id, p) {
     }
     return rc;
 }
+const foldTried = new WeakSet(); // disposition stamps already folded once for their card (one whose person is gone never folds)
 const NOTE_FIELD = { npc_fact: ['text', 'Fact'], npc_memory: ['note', 'Memory'], npc_disposition: ['reason', 'Why'] };
 /** A person note (and a pending lasting fact): the shared card; Edit opens its text (a remembered person: every field). */
 function personNoteEl(msg, id, s, who) {
@@ -326,6 +327,7 @@ function rememberEl(msg, id, remember) {
     const editing = phase === 'review' && !saving && !!editLib()?.editorOpen(key);
     const schedule = scheduleView(remember);
     const desc = C.rememberReview({ key, name: remember.name, suggested: !!remember.suggested, phase, saving, got: prop?.got ?? null, editing,
+        failure: prop?.failed ? { reason: prop.reason ?? '', timedOut: !!prop.timedOut, cancelled: !!prop.cancelled } : null, cancelable: !!remember.noTimeout,
         schedule, scheduleError: scheduleErrors.get(key) ?? '', scheduleWarning: scheduleWarnings.get(key) ?? '', scheduleFields: editing && schedule ? scheduleFields(remember.schedule?.pick ?? null) : [] });
     return drawCard(desc, 'remember', ticketFor('remember', { id, msg, card: remember }));
 }
@@ -426,8 +428,10 @@ function cardJobs(chat, id, group) {
     if (host < 0) return { host, jobs: [] };
     return { host, jobs: jobsOf(chat[host]).filter(j => shownJob(j) && group.some(p => covers(p, j)) && coveringNotice(chat, host, j) === id) };
 }
+/** The cancel keys of the no-timeout rebuilds running on an expiry card. */
+const cancelsOf = jobs => jobs.filter(j => j.status !== 'failed' && j.cancelKey).map(j => j.cancelKey);
 /** A job as the expiry card shows it. */
-const jobView = (j, names) => ({ name: jobName(j, names), status: j.status, reason: j.reason ?? '', part: j.part });
+const jobView = (j, names) => ({ name: jobName(j, names), status: j.status, reason: j.reason ?? '', part: j.part, kind: j.kind, cancelKey: j.cancelKey });
 /** One card per person on a notice (the collapse rule: their changes that ran out share one rebuild). */
 function expiredPersonEl(msg, id, group) {
     const chat = ctx().chat ?? [], p = group[0];
@@ -443,7 +447,7 @@ function expiredPersonEl(msg, id, group) {
     const fields = editing ? rows.map(r => ({ key: r.field, label: r.label, value: now[r.field] ?? '', cls: 'worldscrawl_npc_text', data: { part: 'lasting', field: r.field } })) : [];
     const names = personNames(chat), who = names.get(p.id) || p.name || 'Someone';
     return drawCard(C.personExpiry({ key, who, whats: group.map(x => x.what ?? ''), rows, editing, fields, edited: edited || !now, jobs: jobs.map(j => jobView(j, names)) }), 'expiry',
-        ticketFor('expiry', { id, msg, key, kind: 'person', person: p, ...(failed.length ? { host, jobs: failed } : {}) }));
+        ticketFor('expiry', { id, msg, key, kind: 'person', person: p, cancels: cancelsOf(jobs), ...(failed.length ? { host, jobs: failed } : {}) }));
 }
 
 /**
@@ -463,7 +467,7 @@ function expiredPlaceEl(msg, id, got) {
         jobs: jobs.map(j => jobView(j)) });
     if (desc.editor) desc.editor.formEl = form.el;
     const failed = jobs.filter(j => j.status === 'failed');
-    const rc = drawCard(desc, 'expiry', ticketFor('expiry', { id, msg, key, kind: 'place', got, ...(failed.length ? { host, jobs: failed } : {}) }));
+    const rc = drawCard(desc, 'expiry', ticketFor('expiry', { id, msg, key, kind: 'place', got, cancels: cancelsOf(jobs), ...(failed.length ? { host, jobs: failed } : {}) }));
     if (form && !edited && rc._panel) {
         const at = { changes: chatChanges(ch.slice(0, id + 1)), now: chatElapsed(ch.slice(0, id + 1)) };
         form.diffBox = rc._panel; form.onLive = ops => liveDiff(rc._panel, ops, at, form);
@@ -523,14 +527,22 @@ function trackText(msg, mark) {
     if (!t || t.attempt <= 1) return TRACK_TEXT[mark];
     return `${TRACK_TEXT.tracking} (try ${t.attempt}${t.of ? ` of ${t.of}` : ''})`;
 }
-/** The small tracked marker under the latest reply. A card the read put up stands in for it (trackMark gives ''). An answer
- *  that could not be read at all, with the retry setting on ask or auto, is the shared failed card with Retry instead. */
+/** The small tracked marker under the latest reply. A card the read put up stands in for it (trackMark gives ''). A failed
+ *  read is the shared failed card (the cause, and that nothing was added) with Retry. */
 function drawTrackMark(el, msg, id) {
     const mark = trackMark(msg);
     if (!mark) return;
     const failed = mark === 'failed' ? trackFailure(msg) : null;
-    if (failed?.unreadable && trackerRetryMode() !== 'off') {
-        const card = drawCard(C.trackFailed({ key: `${id}|track`, tries: failed.tries ?? 1 }), 'track', ticketFor('track', { id, msg }));
+    // A read running with no timeout shows Cancel. A failed read is the shared failed line (the cause, and that nothing
+    // was added) with Retry (after a timeout or a cancel: Retry with no timeout).
+    if (mark === 'tracking' && trackTry(msg)?.noTimeout) {
+        const card = drawCard(C.trackWorking({ key: `${id}|track` }), 'track', ticketFor('track', { id, msg, working: true }));
+        card.classList.add('worldscrawl_trackmark', 'worldscrawl_trackmark_tracking');
+        (el.querySelector('.mes_block') ?? el).appendChild(card);
+        return;
+    }
+    if (failed) {
+        const card = drawCard(C.trackFailed({ key: `${id}|track`, tries: failed.tries ?? 1, unreadable: !!failed.unreadable, reason: failed.reason ?? '', timedOut: !!failed.timedOut, cancelled: !!failed.cancelled }), 'track', ticketFor('track', { id, msg }));
         card.classList.add('worldscrawl_trackmark', 'worldscrawl_trackmark_failed');
         (el.querySelector('.mes_block') ?? el).appendChild(card);
         return;
@@ -628,8 +640,11 @@ export function renderPatchCards() {
         for (const w of npcWarns) card.append(drawCard(C.warnNote(w.text), 'warn', null));
         const npcNames = personNames(ch);
         for (const job of jobsOf(msg)) if (shownJob(job) && !elsewhere(ch, id, job))
-            card.append(drawCard(C.appearJob({ key: `${id}|job|${job.id}|${job.key}|${job.part ?? ''}`, name: jobName(job, npcNames), status: job.status, reason: job.reason ?? '', domain: job.domain, part: job.part }), 'job', ticketFor('job', { id, msg, job })));
+            card.append(drawCard(C.appearJob({ key: `${id}|job|${job.id}|${job.key}|${job.part ?? ''}`, name: jobName(job, npcNames), status: job.status, reason: job.reason ?? '', domain: job.domain, part: job.part, kind: job.kind, cancelKey: job.cancelKey }), 'job', ticketFor('job', { id, msg, job })));
         let exported = new Set();
+        // A disposition card says what the ladder did with it, which the fold records: fold once if a stamp has not been folded yet.
+        const unfolded = npcStamps.filter(s => s.type === 'npc_disposition' && !s.off && !dispositionFold(s) && !foldTried.has(s));
+        if (unfolded.length) { for (const s of unfolded) foldTried.add(s); framesOf(ch, id, castPack()?.npcs ?? []); }
         for (const s of npcStamps) {
             if (s.type === 'npc_found') continue; // drawn below, with Edit / Undo
             const who = npcNames.get(s.id) || s.name || s.id;

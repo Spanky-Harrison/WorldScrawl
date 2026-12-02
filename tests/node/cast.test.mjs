@@ -209,7 +209,11 @@ test('card appearance: the Summary reads this chat, not the cast file, after a r
     const card = cardAppearance(hesk, play);
     assert.equal(card.body, notes);
     assert.equal(card.outfit, outfit);
-    assert.equal(card.looks, hesk.looks, 'Looks is assembled from the gist; a notes set is not a Looks phrase');
+    // notes is in Hesk's Written from: a temporary set on it uses the stand-in line (no badge, no model), carrying the new notes
+    assert.notEqual(card.looks, hesk.looks);
+    assert.match(card.looks, /Years younger: the same raw-boned frame/);
+    assert.ok(!play.staleGist, 'a temporary set is not a lasting stale badge');
+    assert.equal(play.appearanceHow === 'pending', false);
     assert.notEqual(play.looksHow, 'pending');
     assert.equal(card.changed, true);
     assert.equal(play.lasting.body, hesk.body, 'a temporary owner is not the lasting result');

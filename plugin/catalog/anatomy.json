@@ -1,0 +1,105 @@
+{
+  "schema": 1,
+  "default": "humanoid",
+  "kinds": {
+    "humanoid": "humanoid",
+    "human": "humanoid"
+  },
+  "anatomies": {
+    "humanoid": {
+      "label": "Humanoid",
+      "regions": [
+        {
+          "id": "head",
+          "label": "Head",
+          "zones": [
+            { "id": "scalp", "label": "Scalp (hair)" },
+            { "id": "ear_l", "label": "Left ear", "mirror": "ear_r", "pair": "Ears" },
+            { "id": "ear_r", "label": "Right ear", "mirror": "ear_l", "pair": "Ears" },
+            { "id": "forehead", "label": "Forehead" },
+            { "id": "eye_l", "label": "Left eye (with brow)", "mirror": "eye_r", "pair": "Eyes" },
+            { "id": "eye_r", "label": "Right eye (with brow)", "mirror": "eye_l", "pair": "Eyes" },
+            { "id": "nose", "label": "Nose" },
+            { "id": "lower_face", "label": "Lower face (cheeks, mouth, chin)" }
+          ]
+        },
+        {
+          "id": "neck",
+          "label": "Neck",
+          "zones": [
+            { "id": "neck_front", "label": "Neck, front (throat)" },
+            { "id": "neck_back", "label": "Neck, back (nape)" }
+          ]
+        },
+        {
+          "id": "torso_front",
+          "label": "Torso, front",
+          "zones": [
+            { "id": "upper_chest", "label": "Upper chest (collarbones, armpits)" },
+            { "id": "chest", "label": "Chest (around the breasts or pecs)" },
+            { "id": "breasts", "label": "Breasts / pecs" },
+            { "id": "nipples", "label": "Nipples" },
+            { "id": "abdomen", "label": "Abdomen (stomach, navel)" }
+          ]
+        },
+        {
+          "id": "pelvis",
+          "label": "Pelvis",
+          "zones": [
+            { "id": "groin", "label": "Groin" },
+            { "id": "privates", "label": "Privates" },
+            { "id": "anus", "label": "Anus" },
+            { "id": "buttocks", "label": "Buttocks" }
+          ]
+        },
+        {
+          "id": "back",
+          "label": "Back",
+          "zones": [
+            { "id": "upper_back", "label": "Upper back" },
+            { "id": "mid_back", "label": "Mid back" },
+            { "id": "lower_back", "label": "Lower back" }
+          ]
+        },
+        {
+          "id": "arms",
+          "label": "Arms",
+          "zones": [
+            { "id": "shoulder_l", "label": "Left shoulder (top of the upper arm)", "mirror": "shoulder_r", "pair": "Shoulders" },
+            { "id": "shoulder_r", "label": "Right shoulder (top of the upper arm)", "mirror": "shoulder_l", "pair": "Shoulders" },
+            { "id": "bicep_l", "label": "Left bicep", "mirror": "bicep_r", "pair": "Biceps" },
+            { "id": "bicep_r", "label": "Right bicep", "mirror": "bicep_l", "pair": "Biceps" },
+            { "id": "elbow_l", "label": "Left elbow", "mirror": "elbow_r", "pair": "Elbows" },
+            { "id": "elbow_r", "label": "Right elbow", "mirror": "elbow_l", "pair": "Elbows" },
+            { "id": "forearm_l", "label": "Left forearm", "mirror": "forearm_r", "pair": "Forearms" },
+            { "id": "forearm_r", "label": "Right forearm", "mirror": "forearm_l", "pair": "Forearms" },
+            { "id": "hand_l", "label": "Left hand", "mirror": "hand_r", "pair": "Hands" },
+            { "id": "hand_r", "label": "Right hand", "mirror": "hand_l", "pair": "Hands" },
+            { "id": "finger_l", "label": "Left fingers", "mirror": "finger_r", "pair": "Fingers" },
+            { "id": "finger_r", "label": "Right fingers", "mirror": "finger_l", "pair": "Fingers" }
+          ]
+        },
+        {
+          "id": "legs",
+          "label": "Legs",
+          "zones": [
+            { "id": "upper_thigh_l", "label": "Left upper thigh", "mirror": "upper_thigh_r", "pair": "Upper thighs" },
+            { "id": "upper_thigh_r", "label": "Right upper thigh", "mirror": "upper_thigh_l", "pair": "Upper thighs" },
+            { "id": "lower_thigh_l", "label": "Left lower thigh", "mirror": "lower_thigh_r", "pair": "Lower thighs" },
+            { "id": "lower_thigh_r", "label": "Right lower thigh", "mirror": "lower_thigh_l", "pair": "Lower thighs" },
+            { "id": "knee_l", "label": "Left knee", "mirror": "knee_r", "pair": "Knees" },
+            { "id": "knee_r", "label": "Right knee", "mirror": "knee_l", "pair": "Knees" },
+            { "id": "shin_l", "label": "Left shin and calf", "mirror": "shin_r", "pair": "Shins" },
+            { "id": "shin_r", "label": "Right shin and calf", "mirror": "shin_l", "pair": "Shins" },
+            { "id": "ankle_l", "label": "Left ankle", "mirror": "ankle_r", "pair": "Ankles" },
+            { "id": "ankle_r", "label": "Right ankle", "mirror": "ankle_l", "pair": "Ankles" },
+            { "id": "foot_l", "label": "Left foot", "mirror": "foot_r", "pair": "Feet" },
+            { "id": "foot_r", "label": "Right foot", "mirror": "foot_l", "pair": "Feet" },
+            { "id": "toe_l", "label": "Left toes", "mirror": "toe_r", "pair": "Toes" },
+            { "id": "toe_r", "label": "Right toes", "mirror": "toe_l", "pair": "Toes" }
+          ]
+        }
+      ]
+    }
+  }
+}

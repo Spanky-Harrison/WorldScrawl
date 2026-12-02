@@ -17,7 +17,7 @@ const HESK = {
             eyes: 'pale and watchful',
         },
         notes: '',
-        marks: [{ id: 'brow', at: 'brow', text: 'a thin brow-scar' }],
+        marks: [{ id: 'brow', at: ['eye_l'], text: 'a thin brow-scar' }],
     },
     worn: [{ id: 'dress', garment: 'peasant_dress', color: 'black', material: 'wool' }, { id: 'apron', garment: 'apron', color: 'brown', material: 'leather' }],
     carried: [{ id: 'keys', text: 'a ring of keys' }],
@@ -97,7 +97,7 @@ test('Looks is the gist plus up to 3 modifier phrases; a fourth is dropped', () 
 });
 
 test('suggestGistFrom: content-word overlap, no model; firstClause cuts at a period', () => {
-    assert.deepEqual(suggestGistFrom('big woman, copper braids', HESK.appearance.features).sort(), ['build', 'hair']);
+    assert.deepEqual(suggestGistFrom('big woman, copper braids', HESK.appearance.features).sort(), ['build', 'hair', 'notes']);
     assert.equal(firstClause('two copper braids wound tight at the crown. A few loose strands.'), 'two copper braids wound tight at the crown');
 });
 
@@ -107,7 +107,7 @@ test('stale gist: a temporary set on a gistFrom key uses the fallback line and i
     assert.equal(r.staleGist, false);
     assert.equal(r.fallback, true);
     assert.equal(r.needsModel, false);
-    assert.equal(r.looks, fallbackLooks(r.appearance.features, r.appearance.gistFrom, []));
+    assert.equal(r.looks, fallbackLooks(r.appearance, r.appearance.gistFrom, []));
     assert.match(r.looks, /dyed ash-blonde, cropped above the ear/);
     assert.doesNotMatch(r.looks, /copper braids/);
 });
@@ -135,7 +135,7 @@ test('marks+ stores the phrase and its where; worn+ appends an item', () => {
         { op: 'add', target: 'worn+', text: { garment: 'cloak', color: 'brown', material: 'wool', id: 'cloak' }, start: 0 },
     ];
     const r = composeAppearance(HESK, ops.map(o => ({ ...o, lasts: o.lasts === '2d' ? 2 * 24 * 60 : o.lasts })), { elapsed: 10, person: HESK });
-    assert.ok(r.appearance.marks.some(m => m.id === 'lip' && m.text === 'a split lip' && m.at === 'on her lip'));
+    assert.ok(r.appearance.marks.some(m => m.id === 'lip' && m.text === 'a split lip' && m.where === 'on her lip' && m.at === undefined), 'plain words go in where; at is zones only');
     assert.ok(r.worn.some(w => w.id === 'cloak' && w.garment === 'cloak'));
 });
 

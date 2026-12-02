@@ -13,7 +13,8 @@ import { capFirst, configureNames, handleOf, placeLevel, resolvePerson, scopeLev
 import { LOOK_AROUND_RE, arrival, arrivalReminder, attemptLines, factsText } from './brackets.mjs';
 import { parseJsonAnswer } from './carriers.mjs';
 import { calendarLib, chatElapsed, clockAt, defaultWorldId, gameDate, gameDateAt, loadCalendar, narratorWeather, placeWeatherNow, rememberWorlds, worldCasts, worldTimes } from './clock.mjs';
-import { askValid, baseReply, gen, markLast, noteCall } from './dig.mjs';
+import { askValid, baseReply, callTimeoutMs, cancelCall, gen, markLast, noteCall } from './dig.mjs';
+import { timeoutText } from './ownedcall.mjs';
 import { syncSwipeExtra } from './discovery.mjs';
 import { api, currentLocation, doorOverrides, ensurePrompts } from './doors.mjs';
 import { aftermathNote, chatKey, relocationNote } from './expiry.mjs';
@@ -288,6 +289,7 @@ function addNpcStamp(msg, stamp) {
         }
     }
     msg.extra[NPC_KEY] = [...(Array.isArray(msg.extra[NPC_KEY]) ? msg.extra[NPC_KEY] : []), row];
+    return row; // the stored stamp (the fold keys what it did with a disposition by this object)
 }
 /**
  * The only writer of npc_name stamps. `target` is who (a handle, id, name or unknownAs), `heard` the name said.
@@ -684,7 +686,11 @@ function rememberStory(chat, id, name) {
  * JSON without a name and a line.
  */
 export function rememberFailure(raw, err = null) {
-    if (err) return err.code === 'timeout' ? 'timed out (no answer in time)' : `the call failed (${String(err?.message ?? err).trim() || 'unknown error'})`;
+    if (err) {
+        if (err.code === 'timeout') return `the model didn't answer within ${timeoutText(err.ms ?? callTimeoutMs())} (timed out)`;
+        if (err.code === 'cancelled') return 'you cancelled the request';
+        return `the call failed (${String(err?.message ?? err).trim() || 'unknown error'})`;
+    }
     const t = String(raw ?? '').replace(/```(?:json)?/gi, '').trim();
     if (!t) return 'empty answer';
     const start = t.indexOf('{');
@@ -696,23 +702,57 @@ export function rememberFailure(raw, err = null) {
     }
     return 'no name or no identity.gist in the JSON';
 }
-async function askRemember(id, name, { prefetch = false, hint = '', keep = null } = {}) {
+const rememberKey = nid => `remember:${nid}`;
+/**
+ * The remember call for `name` at message `id`: the parsed card, or null. `out` says why it failed: {reason, timedOut,
+ * cancelled}. A timeout or a cancel ends it at once (no second try: a model too slow for one try is too slow for the
+ * next, which would also only queue behind the first); an answer that was unusable gets one more try. `noTimeout` waits
+ * with no timer, and the call can be cancelled (cancelRemember).
+ */
+async function askRemember(id, name, { prefetch = false, hint = '', keep = null, noTimeout = false, out = {} } = {}) {
+    const kind = prefetch ? 'remember (prefetch)' : 'remember';
+    try { return await askRememberTry(id, name, { kind, hint, keep, noTimeout, out }); } catch (e) {
+        // Anything thrown before the model was asked (prompts, story, prompt text): a visible failure, never a silent one.
+        console.warn('[WorldScrawl] remember', e);
+        out.reason = `error: ${e?.message || e}`;
+        noteCall(id, { kind, status: 'failed', reason: out.reason });
+        return null;
+    }
+}
+async function askRememberTry(id, name, { kind, hint, keep, noTimeout, out }) {
     const chat = ctx().chat ?? [];
     const [, loc] = await Promise.all([ensurePrompts(), currentLocation().catch(() => null)]);
     const story = rememberStory(chat, id, name);
     const kept = Object.entries(keep ?? {}).filter(([, v]) => String(v ?? '').trim()).map(([k, v]) => `- ${REMEMBER_PATHS[k] ?? k}: ${String(v).trim()}`); // the model reads the v2 paths of its own JSON answer (the card labels are for the player)
     const again = hint || kept.length ? `\n\n${P('npc.remember_again', { hint: hint || '(none)', kept: kept.join('\n') || '(none)' })}` : '';
     const prompt = P('npc.remember', { name, place: loc ? displayName(loc) : 'here', story: story || '(nothing was said yet)' }) + again;
-    const kind = prefetch ? 'remember (prefetch)' : 'remember';
+    const nid = chat[id]?.extra?.[REMEMBER_KEY]?.nid;
     let got = null;
     for (let t = 0; t < 2 && !got; t++) {
         let raw = null, cause = '';
-        try { raw = await gen(kind, { prompt, systemPrompt: P('npc.remember_system', { reply: baseReply('json'), fact_rules: P('npc.fact_rules'), memory_rules: P('npc.memory_rules') }), responseLength: REMEMBER_LENGTH }, { at: id, shown: 'card', retry: t > 0 }); } catch (e) { cause = rememberFailure(null, e); }
+        try { raw = await gen(kind, { prompt, systemPrompt: P('npc.remember_system', { reply: baseReply('json'), fact_rules: P('npc.fact_rules'), memory_rules: P('npc.memory_rules') }), responseLength: REMEMBER_LENGTH }, { at: id, shown: 'card', retry: t > 0, timeout: noTimeout ? 0 : callTimeoutMs(), cancelKey: nid ? rememberKey(nid) : null }); } catch (e) {
+            cause = rememberFailure(null, e);
+            if (e?.code === 'timeout' || e?.code === 'cancelled') {
+                markLast(id, kind, 'failed', `no usable person: ${cause}`);
+                Object.assign(out, { reason: cause, timedOut: e.code === 'timeout', cancelled: e.code === 'cancelled' });
+                return null;
+            }
+        }
         if (!cause) { try { got = readRememberAnswer(parseJsonAnswer(raw)); } catch { got = null; } if (!got) cause = rememberFailure(raw); }
-        if (!got) markLast(id, kind, 'failed', `no usable person: ${cause}`); // R8: the Activity note says why
+        if (!got) {
+            const began = String(raw ?? '').replace(/```(?:json)?/gi, '').replace(/\s+/g, ' ').trim().slice(0, 80);
+            markLast(id, kind, 'failed', `no usable person: ${cause}${began && !/^not JSON/.test(cause) ? ` — answer began "${began}"` : ''}`); // R8: the Activity note says why
+            out.reason = cause;
+        }
     }
+    if (got) out.reason = '';
     if (got && keep) got = rememberWith(got, keep, Object.keys(keep)).got ?? got; // what the player typed stays exactly
     return got;
+}
+/** Cancel the Remember call running for this card (a Retry with no timeout run). */
+function cancelRemember(id) {
+    const card = ctx().chat?.[id]?.extra?.[REMEMBER_KEY];
+    return card?.nid ? cancelCall(rememberKey(card.nid)) : Promise.resolve(false);
 }
 // Prefetch: the remember call starts when the card first shows (once per card id). The answer is cached on the card
 // (msg.extra, per swipe) so a redraw never calls again; Approve uses it, or awaits the call still in flight.
@@ -723,11 +763,13 @@ function prefetchRemember(id, ask = {}) {
     card.nid = card.nid || newNoticeId('remember');
     if (card.proposal?.name === card.name && card.proposal.got) return Promise.resolve(card.proposal.got);
     if (rememberFlights.has(card.nid)) return rememberFlights.get(card.nid);
-    if (card.proposal?.failed && card.proposal.name === card.name) return null; // failed: wait for Check again
-    const name = card.name, gen = card.gen ?? 0;
-    const p = askRemember(id, name, { prefetch: true, ...ask }).catch(() => null).then(got => {
-        if ((card.gen ?? 0) !== gen) return got; // a newer Check again replaced this call
-        card.proposal = got ? { name, got } : { name, failed: true };
+    if (card.proposal?.failed && card.proposal.name === card.name) return null; // failed: wait for the retry button
+    const name = card.name, gen = card.gen ?? 0, out = {};
+    if (ask.noTimeout) card.noTimeout = true; // the card shows Cancel while this one runs
+    const p = askRemember(id, name, { prefetch: true, ...ask, out }).catch(e => { console.warn('[WorldScrawl] remember', e); out.reason ||= `error: ${e?.message || e}`; return null; }).then(got => {
+        if ((card.gen ?? 0) !== gen) return got; // a newer retry replaced this call
+        delete card.noTimeout;
+        card.proposal = got ? { name, got } : { name, failed: true, reason: out.reason || 'no usable answer', ...(out.timedOut ? { timedOut: true } : {}), ...(out.cancelled ? { cancelled: true } : {}) };
         syncSwipeExtra(msg);
         ctx().saveChat?.();
         renderPatchCards();
@@ -737,15 +779,19 @@ function prefetchRemember(id, ask = {}) {
     rememberFlights.set(card.nid, p);
     return p;
 }
-/** Check again (and Rewrite with this: a Change note, and the fields the player typed, which stay exactly). */
-function retryRemember(id, { hint = '', keep = null } = {}) {
+/**
+ * The card's retry (and Rewrite with this: a Change note, and the fields the player typed, which stay exactly). `noTimeout`
+ * is the "Retry with no timeout" button: the call waits with no timer until the player cancels it. Returns at once with the
+ * call running (the card redraws to Preparing…, with Cancel; the promise is that call's answer, which the button does not wait for): a second click while one runs asks nothing again.
+ */
+function retryRemember(id, { hint = '', keep = null, noTimeout = false } = {}) {
     const card = ctx().chat?.[id]?.extra?.[REMEMBER_KEY];
     if (!card || card.status !== 'review') return null;
+    if (card.nid && rememberFlights.has(card.nid)) return null; // already asking: never a second call
     if (String(keep?.name ?? '').trim()) card.name = String(keep.name).trim();
     delete card.proposal;
     card.gen = (card.gen ?? 0) + 1;
-    rememberFlights.delete(card.nid);
-    const p = prefetchRemember(id, { hint, keep: keep && Object.keys(keep).length ? keep : null });
+    const p = prefetchRemember(id, { hint, keep: keep && Object.keys(keep).length ? keep : null, noTimeout });
     renderPatchCards();
     return p;
 }
@@ -753,19 +799,20 @@ async function keepRememberNow(c, msg, card, id, edited) {
     const chat = c.chat ?? [];
     const name = card.name;
     let got = edited?.card ?? null;
+    const failure = {};
     if (!got) {
         if (card.proposal?.name === name && card.proposal.got) got = card.proposal.got; // prefetched: instant
         else if (rememberFlights.has(card.nid)) got = await rememberFlights.get(card.nid); // in flight: never a second call
-        else got = await askRemember(id, name); // nothing asked yet (the card was never drawn)
+        else got = await askRemember(id, name, { out: failure }); // nothing asked yet (the card was never drawn)
     }
     // R6 F3: no usable answer (cut off, not JSON, empty, or a model error): nothing is saved. The card shows the failure
     // ("Could not prepare the card." with Check again) and the Approve is undone, never a stand-in person.
     if (!got) {
-        card.proposal = { name, failed: true };
+        if (!(card.proposal?.failed && card.proposal.name === name)) card.proposal = { name, failed: true, reason: failure.reason || 'no usable answer', ...(failure.timedOut ? { timedOut: true } : {}) };
         unmarkDecided(msg, noticeIdOf(card, 'remember'));
         syncSwipeExtra(msg);
         renderPatchCards();
-        toastr.warning(`WorldScrawl: could not prepare ${name}'s card, so nothing was saved. Use Check again on the card.`);
+        toastr.warning(`WorldScrawl: could not prepare ${name}'s card, so nothing was saved. Use the retry button on the card.`);
         await c.saveChat?.();
         return;
     }
@@ -963,7 +1010,7 @@ function toolNpcStamp(args = {}) {
         return { type: 'npc_fact', id, field: 'fact', text: String(args.text) };
     }
     if (action === 'memory') return args.text ? { type: 'npc_memory', id, note: String(args.text) } : null;
-    if (action === 'disposition') return { type: 'npc_disposition', id, who: PLAYER, value: args.value, reason: String(args.reason ?? args.text ?? '') };
+    if (action === 'disposition') return { type: 'npc_disposition', id, who: PLAYER, value: args.value, reason: String(args.reason ?? args.text ?? ''), ...(args.dramatic === true ? { dramatic: true } : {}) };
     if (action === 'leave') return { type: 'npc_leave', id };
     if (action === 'staying') return { type: 'npc_staying', id, elapsed: chatElapsed() };
     if (action === 'follow') return { type: 'npc_follow', id, who: PLAYER };
@@ -1200,7 +1247,6 @@ function clearAppearJob(msg, id, key) {
 /** Same bound as a map-change question: two tries, then a visible failure. */
 export const APPEARANCE_TRIES = 2;
 /** This call owns the wait. A late answer is ignored even when the provider cannot abort. */
-export const APPEARANCE_TIMEOUT_MS = 45000;
 const appearEpoch = new WeakMap();
 const appearFlights = new Map(); // `${msgId}|${id}|${key}` -> token
 const newToken = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
@@ -1240,7 +1286,7 @@ export function appearanceJobFor(chat, id) {
  * otherwise every present person with a pending appearance. Off-screen expiry waits until
  * someone is present (prepareNpcs / a later call with no ids filter).
  */
-async function ensureAppearanceRebuilds(msgId, { ids = null, timeout = APPEARANCE_TIMEOUT_MS } = {}) {
+async function ensureAppearanceRebuilds(msgId, { ids = null, timeout = null, noTimeout = false } = {}) {
     const chat = ctx().chat ?? [];
     const msg = chat[msgId];
     if (!msg || !isOn()) return;
@@ -1259,7 +1305,7 @@ async function ensureAppearanceRebuilds(msgId, { ids = null, timeout = APPEARANC
     for (const npc of targets) {
         const pin = npc.pinned || { body: npc.base?.body ?? '', outfit: npc.base?.outfit ?? '' };
         if (npc.appearanceHow === 'pending' || npc.looksHow === 'pending') {
-            const wrote = await recompose(chat, { npc: npc.id, at: msgId, baseline: pin, name: npc.name, elapsed, timeout }); // name-ok: masked in the owners prompt builder
+            const wrote = await recompose(chat, { npc: npc.id, at: msgId, baseline: pin, name: npc.name, elapsed, timeout: noTimeout ? 0 : timeout, noTimeout }); // name-ok: masked in the owners prompt builder
             if (wrote?.msg) syncSwipeExtra(wrote.msg);
         }
     }
@@ -1318,7 +1364,7 @@ async function settleNpc(chat, identity, decisionRev, action, payload = {}) {
     return res;
 }
 
-function retryAppearance(msgId, npcId, key) {
+function retryAppearance(msgId, npcId, key, { noTimeout = false } = {}) {
     const msg = ctx().chat?.[msgId];
     if (!msg) return Promise.resolve({ ok: false, error: 'That message is gone.' });
     const guard = `appear:${msgId}:${npcId}:${key || ''}`;
@@ -1328,7 +1374,7 @@ function retryAppearance(msgId, npcId, key) {
         if (key) clearAppearJob(msg, npcId, key);
         else for (const j of appearJobs(msg).filter(j => j.id === npcId)) clearAppearJob(msg, npcId, j.key);
         syncSwipeExtra(msg);
-        await ensureAppearanceRebuilds(msgId, { ids: [npcId] });
+        await ensureAppearanceRebuilds(msgId, { ids: [npcId], noTimeout });
         // The narrator reads the rebuilt look from the next prompt on: refresh its facts and the cards now.
         await ctx().saveChat?.();
         await applyFacts();
@@ -1379,4 +1425,4 @@ async function splitIntoFeatures({ name = '', notes = '', features = {}, timeout
     return { ok: true, features: asked.features, notes: asked.notes ?? '' };
 }
 
-export { REMEMBER_KEY, APPEAR_KEY, runFind, alongScopeOf, personScope, resolveAt, whichOne, rememberStory, personExpiryTurn, rememberWith, editExpiryRevert, editKeptAppearance, npcBefore, freshPersonExpiries, personExpiriesIn, postPersonExpiryNotices, setRelOn, addNpcStamp, applyFacts, applyFound, castPack, discardRemember, exportNpc, keepRemember, learnName, learnNameOn, learnSaidNames, loreChain, mapActivity, mapInspect, mapNpcs, matchStubLore, maybeSuggest, npcChatEdit, npcClock, npcEnv, offerRemember, prefetchRemember, prepareNpcs, requestLore, retryRemember, toolNpcStamp, ensureAppearanceRebuilds, retryAppearance, appearJobs, decideNpc, fillCandidate, makeOwner, recompose, settleNpc, rewriteStaleGist, splitIntoFeatures };
+export { cancelRemember, REMEMBER_KEY, APPEAR_KEY, runFind, alongScopeOf, personScope, resolveAt, whichOne, rememberStory, personExpiryTurn, rememberWith, editExpiryRevert, editKeptAppearance, npcBefore, freshPersonExpiries, personExpiriesIn, postPersonExpiryNotices, setRelOn, addNpcStamp, applyFacts, applyFound, castPack, discardRemember, exportNpc, keepRemember, learnName, learnNameOn, learnSaidNames, loreChain, mapActivity, mapInspect, mapNpcs, matchStubLore, maybeSuggest, npcChatEdit, npcClock, npcEnv, offerRemember, prefetchRemember, prepareNpcs, requestLore, retryRemember, toolNpcStamp, ensureAppearanceRebuilds, retryAppearance, appearJobs, decideNpc, fillCandidate, makeOwner, recompose, settleNpc, rewriteStaleGist, splitIntoFeatures };
