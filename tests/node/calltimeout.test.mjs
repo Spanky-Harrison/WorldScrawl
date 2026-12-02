@@ -28,7 +28,7 @@ const CLK = await import('../../extension/clock.mjs');
 const { rememberWorlds, loadCalendar } = CLK;
 await loadCalendar();
 const { onReplyForFlags, onStorySwipe, trackerSettled, TRACKER_WAIT } = D;
-const { callTimeoutSeconds, callTimeoutMs } = await import('../../extension/dig.mjs');
+const { callTimeoutSeconds, callTimeoutMs, rawCallCount } = await import('../../extension/dig.mjs');
 
 const PROMPTS = JSON.parse(fs.readFileSync(new URL('../../plugin/prompts/default.json', import.meta.url), 'utf8'));
 const server = clientDir(path.dirname(RIVERTON));
@@ -218,13 +218,17 @@ for (const retry of ['off', 'ask', 'auto']) {
         undo(c);
     });
 }
-test('tracker, a bad (unreadable) answer with Retry on Off shows no Retry; with Ask it does; the reason is the same', async () => {
+test('tracker, a bad (unreadable) answer with Retry on Off still names the cause, with no button; with Ask it offers Retry', async () => {
     let r = boot({ retry: 'off', tracker: [CUT] });
     let id = await exchange(r.c, 'I nod.', 'The landlady nods back.');
-    assert.deepEqual(btns(cardAt(r.c, id)), []);
+    const off = cardAt(r.c, id);
+    assert.match(off.textContent, /^tracking failed: the answer could not be read\. Nothing was added\./, 'Off must not fail silently');
+    assert.deepEqual(btns(off), [], 'Off still has no Retry');
     r = boot({ retry: 'ask', tracker: [CUT] });
     id = await exchange(r.c, 'I nod.', 'The landlady nods back.');
-    assert.deepEqual(btns(cardAt(r.c, id)), ['Retry']);
+    const ask = cardAt(r.c, id);
+    assert.match(ask.textContent, /^tracking failed: the answer could not be read\. Nothing was added\./);
+    assert.deepEqual(btns(ask), ['Retry']);
     r = boot({ retry: 'ask', tracker: [''] });
     id = await exchange(r.c, 'I nod.', 'The landlady nods back.');
     assert.deepEqual(btns(cardAt(r.c, id)), ['Retry'], 'an empty answer too');
@@ -314,6 +318,7 @@ test('tracker, Retry with no timeout waits past the timer, shows only Cancel whi
         assert.equal(asked.slice(before).includes(180000), false, 'no timer on this run');
         const live = cardAt(c, id);
         assert.deepEqual(btns(live), ['Cancel']);
+        assert.match(live.querySelector('.worldscrawl_card_btn').title, /group auto-mode/, 'Cancel tooltip notes it may stop group auto-mode');
         assert.match(live.textContent, /^tracking… \(no timeout\)/);
         await flush(120); // far past the shortened timer: still waiting
         assert.equal(T.trackMark(c.chat[id]), 'tracking');
@@ -357,4 +362,42 @@ test('tracker, a stale Cancel (nothing running) does nothing', async () => {
     assert.equal(T.trackMark(c.chat[id]), 'failed');
     assert.equal(m.emitted, undefined, 'no stop signal sent');
     undo(c);
+});
+
+test('Cancel of one in-flight call leaves another WorldScrawl call alive: no stop event, the other lands', async () => {
+    const { c } = boot({ retry: 'ask', autoKeep: true });
+    const released = {};
+    const emitted = [];
+    c.eventTypes = { GENERATION_STOPPED: 'generation_stopped' };
+    c.eventSource = { on() {}, emit: async ev => { emitted.push(ev); } };
+    c.generateRaw = async args => {
+        const p = String(args?.prompt ?? '');
+        if (isTrackerCall(args)) return new Promise(r => { released.tracker = () => r(JSON.stringify(soaked())); });
+        if (/Remember this person/.test(p)) return new Promise(r => { released.remember = () => r('{"name":"Tessa","identity":{"role":"server","gist":"daughter of Hesk"},"appearance":{"gist":"auburn hair"}}'); });
+        return '{}';
+    };
+    say(c, 'I wait.');
+    const id = reply(c, 'The landlady wrings out her soaked cloak. Tessa watches from the kitchen.');
+    globalThis.document = makeDoc(c.chat.map((_, i) => i));
+    const trackP = onReplyForFlags(id);
+    await scene.offerRemember(c.chat[id], 'Tessa');
+    draw(c);
+    await flush(60);
+    assert.equal(rawCallCount(), 2, 'Remember and the tracker are both waiting');
+    const cancelled = await scene.cancelRemember(id);
+    assert.equal(cancelled, true);
+    await flush(40);
+    assert.deepEqual(emitted, [], 'no GENERATION_STOPPED: the other call is still in flight');
+    assert.equal(c.chat[id].extra[scene.REMEMBER_KEY].proposal?.cancelled, true, 'Remember was cancelled');
+    assert.equal(rawCallCount(), 1, 'only the tracker is still waiting');
+    released.tracker();
+    await trackP;
+    await flush(40);
+    assert.equal(stamps(c.chat[id], 'npc_appearance').length, 1, 'the tracker landed; it was not aborted');
+    assert.deepEqual(emitted, []);
+    released.remember?.(); // the cancelled Remember's late answer
+    await flush(40);
+    assert.equal(c.chat[id].extra[scene.REMEMBER_KEY].proposal?.got, undefined, 'the cancelled call\'s late answer was dropped');
+    assert.equal(rawCallCount(), 0);
+    c.eventTypes = {}; c.eventSource = { on() {} };
 });

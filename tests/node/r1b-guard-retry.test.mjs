@@ -206,15 +206,15 @@ test('the retry setting defaults to ask with one retry', () => {
     ext.settings().trackerRetryCount = 0;
     assert.equal(D.trackerRetryCount(), 1);
 });
-test('off: cut-off JSON is one call, a failed call note, nothing stamped, and the plain "tracking failed" marker with no button', async () => {
+test('off: cut-off JSON is one call, a failed call note, nothing stamped, and the failed line with no button', async () => {
     const { c, calls } = boot({ retry: 'off', tracker: [CUT, soaked] });
     const id = await exchange(c, 'I nod.', 'The landlady nods back.');
     assert.equal(calls(), 1);
     assert.ok(notes(c.chat[id]).some(x => x.kind === 'tracker' && x.status === 'failed' && x.reason === 'the answer was not JSON'));
     assert.deepEqual(stamps(c.chat[id]), []);
     const mark = markOf(draw(c), id);
-    assert.equal(mark.textContent, 'tracking failed');
-    assert.deepEqual(btns(mark), []);
+    assert.match(mark.textContent, /^tracking failed: the answer could not be read\. Nothing was added\./, 'Off must not fail silently: the line still says why');
+    assert.deepEqual(btns(mark), [], 'Off still has no Retry');
 });
 test('ask: the failed marker is the shared card with Retry on the latest reply only; one click is one call, shown as "try 2", and a good answer stamps', async () => {
     const { c, calls, marks } = boot({ retry: 'ask', tracker: [CUT, soaked] });

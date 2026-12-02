@@ -990,6 +990,18 @@ test('appearance job: working has no buttons; failed has Check again, which asks
     assert.equal((c.chat[0].extra[APPEAR_KEY]?.jobs ?? []).some(j => j.status === 'failed' && j.reason === 'again'), false, 'cleared and asked again');
 });
 
+test('track failed card: Off + unreadable is the failed line with no button; Cancel tooltip mentions group auto-mode', () => {
+    const off = C.trackFailed({ key: 'k', unreadable: true, tries: 1, offerRetry: false });
+    assert.match(off.title, /the answer could not be read\. Nothing was added\./);
+    assert.deepEqual(off.actions, []);
+    const ask = C.trackFailed({ key: 'k', unreadable: true, tries: 1 });
+    assert.deepEqual(ask.actions.map(a => a.id), ['again']);
+    const work = C.trackWorking({ key: 'k' });
+    assert.match(work.actions[0].title, /group auto-mode/);
+    const job = C.appearJob({ key: 'k', name: 'Hesk', status: 'working', cancelKey: 'rebuild:hesk:body' });
+    assert.match(job.actions[0].title, /group auto-mode/);
+});
+
 test('appearance job (the stand-alone card): a timed-out or cancelled one offers Retry with no timeout, a no-timeout run offers Cancel, other failures keep Check again', async () => {
     const { actionLabel } = await import('../../plugin/ui/card.mjs');
     const label = v => C.appearJob(v).actions.map(a => actionLabel(a, { state: 'failed', type: 'job' }));
