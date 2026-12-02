@@ -1104,9 +1104,13 @@ async function applyFacts({ carry = false, type = 'normal' } = {}) {
 // ---- Person expiries: a temporary appearance or fact that ran out. The replay already dropped it; these name it.
 const elapsedAt = chat => i => npcClock(chat, i).elapsed;
 /** The expiries between game times `before` and `after`, with each person as they are at message `end`. `party` words "known only as". */
-/** Was this person already in the chat (a stamp, or in the scene) at a message whose clock is still before `ends`? */
+/**
+ * Was this person already in the chat (a stamp, or in the scene) at a message whose clock is still before `ends`?
+ * Presence is checked with a one-person cast so a full-cast replay does not pin unmet people as a side effect.
+ */
 function personInPlayBefore(chat, id, ends, end, cast) {
     const last = Math.min(end, (chat?.length ?? 0) - 1);
+    const rec = (cast ?? []).find(n => n?.id === id);
     let env = null;
     try { env = npcEnv(chat, null); } catch { env = null; }
     for (let i = 0; i <= last; i++) {
@@ -1114,8 +1118,8 @@ function personInPlayBefore(chat, id, ends, end, cast) {
         try { el = elapsedAt(chat)(i); } catch { /* no clock */ }
         if (!Number.isFinite(el) || el >= ends) continue;
         if (stampsOn(chat[i]).some(s => s?.id === id)) return true;
-        if (env) {
-            try { if (presentAt(chat, i, cast, env).some(p => p.id === id)) return true; } catch { /* no location yet */ }
+        if (env && rec) {
+            try { if (presentAt(chat, i, [rec], env).some(p => p.id === id)) return true; } catch { /* no location yet */ }
         }
     }
     return false;
@@ -1124,13 +1128,15 @@ function personExpiriesIn(chat, before, after, party = partyText(), end = (chat?
     // Imported effects are only named for a person this chat had already in play before the effect ended (a stamp, or
     // in the scene). "Already pinned" is not enough: a full-cast replay pins everyone, including unmet off-screen people.
     // An unmet person's effects lapse quietly; the first replay shows the reverted look, and no notice, narrator note
-    // or tracker line is posted for them.
+    // or tracker line is posted for them. People already in play are pinned here (that person only) so a first wait
+    // after meeting still sees their imported effects; personExpiryTurn runs before prepareNpcs.
+    const cast = castPack()?.npcs ?? [];
+    for (const n of cast) if (n?.id && n.fileEffects?.length && chat?.length && personInPlayBefore(chat, n.id, Infinity, end, cast)) npcAt(chat, Math.max(0, end), [n], n.id, elapsedAt(chat));
     const items = personExpiriesBetween(chat, before, after, elapsedAt(chat));
     if (!items.length) return [];
-    const cast = castPack()?.npcs ?? [];
     const named = items.filter(it => !String(it.key ?? '').startsWith('imp:') || personInPlayBefore(chat, it.id, it.ends, end, cast));
     if (!named.length) return [];
-    return describeExpiries(named, id => npcAt(chat, end, cast, id, i => npcClock(chat, i)), party);
+    return describeExpiries(named, id => npcAt(chat, end, [cast.find(n => n?.id === id)].filter(Boolean), id, i => npcClock(chat, i)), party);
 }
 /** The expiries the reply after message `end` has not narrated yet (see expiryWindow). */
 function freshPersonExpiries(chat, end, party = partyText()) {
