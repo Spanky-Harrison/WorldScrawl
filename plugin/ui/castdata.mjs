@@ -1,7 +1,7 @@
 // The cast browser and editor's data side (pure, no DOM): the list (cast files plus people created in play), search and
 // filters, the editor form <-> cast record, inline validation, the in-play view's rows, and the map's NPC markers.
 // The server validates again on save (plugin/npc.mjs validateRecord); these checks are for showing problems inline.
-import { BUILDS, CAPS, GIST_FIELDS, NPC_ID, SIZES, authorRecord, exportRecord, gistKeyOfTarget, isNowhere, mightTable, normName, parseHm, parseMightOption, renameGistKey, suggestGistFrom, windowsOverlap } from '../shared/npc.mjs';
+import { BUILDS, CAPS, GIST_FIELDS, NPC_ID, RESERVED_FEATURE_KEYS, SIZES, authorRecord, exportRecord, gistKeyOfTarget, isNowhere, mightTable, normName, parseHm, parseMightOption, renameGistKey, suggestGistFrom, windowsOverlap } from '../shared/npc.mjs';
 export { suggestGistFrom, renameGistKey };
 import * as C from '../shared/cards.mjs';
 export const DISPOSITIONS = ['hostile', 'unfriendly', 'indifferent', 'friendly', 'helpful'];
@@ -360,6 +360,9 @@ export function formWarnings(f, { resolve = null, baseMode = false } = {}) {
     const w = {};
     const rows = f.schedule ?? [];
     const add = (i, m) => { const k = `schedule.${i}.warn`; w[k] = w[k] ? `${w[k]} ${m}` : m; };
+    // A feature named like a field (build, age, notes…) wins that name in Written from, which shadows the field; the validator says the same on save.
+    const clash = (f.features ?? []).map(r => String(r.key ?? '').trim()).filter(k => RESERVED_FEATURE_KEYS.includes(k));
+    if (clash.length) w['features.warn'] = `${[...new Set(clash)].join(', ')} ${new Set(clash).size > 1 ? 'are' : 'is'} also a field name. In Written from the name means the feature, not the field. Rename the feature to keep both.`;
     rows.forEach((e, i) => {
         if (e.kind !== 'might') return;
         const opts = splitOptions(e.options).filter(o => o.text && !isNowhere(o.text));

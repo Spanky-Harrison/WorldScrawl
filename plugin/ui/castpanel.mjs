@@ -510,7 +510,7 @@ export function castPanel(doc, io) {
             fieldRow('age', 'Age', text('age', { ph: 'late forties' })), fieldRow('size', 'Size', sel('size', SIZES, '(not set)')),
             fieldRow('height', 'Height (inches)', text('height', { ph: '71' })), fieldRow('build', 'Build', sel('build', BUILDS, '(not set)')),
             fieldRow('build_detail', 'Build detail', text('build_detail', { ph: 'broad through the shoulders' })), fieldRow('gait', 'Gait', text('gait', { ph: 'a heavy, unhurried walk' })),
-            labelled('features', 'Features', rowList('features', [{ k: 'key', ph: 'hair', onEdit: renameFeatureKey }, { k: 'text', ph: 'two thick copper braids' }], { key: '', text: '' }, 'Add feature')),
+            labelled('features', 'Features', $('div', {}, rowList('features', [{ k: 'key', ph: 'hair', onEdit: renameFeatureKey }, { k: 'text', ph: 'two thick copper braids' }], { key: '', text: '' }, 'Add feature'), warnEl('features.warn'))),
             gistFromRow(),
             labelled('marks', 'Marks', rowList('marks', [{ k: 'at', kind: 'zones', label: 'Where', empty: 'anywhere', title: 'Pick where on the body on the paper doll (left and right are separate zones)' }, { k: 'text', ph: 'a thin white scar' }], { id: '', at: [], text: '' }, 'Add mark')),
             fieldRow('body', 'Notes', text('body', { area: true, ph: 'Anything physical no other field covers: a missing arm, a hunched back, a burn' })),
