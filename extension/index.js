@@ -31,7 +31,7 @@ import { ELSEWHERE, chatAddresses, discoveredPlaces, displayName, doorFetched, d
 import { revealsDestination } from './shared.mjs';
 import { mapCtx } from './patches.mjs';
 import { placeExpiryTurn } from './placerevert.mjs';
-import { applyFacts, applyFound, learnNameOn, offerRemember, personExpiryTurn, prepareNpcs, runFind, setRelOn } from './scene.mjs';
+import { applyFacts, applyFound, clearPlayMemo, learnNameOn, offerRemember, personExpiryTurn, prepareNpcs, runFind, setRelOn } from './scene.mjs';
 import { addSettingsPanel } from './settings.mjs';
 import { planWait, renderPatchCards, stampWait, waitNote } from './waits.mjs';
 export { loadCalendar, placeWeatherNow, clockAt, chatElapsed, gameDate, effectiveWorld, worldName, chatWorld, worldSeed, chatChanges, firstSentence } from './clock.mjs';
@@ -972,7 +972,7 @@ const openCarriers = new WeakSet();
     } catch { /* no toastr */ }
     if (eventTypes.MESSAGE_RECEIVED) eventSource.on(eventTypes.MESSAGE_RECEIVED, id => { stampExpiryReply(Number(id)).catch(e => console.error('[WorldScrawl] expiry stamp', e)); });
     if (eventTypes.MESSAGE_RECEIVED) eventSource.on(eventTypes.MESSAGE_RECEIVED, id => { onReplyForFlags(Number(id)).catch(e => console.error('[WorldScrawl] flag', e)); });
-    eventSource.on(eventTypes.CHAT_CHANGED, async () => { pendingLocation = null; expiryPending = null; snapCarriers(); await applyChatState(); });
+    eventSource.on(eventTypes.CHAT_CHANGED, async () => { pendingLocation = null; expiryPending = null; clearPlayMemo(); snapCarriers(); await applyChatState(); });
     if (eventTypes.MESSAGE_DELETED) eventSource.on(eventTypes.MESSAGE_DELETED, () => { onMessagesDeleted().catch(e => console.error('[WorldScrawl] delete check', e)); });
     eventSource.on(eventTypes.MESSAGE_SWIPED, id => { if (Number(id) === 0 && isOn()) ensureStartStamp().then(() => setTimeout(renderAllExits, 0)); });
     eventSource.on(eventTypes.MESSAGE_SWIPED, id => { onStorySwipe(Number(id)).catch(e => console.error('[WorldScrawl] tracker swipe', e)); });
