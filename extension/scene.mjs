@@ -288,6 +288,7 @@ function addNpcStamp(msg, stamp) {
         }
     }
     msg.extra[NPC_KEY] = [...(Array.isArray(msg.extra[NPC_KEY]) ? msg.extra[NPC_KEY] : []), row];
+    return row; // the stored stamp (the fold keys what it did with a disposition by this object)
 }
 /**
  * The only writer of npc_name stamps. `target` is who (a handle, id, name or unknownAs), `heard` the name said.
@@ -960,7 +961,7 @@ function toolNpcStamp(args = {}) {
         return { type: 'npc_fact', id, field: 'fact', text: String(args.text) };
     }
     if (action === 'memory') return args.text ? { type: 'npc_memory', id, note: String(args.text) } : null;
-    if (action === 'disposition') return { type: 'npc_disposition', id, who: PLAYER, value: args.value, reason: String(args.reason ?? args.text ?? '') };
+    if (action === 'disposition') return { type: 'npc_disposition', id, who: PLAYER, value: args.value, reason: String(args.reason ?? args.text ?? ''), ...(args.dramatic === true ? { dramatic: true } : {}) };
     if (action === 'leave') return { type: 'npc_leave', id };
     if (action === 'staying') return { type: 'npc_staying', id, elapsed: chatElapsed() };
     if (action === 'follow') return { type: 'npc_follow', id, who: PLAYER };

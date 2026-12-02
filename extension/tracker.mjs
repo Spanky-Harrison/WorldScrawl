@@ -249,6 +249,8 @@ function readPerson(p) {
         if (p[k] != null && String(p[k]).trim()) item[k] = String(p[k]).trim();
     }
     if (item.value) item.value = item.value.toLowerCase();
+    // dramatic: a sharp, clear cause; the attitude jumps to value instead of moving one step (disposition only).
+    if (action === 'disposition' && (p.dramatic === true || String(p.dramatic ?? '').trim().toLowerCase() === 'true')) item.dramatic = true;
     return item;
 }
 function foldChange(list, into) {

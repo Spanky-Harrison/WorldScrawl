@@ -25,6 +25,11 @@ export const STAY_SECONDS = 3600;
 
 const LADDER = DISPOSITIONS;
 
+/** Per disposition stamp, what the fold did with it: {from: the value it started from, to: the value it set}. Filled by
+ *  the fold (applyStamp), read by claimResult (was it applied as the ladder allows?) and stampSummary (what the card says). */
+const DISPOSITION_FOLDS = new WeakMap();
+export const dispositionFold = stamp => (stamp && typeof stamp === 'object' ? DISPOSITION_FOLDS.get(stamp) ?? null : null);
+
 /**
  * Card text fields a stamp can set: the v2 path -> its folded key (one name set; no aliases). appearance.gist, .notes and
  * outfit.note are the interim appearance fields (looks, body, outfit) until M2 keys them.
@@ -63,7 +68,10 @@ export function claimResult(npc, stamp) {
     }
     if (stamp.type === 'npc_disposition') {
         const who = stamp.who || 'player';
-        return npc.disposition?.[who]?.value === stamp.value ? 'landed' : 'missed';
+        // The ladder moves one step unless the stamp is dramatic: the expected value is that clamp from where the fold started.
+        const fold = dispositionFold(stamp);
+        const expected = fold ? clampDisposition(fold.from, stamp.value, !!stamp.dramatic) : stamp.value;
+        return npc.disposition?.[who]?.value === expected ? 'landed' : 'missed';
     }
     if (stamp.type === 'npc_appearance' || stamp.type === 'npc_baseline') {
         if (stamp.candidate && !stamp.committed) return 'waiting';
@@ -493,6 +501,7 @@ function applyStamp(state, s, index, elapsed = null) {
         const cur = n.disposition[who]?.value ?? 'unknown';
         const value = clampDisposition(cur, s.value, !!s.dramatic);
         if (!value) return;
+        DISPOSITION_FOLDS.set(s, { from: cur, to: value });
         n.disposition[who] = { value, reason: str(s.reason, 240) ?? '' };
         return;
     }
@@ -1677,7 +1686,12 @@ export function stampSummary(s, name = '', { nameOf = null } = {}) {
     if (!s) return who;
     if (s.type === 'npc_fact') return `${who}: ${s.text}`;
     if (s.type === 'npc_memory') return `${who}: remembered — ${s.note}`;
-    if (s.type === 'npc_disposition') return `${who}: ${s.value}${s.reason ? ` (${s.reason})` : ''}`;
+    if (s.type === 'npc_disposition') {
+        // A change the ladder cut short says what it did: "moved one step to unfriendly (asked for hostile: why)".
+        const fold = dispositionFold(s);
+        if (fold && fold.to && fold.to !== s.value) return `${who}: moved one step to ${fold.to} (asked for ${s.value}${s.reason ? `: ${s.reason}` : ''})`;
+        return `${who}: ${s.value}${s.reason ? ` (${s.reason})` : ''}`;
+    }
     if (s.type === 'npc_follow') return `${who} comes along`;
     if (s.type === 'npc_stay') return `${who} stays behind`;
     if (s.type === 'npc_along') return `${who} came along${s.where ? ` to ${s.where}` : ''}`;

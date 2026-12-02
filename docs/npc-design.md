@@ -114,7 +114,7 @@ How the NPC feels about someone, using the classic D&D attitudes: `unknown`, `ho
 - **A map keyed by the person,** e.g. `{"player": {"value": "friendly", "reason": "..."}}`. v1 only uses the `player` key, but companions and other NPCs can be added later without a migration.
 - **Starts as `unknown`.** On first meeting, a pick-one call (text keys, lenient matching, one retry) assigns one, leaning heavily toward `indifferent`, which is also the fallback.
 - **Creators can set a starting disposition** in the cast file (then no first-meeting call is needed).
-- **Changes are stamps** (`npc_disposition`) with a short reason, at most one step per reply (e.g. indifferent to friendly) unless something dramatic happens (an attack, a rescue).
+- **Changes are stamps** (`npc_disposition`) with a short reason, at most one step per reply (e.g. indifferent to friendly) unless something dramatic happens (an attack, a rescue); the tracker marks one with `"dramatic": true`, and a change the ladder cuts short says so on its card and is not reported as missed.
 - **In the prompt:** the current disposition and its reason go in whenever the NPC is present (every tier).
 - **Later:** persuasion checks hook into it once stats exist (future work).
 

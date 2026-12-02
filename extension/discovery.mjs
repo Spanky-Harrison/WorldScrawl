@@ -381,8 +381,7 @@ async function applyPersonStamps(id, stamped) {
             const place = positionOf(c.chat, id, PLAYER)?.address || '';
             if (place) stamp = { ...s, place };
         }
-        addNpcStamp(msg, stamp);
-        applied.push(stamp);
+        applied.push(addNpcStamp(msg, stamp)); // the stored row: claimResult reads what the fold did with this very object
     }
     for (const { s, cur } of fieldItems.values()) appearanceOwner(s, cur);
     const seen = new Set();
