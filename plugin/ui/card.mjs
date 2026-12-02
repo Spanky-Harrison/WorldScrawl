@@ -6,8 +6,8 @@ import { renderDiff, renderPersonDiff } from './diffview.mjs';
 import { buildCardEditor } from './cardedit.mjs';
 
 /** The canonical button order. Adapters list actions; the card sorts them into this order. */
-export const ORDER = ['again', 'edit', 'close', 'scope', 'extra', 'rewrite', 'approve', 'save', 'off', 'on', 'undo', 'discard'];
-const LABELS = { again: 'Check again', edit: 'Edit', close: 'Close editor', rewrite: 'Rewrite with this', approve: 'Approve', save: 'Approve edited', off: 'Turn off', on: 'Turn on', undo: 'Undo', discard: 'Discard' };
+export const ORDER = ['cancel', 'again', 'edit', 'close', 'scope', 'extra', 'rewrite', 'approve', 'save', 'off', 'on', 'undo', 'discard'];
+const LABELS = { cancel: 'Cancel', again: 'Check again', edit: 'Edit', close: 'Close editor', rewrite: 'Rewrite with this', approve: 'Approve', save: 'Approve edited', off: 'Turn off', on: 'Turn on', undo: 'Undo', discard: 'Discard' };
 const EXTRA_LABELS = { newroom: 'Make it a new room instead', schedule: 'Check schedule again' };
 const baseOf = id => (String(id).startsWith('extra:') ? 'extra' : String(id));
 
@@ -15,6 +15,7 @@ const baseOf = id => (String(id).startsWith('extra:') ? 'extra' : String(id));
  *  "Dismiss" on an info notice; the scope switch names where it goes. */
 export function actionLabel(a, { editing = false, state = '', type = '' } = {}) {
     const id = String(a.id);
+    if (a.label) return a.label; // an action that names itself (Retry with no timeout)
     if (id === 'again' && type === 'track') return 'Retry';
     if (id === 'approve' && editing) return 'Approve edited';
     if (id === 'discard' && state === 'info') return 'Dismiss';

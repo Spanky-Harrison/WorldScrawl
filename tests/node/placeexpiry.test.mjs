@@ -163,6 +163,65 @@ test('a failed rebuild: the failure and Check again are on the expiry card (no j
     assert.deepEqual(btns(card), ['Edit']);
 });
 
+test('a place rebuild that times out: one call, the card says so, Retry with no timeout runs with no timer, Cancel aborts it, then a late answer rebuilds', async () => {
+    const realTimeout = globalThis.setTimeout;
+    const sleepReal = ms => new Promise(r => realTimeout(r, ms));
+    globalThis.setTimeout = (f, ms, ...a) => realTimeout(f, ms === 180000 ? 150 : ms, ...a); // 180 s -> 150 ms
+    try {
+        const { c, blocks } = boot();
+        const emitted = [], signals = [], releases = [];
+        c.eventTypes = { GENERATION_STOPPED: 'generation_stopped' };
+        c.eventSource = { on() {}, emit: async ev => { emitted.push(ev); } };
+        let n = 0;
+        c.generateRaw = async args => {
+            if (!isRevert(String(args?.prompt ?? ''))) return '{}';
+            const i = n++; signals.push(args.signal);
+            if (i === 0) return new Promise(() => {});
+            return new Promise(r => { releases[i] = () => r(JSON.stringify({ text: BOARDS })); });
+        };
+        await narrate();
+        assert.equal(n, 1, 'one call: no second try after a timeout');
+        const job = c.chat[3].extra[JOBS].jobs.find(j => j.domain === 'place');
+        assert.equal(job.kind, 'timeout');
+        assert.equal(job.reason, "The model didn't answer within 3 minutes (timed out).");
+        const at = noticeAt(c);
+        let card = cardsIn(draw(c), at)[0];
+        assert.match(card.textContent, /⚠ Rebuild of the description of Common Room failed\. The model didn't answer within 3 minutes \(timed out\)\./);
+        assert.deepEqual(btns(card), ['Retry with no timeout', 'Edit']);
+        const b = byText(card, 'Retry with no timeout');
+        b.click(); b.click();
+        await until(() => n === 2);
+        await flush(30);
+        assert.equal(n, 2, 'a double click asks once');
+        card = cardsIn(draw(c), at)[0];
+        assert.match(card.textContent, /Rebuild of the description of Common Room: working…/);
+        assert.deepEqual(btns(card), ['Cancel', 'Edit']);
+        await sleepReal(250); // past the shortened timer: still waiting
+        assert.equal(c.chat[3].extra[JOBS]?.jobs?.find(j => j.domain === 'place')?.status === 'failed', false, 'not failed by a timer');
+        byText(card, 'Cancel').click();
+        await sleepReal(60);
+        assert.equal(signals[1].aborted, true);
+        assert.deepEqual(emitted, ['generation_stopped']);
+        const cancelled = c.chat[3].extra[JOBS].jobs.find(j => j.domain === 'place');
+        assert.equal(cancelled.kind, 'cancelled');
+        card = cardsIn(draw(c), at)[0];
+        assert.match(card.textContent, /You cancelled the request\./);
+        assert.deepEqual(btns(card), ['Retry with no timeout', 'Edit']);
+        releases[1]?.();
+        await sleepReal(60);
+        assert.equal(chatChanges().find(x => x.id === 'p_boards').ops[0].text, SMOKE_BOARDS, 'the late answer of a cancelled call changed nothing');
+        byText(card, 'Retry with no timeout').click();
+        await until(() => n === 3);
+        await sleepReal(200);
+        releases[2]();
+        await until(() => !(c.chat[3].extra[JOBS]?.jobs ?? []).length && here(blocks) === BOARDS);
+        assert.equal(n, 3);
+        assert.equal(chatChanges().find(x => x.id === 'p_boards').ops[0].text, BOARDS);
+        assert.deepEqual(btns(cardsIn(draw(c), at)[0]), ['Edit']);
+        c.eventTypes = {}; c.eventSource = { on() {} };
+    } finally { globalThis.setTimeout = realTimeout; }
+});
+
 test('Check again on a notice deleted before the click writes nothing', async () => {
     const { c } = boot();
     const calls = model(c, () => { throw new Error('backend down'); });
@@ -282,4 +341,22 @@ test('a rebuild with no expiry notice (Turn off) is never silent either: the job
     doc = draw(c);
     assert.equal(doc.querySelector('.worldscrawl_appearpending'), null, 'gone once it landed');
     assert.equal(chatChanges().find(x => x.id === 'p_boards').ops[0].text, BOARDS);
+});
+
+test('the Model call timeout setting is what a place rebuild waits: 45 s asked for, never 180 s', async () => {
+    const realTimeout = globalThis.setTimeout, asked = [];
+    globalThis.setTimeout = (f, ms, ...a) => { asked.push(ms); return realTimeout(f, ms === 45000 ? 50 : ms, ...a); };
+    try {
+        const { c } = boot();
+        ext.settings().callTimeoutSeconds = 45;
+        let n = 0;
+        c.generateRaw = async args => { if (!isRevert(String(args?.prompt ?? ''))) return '{}'; n++; return new Promise(() => {}); };
+        await narrate();
+        assert.equal(n, 1);
+        assert.ok(asked.includes(45000), 'a 45 s timer');
+        assert.equal(asked.includes(180000), false, 'not the default');
+        const job = c.chat[3].extra[JOBS].jobs.find(j => j.domain === 'place');
+        assert.equal(job.kind, 'timeout');
+        assert.equal(job.reason, "The model didn't answer within 45 seconds (timed out).");
+    } finally { globalThis.setTimeout = realTimeout; delete ext.settings().callTimeoutSeconds; }
 });

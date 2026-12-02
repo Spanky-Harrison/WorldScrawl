@@ -4,6 +4,7 @@ import { applyNudge, applyTools } from './expiry.mjs';
 import { exitsCache, renderAllExits } from './footer.mjs';
 import { DEFAULTS, DEFAULT_NUDGE, applyChatState, ctx, isOn, refreshSaveName, saveWorld, setEnabled, settings } from './index.js';
 import { fillWorlds, openMapWindow, openWorldFolder, testConnection } from './mapwindow.mjs';
+import { callTimeoutSeconds } from './dig.mjs';
 import { applyFacts } from './scene.mjs';
 import { renderPatchCards } from './waits.mjs';
 import { sharedLoadedFrom, sharedUrl } from './shared.mjs';
@@ -41,9 +42,12 @@ function addSettingsPanel() {
       <label class="checkbox_label"><input id="worldscrawl_flag_npcs" type="checkbox"> Let the after-reply check propose NPC changes</label>
       <small>On: the after-reply tracker may propose person updates. Off: it does not. [ws_npc] tags in story replies are removed and ignored; person changes come from the after-reply tracker.</small>
       <label for="worldscrawl_tracker_retry">When the after-reply check can't read its answer</label>
-      <div class="flex-container"><select id="worldscrawl_tracker_retry" class="text_pole flex1"><option value="off">Off</option><option value="ask">Ask (Retry button)</option><option value="auto">Retry automatically</option></select>
+      <div class="flex-container"><select id="worldscrawl_tracker_retry" class="text_pole flex1"><option value="ask">Ask (Retry button)</option><option value="auto">Retry automatically</option></select>
         <label for="worldscrawl_tracker_retry_count" style="white-space:nowrap;align-self:center;">Retries: 1-3</label>
         <input id="worldscrawl_tracker_retry_count" class="text_pole" type="number" min="1" max="3" step="1" style="width:4em;"></div>
+      <label for="worldscrawl_call_timeout">Model call timeout (seconds)</label>
+      <input id="worldscrawl_call_timeout" class="text_pole" type="number" min="15" max="3600" step="1" style="width:6em;">
+      <small>How long Remember, the after-reply check, the appearance rewrites and the place text rebuild wait for a slow model before they say it timed out (default 180, at least 15). The Retry with no timeout button ignores it.</small>
       <label class="checkbox_label"><input id="worldscrawl_narrate_expiries" type="checkbox"> Narrate expiries (when a temporary place runs out with the party inside, pick where they end up, then the narrator tells it)</label>
       <label class="checkbox_label"><input id="worldscrawl_weather_numbers" type="checkbox"> Weather numbers to the narrator (off: the narrator gets words like &quot;a warm, humid evening&quot;; on: the temperature and humidity numbers too)</label>
       <label class="checkbox_label"><input id="worldscrawl_auto_keep_waits" type="checkbox"> Approve the narrator&apos;s waits without asking (skip the wait card)</label>
@@ -95,13 +99,22 @@ function addSettingsPanel() {
     flagTags.checked = !!settings().flagTags;
     flagTags.addEventListener('change', () => { settings().flagTags = flagTags.checked; applyNudge(); ctx().saveSettingsDebounced(); });
     const retry = document.getElementById('worldscrawl_tracker_retry');
-    retry.value = ['off', 'ask', 'auto'].includes(settings().trackerRetry) ? settings().trackerRetry : 'ask';
-    retry.addEventListener('change', () => { settings().trackerRetry = retry.value; ctx().saveSettingsDebounced(); renderPatchCards(); });
+    retry.value = ['ask', 'auto'].includes(settings().trackerRetry) ? settings().trackerRetry : 'ask';
+    retry.addEventListener('change', () => {
+        const v = ['ask', 'auto'].includes(retry.value) ? retry.value : 'ask';
+        settings().trackerRetry = v; retry.value = v; ctx().saveSettingsDebounced(); renderPatchCards();
+    });
     const retries = document.getElementById('worldscrawl_tracker_retry_count');
     retries.value = String(Math.min(3, Math.max(1, Math.round(Number(settings().trackerRetryCount)) || 1)));
     retries.addEventListener('change', () => {
         const n = Math.min(3, Math.max(1, Math.round(Number(retries.value)) || 1));
         settings().trackerRetryCount = n; retries.value = String(n); ctx().saveSettingsDebounced();
+    });
+    const timeoutBox = document.getElementById('worldscrawl_call_timeout');
+    timeoutBox.value = String(callTimeoutSeconds());
+    timeoutBox.addEventListener('change', () => {
+        const n = callTimeoutSeconds(timeoutBox.value); // empty or not a number: the default; too small: 15
+        settings().callTimeoutSeconds = n; timeoutBox.value = String(n); ctx().saveSettingsDebounced();
     });
     const flagNpcs = document.getElementById('worldscrawl_flag_npcs');
     flagNpcs.checked = settings().flagNpcs !== false;
