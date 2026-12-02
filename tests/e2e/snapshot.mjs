@@ -56,10 +56,26 @@ try {
     await settle(); await mark('remember');
     await send('[lore] The Drowned Rat', [{ content: 'You recall its history.' }]); await mark('lore');
 
+    // A full-scope rewrite of Hesk, whose shipped file has marks with `at` zones and a gistFrom: the rebuild prompt carries the marks' words only.
+    await queue([{ content: '{"appearance":{"gist":"a hyena-headed woman","notes":"a furred gnoll","marks":[{"id":"brow-scar","at":"left eyebrow","text":"a pale scar through the fur"}]},"outfit":{"note":"a dusty pelt"}}' }]);
+    await page.evaluate(async () => {
+        const m = await import('/scripts/extensions/third-party/WorldScrawl/index.js'), c = SillyTavern.getContext();
+        const i = c.chat.length - 1;
+        await m.applyTrackerResult(i, { place: null, wait: null, people: [{ id: 'hesk', action: 'appearance', op: 'full', target: 'appearance', intent: 'turned into a gnoll' }] });
+    });
+    await settle(); await mark('full rewrite');
+
     const all = await reqs();
     let from = 0;
     const out = steps.map(s => { const calls = all.slice(from, s.upTo).map(r => r.messages); from = s.upTo; return { step: s.name, calls }; });
     const text = JSON.stringify(out, null, 1) + '\n';
+    // The prompt-wide guard: no anatomy zone id (plugin/catalog/anatomy.json) and no gistFrom in anything sent to the model; and the full rewrite above must have been asked.
+    const zoneIds = JSON.parse(fs.readFileSync(new URL('../../plugin/catalog/anatomy.json', import.meta.url), 'utf8')).anatomies.humanoid.regions.flatMap(r => r.zones.map(z => z.id));
+    const leaked = [];
+    all.forEach((r, n) => { const t = JSON.stringify(r.messages); for (const id of [...zoneIds, 'gistFrom']) if (new RegExp(`(^|[^a-z_])${id}($|[^a-z_])`).test(t.replace(/\\n/g, ' '))) leaked.push(`call ${n + 1}: ${id}`); });
+    const rewrites = all.filter(r => /full-scope rewrite/.test(JSON.stringify(r.messages)) && /a thin white scar/.test(JSON.stringify(r.messages)));
+    if (leaked.length || rewrites.length !== 1) { console.log(`FAIL: prompt guard: ${leaked.length ? `zone ids or gistFrom sent to the model: ${leaked.join('; ')}` : `expected one full rewrite carrying Hesk's marks, saw ${rewrites.length}`}`); code = 1; }
+    else console.log(`PASS: prompt guard: ${all.length} prompts, ${zoneIds.length} zone ids and gistFrom checked, none sent (the full rewrite carried the marks' text)`);
     if (process.env.UPDATE_SNAPSHOT || !fs.existsSync(GOLDEN)) { fs.writeFileSync(GOLDEN, text); console.log(`PASS: prompt snapshot written (${all.length} calls)`); }
     else if (fs.readFileSync(GOLDEN, 'utf8') === text) console.log(`PASS: prompt snapshot matches (${all.length} calls)`);
     else {
