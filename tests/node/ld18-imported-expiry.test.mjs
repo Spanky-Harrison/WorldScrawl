@@ -14,7 +14,7 @@ import { makeDoc } from './fakedom.mjs';
 const ext = await import('../../extension/index.js');
 const scene = await import('../../extension/scene.mjs');
 const { renderPatchCards } = await import('../../extension/waits.mjs');
-const { NPC_KEY, npcAt, comingsAndGoings } = await import('../../extension/npc.mjs');
+const { NPC_KEY, npcAt, comingsAndGoings, framesOfStats, resetFramesOfStats } = await import('../../extension/npc.mjs');
 const { NPC_EXPIRED_KIND, personExpiriesBetween, effectWhat } = await import('../../extension/npcexpiry.mjs');
 const { exitsCache } = await import('../../extension/footer.mjs');
 const { importedOwners } = await import('../../extension/replay.mjs');
@@ -338,4 +338,42 @@ test('unit: personExpiriesBetween windows, keys and labels for imported owners; 
     assert.equal(effectWhat({ text: { id: 'x' } }), 'x');
     assert.equal(effectWhat({ intent: 'i', text: 'cloak' }), 'i');
     assert.equal(effectWhat({}), 'a change to how they look');
+});
+
+test('a long chat with an unmet NPC caps framesOf calls across later turns (memo resumes; no second walk)', async () => {
+    const w = world(), { c } = w;
+    w.write('hesk', withEffects([{ op: 'set', target: 'appearance.features.hair', text: 'wet', remaining: 5000, intent: 'caught in the rain' }]));
+    const N = 300, MORE = 10;
+    c.chat = [user('I stand in the square.', { worldscrawl_move: { to: SQUARE } })];
+    for (let i = 1; i < N; i++) c.chat.push(i % 2 ? user('I wait here.') : reply('The square is quiet.'));
+    assert.equal(c.chat.length, N);
+    const look = () => scene.personExpiriesIn(c.chat, 0, 1e9, 'you');
+    resetFramesOfStats();
+    assert.deepEqual(look(), []);
+    const first = framesOfStats.calls;
+    resetFramesOfStats();
+    for (let k = 0; k < MORE; k++) { c.chat.push(reply(`Still quiet ${k}.`)); look(); }
+    const later = framesOfStats.calls;
+    const withoutMemo = (N + (N + MORE - 1)) * (1 + MORE) / 2; // 0..n-1 presentAt on every turn, no resume
+    console.log(`LD18 framesOf: first turn ${first} on ${N} msgs; next ${MORE} turns ${later}; without memo/resume ~${withoutMemo}`);
+    assert.equal(first, N, 'the first look walks each message once (one presentAt / framesOf per message), not twice');
+    assert.ok(later <= MORE * 2, `later turns resume: ${later} framesOf for ${MORE} new messages, not a rescan of the prefix`);
+    assert.ok(later < withoutMemo / 10, 'an order of magnitude below a no-resume walk');
+    assert.equal(c.chat[0].extra.worldscrawl_npc_baseline, undefined, 'still unmet, still unpinned');
+});
+
+test('the in-play memo rewinds when an earlier message is edited: a new stamp is seen, a deleted stamp is not kept', async () => {
+    const w = world(), { c } = w;
+    w.write('hesk', withEffects([{ op: 'set', target: 'appearance.features.hair', text: 'wet', remaining: 5, intent: 'caught in the rain' }]));
+    c.chat = [user('I stand in the square.', { worldscrawl_move: { to: SQUARE } }), bot([]), userWait(10)];
+    assert.equal(await scene.postPersonExpiryNotices(), null, 'unmet: nothing announced');
+    // edit the empty story message: she has been with the player since the start (clock 0, before the effect ended)
+    c.chat[1].extra[NPC_KEY] = [{ swipe: 0, v: 2, type: 'npc_follow', id: 'hesk' }];
+    const posted = await scene.postPersonExpiryNotices();
+    assert.ok(posted, 'the memo rewound and saw the new stamp');
+    assert.deepEqual(posted.extra.worldscrawl_notice_people.map(p => p.key), ['imp:hesk:0']);
+    // delete the stamp again: the memo must not keep a stale "in play"
+    c.chat[1].extra[NPC_KEY] = [];
+    c.chat = c.chat.filter(m => m.extra?.worldscrawl_notice_kind !== NPC_EXPIRED_KIND);
+    assert.equal(await scene.postPersonExpiryNotices(), null, 'the deleted stamp is not kept as in-play');
 });
