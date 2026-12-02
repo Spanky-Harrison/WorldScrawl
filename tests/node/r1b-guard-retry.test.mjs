@@ -289,7 +289,7 @@ for (const mode of ['off', 'ask', 'auto']) {
         assert.equal(T.trackMark(c.chat[id]), 'tracked');
     });
 }
-test('a call that errors is a failed read with no Retry card (retry is for unreadable answers only)', async () => {
+test('a call that errors is a failed read that says why and offers Retry; no automatic retry, even on auto', async () => {
     const { c } = boot({ retry: 'auto', count: 2 });
     let k = 0;
     c.generateRaw = async args => { if (isTrackerCall(args)) { k++; throw new Error('backend down'); } return '{}'; };
@@ -297,8 +297,8 @@ test('a call that errors is a failed read with no Retry card (retry is for unrea
     assert.equal(k, 1, 'no auto retry on an error');
     assert.equal(T.trackMark(c.chat[id]), 'failed');
     const mark = markOf(draw(c), id);
-    assert.equal(mark.textContent, 'tracking failed');
-    assert.deepEqual(btns(mark), []);
+    assert.match(mark.textContent, /^tracking failed: backend down\./);
+    assert.deepEqual(btns(mark), ['Retry']);
 });
 test('a swipe clears the failed state and reads the new swipe', async () => {
     const { c, calls } = boot({ retry: 'ask', tracker: [CUT, GOOD] });

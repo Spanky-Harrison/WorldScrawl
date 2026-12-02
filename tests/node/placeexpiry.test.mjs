@@ -342,3 +342,21 @@ test('a rebuild with no expiry notice (Turn off) is never silent either: the job
     assert.equal(doc.querySelector('.worldscrawl_appearpending'), null, 'gone once it landed');
     assert.equal(chatChanges().find(x => x.id === 'p_boards').ops[0].text, BOARDS);
 });
+
+test('the Model call timeout setting is what a place rebuild waits: 45 s asked for, never 180 s', async () => {
+    const realTimeout = globalThis.setTimeout, asked = [];
+    globalThis.setTimeout = (f, ms, ...a) => { asked.push(ms); return realTimeout(f, ms === 45000 ? 50 : ms, ...a); };
+    try {
+        const { c } = boot();
+        ext.settings().callTimeoutSeconds = 45;
+        let n = 0;
+        c.generateRaw = async args => { if (!isRevert(String(args?.prompt ?? ''))) return '{}'; n++; return new Promise(() => {}); };
+        await narrate();
+        assert.equal(n, 1);
+        assert.ok(asked.includes(45000), 'a 45 s timer');
+        assert.equal(asked.includes(180000), false, 'not the default');
+        const job = c.chat[3].extra[JOBS].jobs.find(j => j.domain === 'place');
+        assert.equal(job.kind, 'timeout');
+        assert.equal(job.reason, "The model didn't answer within 45 seconds (timed out).");
+    } finally { globalThis.setTimeout = realTimeout; delete ext.settings().callTimeoutSeconds; }
+});

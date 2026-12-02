@@ -199,6 +199,18 @@ test('R8: a Remember call that times out says so (the 180 s Remember timer, shor
         assert.deepEqual(failedReasons(c), ["no usable person: the model didn't answer within 3 minutes (timed out)"]);
     } finally { globalThis.setTimeout = real; }
 });
+test('R8: the Model call timeout setting is what Remember waits: 45 s asked for, never the 180 s default', async () => {
+    const real = globalThis.setTimeout, asked = [];
+    globalThis.setTimeout = (fn, ms, ...a) => { asked.push(ms); return real(fn, ms === 45000 ? 5 : ms, ...a); };
+    try {
+        ext.settings().callTimeoutSeconds = 45;
+        const { c, calls } = await rememberCard({ remember: () => new Promise(() => {}) });
+        assert.equal(calls.remember.length, 1);
+        assert.ok(asked.includes(45000), 'a 45 s timer');
+        assert.equal(asked.includes(180000), false, 'not the default');
+        assert.deepEqual(failedReasons(c), ["no usable person: the model didn't answer within 45 seconds (timed out)"]);
+    } finally { globalThis.setTimeout = real; delete ext.settings().callTimeoutSeconds; }
+});
 test('R8: Approve on a failed answer keeps the toast as it was, and the note names the cause', async () => {
     const c = boot();
     fakeModel(c, { remember: () => BAD.empty });

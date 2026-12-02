@@ -284,8 +284,8 @@ test('a failed read says so, muted', async () => {
     c.chat = [user('I step in.', { worldscrawl_move: { to: TAVERN } }), reply('A smoky bar.')];
     await onReplyForFlags(1);
     const doc = draw(c), el = mesEl(doc, 1).querySelector('.worldscrawl_trackmark');
-    assert.equal(el.textContent, 'tracking failed');
-    assert.match(el.style.cssText, /opacity/);
+    assert.match(el.textContent, /^tracking failed: backend down\./);
+    assert.deepEqual(el.querySelectorAll('.worldscrawl_card_btn').map(b => b.textContent), ['Retry'], 'a failed read can be read again');
 });
 
 test('a swipe starts over: nothing while the new swipe is written, then its own marker', async () => {
@@ -301,5 +301,24 @@ test('a swipe starts over: nothing while the new swipe is written, then its own 
     r.swipes.push('New telling.'); r.mes = 'New telling.'; r.swipe_info.push({ extra: {} });
     trackerModel(c, () => { throw new Error('backend down'); });
     await onReplyForFlags(1);
-    assert.equal(mark(draw(c), 1), 'tracking failed', 'the new swipe has its own state');
+    assert.match(mark(draw(c), 1), /^tracking failed: backend down\./, 'the new swipe has its own state');
+});
+
+test('the Model call timeout setting is what an appearance rebuild waits: 45 s asked for, never 180 s, and the notice says 45 seconds', async () => {
+    const asked = [];
+    globalThis.setTimeout = (f, ms, ...a) => { asked.push(ms); return realTimeout(f, ms === 45000 ? 50 : ms, ...a); };
+    try {
+        const { c } = boot();
+        ext.settings().callTimeoutSeconds = 45;
+        c.chat = heskChat();
+        let calls = 0;
+        c.generateRaw = async args => { if (isTrackerCall(args)) return '{"place": null, "people": [], "wait": null}'; calls++; return new Promise(() => {}); };
+        await globalThis.worldscrawlInterceptor([], 0, () => {}, 'normal');
+        assert.equal(calls, 1, 'one call');
+        assert.ok(asked.includes(45000), 'a 45 s timer');
+        assert.equal(asked.includes(180000), false, 'not the default');
+        const job = scene.appearJobs(c.chat[2]).find(j => j.id === 'hesk');
+        assert.equal(job.kind, 'timeout');
+        assert.equal(job.reason, "The model didn't answer within 45 seconds (timed out).");
+    } finally { globalThis.setTimeout = realTimeout; delete ext.settings().callTimeoutSeconds; }
 });
