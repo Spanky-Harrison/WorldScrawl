@@ -18,7 +18,7 @@ export const ACTIONS = {
     wait: { review: ['edit', 'close', 'approve', 'discard'] },
     // Cancel shows only while a Retry with no timeout runs (it kills that request).
     job: { working: ['cancel'], failed: ['again'] },
-    // The after-reply check that could not read its answer: Retry (labelled so on the card) reads the reply once more.
+    // The after-reply check that failed: Retry (labelled so on the card) reads the reply once more. Off + unreadable: no button.
     track: { working: ['cancel'], failed: ['again'] },
 };
 /** The actions a type may offer in a state. */
@@ -29,6 +29,9 @@ export function within(type, state, actions) {
     return actions.filter(a => a && ok.has(a.id));
 }
 const act = (id, title, decides = false, more = {}) => ({ id, title, decides, ...more });
+/** Cancel: stop our wait (the late answer is dropped). If this is the only WorldScrawl call waiting, SillyTavern is also
+ *  told to stop its raw generation, which may stop group auto-mode. */
+export const cancelTitle = what => `Stop the request to the model. ${what} goes back to failed, and you can retry. If nothing else is waiting on the model, this also stops SillyTavern's raw generation, which may stop group auto-mode.`;
 /** A failure reason as a sentence on a card: first letter up, a full stop at the end. */
 export const failureText = r => { const t = String(r ?? '').trim(); return t ? `${t[0].toUpperCase()}${t.slice(1)}${/[.!?]$/.test(t) ? '' : '.'}` : ''; };
 
@@ -284,7 +287,7 @@ export function rememberReview(v) {
     if (v.scheduleError) notes.push({ text: `⚠ ${v.scheduleError}`, tone: 'error', cls: 'worldscrawl_schedule_error' });
     else if (v.scheduleWarning) notes.push({ text: `Schedule: ${v.scheduleWarning}`, tone: 'warn', cls: 'worldscrawl_schedule_warning' });
     const actions = [];
-    if (phase === 'working' && v.cancelable && !v.saving) actions.push(act('cancel', 'Stop the request to the model. The card goes back to failed, and you can retry.'));
+    if (phase === 'working' && v.cancelable && !v.saving) actions.push(act('cancel', cancelTitle('The card')));
     if (phase === 'review') actions.push(act('again', 'Ask the model again', true));
     else if (phase === 'failed') actions.push(v.failure?.timedOut || v.failure?.cancelled
         ? act('again', 'Ask the model again and wait for the answer however long it takes (Cancel stops it)', true, { label: 'Retry with no timeout' })
@@ -429,7 +432,7 @@ export const jobNeedsPatience = v => v?.kind === 'timeout' || v?.kind === 'cance
 const jobAgain = v => (jobNeedsPatience(v)
     ? act('again', 'Ask the model again and wait for the answer however long it takes (Cancel stops it)', true, { label: 'Retry with no timeout' })
     : act('again', v.domain === 'place' ? 'Ask the model again to rebuild the text' : 'Ask the model again to rewrite the appearance', true));
-const jobCancel = () => act('cancel', 'Stop the request to the model. The rebuild goes back to failed, and you can retry.');
+const jobCancel = () => act('cancel', cancelTitle('The rebuild'));
 
 /**
  * The after-reply check failed. v: {key, tries, unreadable (its answer could not be read), reason (anything else: a model or
@@ -440,13 +443,15 @@ export function trackFailed(v) {
     const tries = Number(v.tries) > 1 ? ` (${v.tries} tries)` : '';
     const patient = !!(v.timedOut || v.cancelled);
     const title = v.unreadable || !v.reason ? `tracking failed: the answer could not be read${tries}. Nothing was added.` : `tracking failed: ${v.reason}${/[.!?]$/.test(v.reason) ? '' : '.'}`;
+    // offerRetry is false when the answer could not be read and the retry setting is Off: the line still names the cause, with no button.
+    const again = v.offerRetry === false ? [] : [patient
+        ? act('again', 'Read this reply again for changes and wait for the answer however long it takes (Cancel stops it)', true, { label: 'Retry with no timeout' })
+        : act('again', 'Read this reply again for changes', true)];
     return {
         key: v.key, type: 'track', state: 'failed', pending: false, cls: 'worldscrawl_trackfailed',
         title, titleCls: 'worldscrawl_remember_failed',
         summary: [], notes: [], panel: null, editor: null,
-        actions: within('track', 'failed', [patient
-            ? act('again', 'Read this reply again for changes and wait for the answer however long it takes (Cancel stops it)', true, { label: 'Retry with no timeout' })
-            : act('again', 'Read this reply again for changes', true)]),
+        actions: within('track', 'failed', again),
     };
 }
 /** The after-reply check running with no timeout (a Retry with no timeout): Cancel kills the request. */
@@ -454,7 +459,7 @@ export function trackWorking(v) {
     return {
         key: v.key, type: 'track', state: 'working', pending: false, cls: 'worldscrawl_trackworking',
         title: 'tracking… (no timeout)', titleCls: '', summary: [], notes: [], panel: null, editor: null,
-        actions: within('track', 'working', [act('cancel', 'Stop the request to the model. The check goes back to failed, and you can retry.')]),
+        actions: within('track', 'working', [act('cancel', cancelTitle('The check'))]),
     };
 }
 /** The line a decided card leaves ("✓ Approved: …"). d: the stored decision {action, text}. */
