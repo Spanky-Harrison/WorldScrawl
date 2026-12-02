@@ -151,6 +151,7 @@ function resultFor(baseline, ops, records, elapsed, person) {
  * is replayed), as committed owners that start with the chat and last the minutes the file said were left. They are
  * temporary layers only: never merged into the base, gone when they run out, and with no message to undo.
  * Each has a stable `owner` (`imp:<id>:<index>`, no `identity.owner`, so no chat stamp is ever looked up by it): the expiry notice's key.
+ * The key is index-based and fresh-chat-only: reordering `activeEffects` mid-chat would re-key.
  */
 export function importedOwners(chat, id) {
     const list = readBaselineMap(chat)[id]?.effects;
