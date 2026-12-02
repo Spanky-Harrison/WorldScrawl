@@ -135,7 +135,7 @@ export function formFromRecord(rec = null) {
         facts: (Array.isArray(raw.facts) ? raw.facts : []).map(x => (typeof x === 'string' ? { text: x.trim(), core: false } : { text: s(x?.text), core: x?.core === true })),
         memory: Array.isArray(raw.historical) ? raw.historical.map(String) : [],
         unconfirmed: Array.isArray(raw.unconfirmed) ? raw.unconfirmed.map(String) : [],
-        extra: Object.fromEntries(['stats', 'image'].filter(k => raw[k] !== undefined).map(k => [k, JSON.parse(JSON.stringify(raw[k]))])),
+        extra: Object.fromEntries(['stats', 'image', 'activeEffects'].filter(k => raw[k] !== undefined).map(k => [k, JSON.parse(JSON.stringify(raw[k]))])),
         // Each row is Is at (kind 'at') or Might be at (kind 'might'). A might row keeps the entry as written (`authored`), so
         // saving a row nobody changed writes it back exactly.
         schedule: (Array.isArray(raw.schedule) ? raw.schedule : []).map(e => (Array.isArray(e?.might) ? mightFormRow(writtenMight(e)) : {
@@ -453,6 +453,7 @@ function targetTouchesField(target, field) {
 }
 function narrExtras(play, field) {
     const out = factLabels(play, APP_FACT[field]);
+    for (const e of play?.importedEffects ?? []) if (targetTouchesField(e.target, field)) out.push('from the cast file', ...(e.intent ? [`effect: ${e.intent}`] : []));
     for (const s of onStamps(play)) {
         if (s.type !== 'npc_appearance') continue;
         const t = stampTarget(s);
@@ -489,9 +490,9 @@ function modifierRowList(play) {
     return (play?.modifierRows ?? play?.modifiers ?? []).map(m => ({
         key: targetRowLabel(m.target),
         value: m.text || m.intent || m.op,
-        source: [m.intent && `effect: ${m.intent}`, m.lasts > 0 ? `temporary` : 'lasting'].filter(Boolean).join(', ') || 'this chat',
+        source: [m.intent && `effect: ${m.intent}`, m.lasts > 0 ? `temporary` : 'lasting', m.imported && 'from the cast file'].filter(Boolean).join(', ') || 'this chat',
         modifier: true,
-        undo: !!(m.identity || m.owner),
+        undo: !m.imported && !!(m.identity || m.owner),
         identity: m.identity,
         decisionRev: m.decisionRev,
         owner: m.owner,
@@ -524,6 +525,41 @@ function appearanceRows(rec, play) {
     return rows;
 }
 const dispText = d => (!d?.value || d.value === 'unknown' ? 'unknown' : `${d.value}${d.reason ? ` (${d.reason})` : ''}`);
+// The plain appearance rows (no per-key stamp source of their own): [key, label].
+const PLAIN_ROWS = [['age', 'Age'], ['size', 'Size'], ['height', 'Height'], ['build', 'Build'], ['gait', 'Gait'], ['features', 'Features'], ['marks', 'Marks'], ['worn', 'Worn'], ['carried', 'Carried']];
+const itemText = x => [x.color, x.material, x.garment ?? x.text].filter(Boolean).join(' ') + (x.note ? ` (${x.note})` : '') + (x.where ? ` ${x.where}` : '');
+/** The plain rows' text for a person or a cast record: {age, size, height, build, gait, features, marks, worn, carried}. */
+function plainValues(src) {
+    const a = src?.appearance ?? {};
+    return {
+        age: a.age, size: a.size, height: a.height != null && a.height !== '' ? `${a.height} in` : '', build: [a.build, a.build_detail].filter(Boolean).join(', '), gait: a.gait,
+        features: Object.entries(a.features ?? {}).map(([k, v]) => `${k}: ${typeof v === 'string' ? v : v?.text ?? ''}`).join('; '),
+        marks: (a.marks ?? []).map(m => `${m.text}${markWhere(m) ? ` (${markWhere(m)})` : ''}`).join('; '),
+        worn: (src?.worn ?? []).map(itemText).join('; '), carried: (src?.carried ?? []).map(itemText).join('; '),
+    };
+}
+/** Does an appearance target write this plain row? A full rewrite (target appearance) writes all of them. */
+function touchesPlain(target, key) {
+    const t = String(target ?? '');
+    if (t === 'appearance' || t === 'full') return true;
+    if (key === 'features' || key === 'marks') return t.startsWith(`appearance.${key}`);
+    if (key === 'worn' || key === 'carried') return t.startsWith(`outfit.${key}`);
+    return t === `appearance.${key}` || (key === 'build' && t === 'appearance.build_detail');
+}
+/** Source labels for a plain row: the active (on, committed, not ended) appearance stamps that write it. */
+function plainExtras(play, key) {
+    const out = [];
+    // an effect the cast file carried into this chat has no message: it is credited to the file's list
+    for (const e of play?.importedEffects ?? []) if (touchesPlain(e.target, key) && !(e.op === 'add' && ['features', 'build', 'age'].includes(key))) out.push('from the cast file', ...(e.intent ? [`effect: ${e.intent}`] : []));
+    for (const s of onStamps(play)) {
+        if (s.type !== 'npc_appearance' || s.expiry?.over) continue;
+        if (!touchesPlain(stampTarget(s), key) || (s.op === 'add' && ['features', 'build', 'age'].includes(key))) continue; // an add shows as a modifier row, not in this value
+        out.push(`message #${s.msg}`);
+        const intent = s.committed?.intent || s.intent;
+        if (intent) out.push(`effect: ${intent}`);
+    }
+    return out;
+}
 /**
  * Resolved rows for one person: {key, value, source, landed?, pending?, stale?}.
  * Personality comes from the folded card when a chat is open. Looks/Body/Outfit are the live appearance.
@@ -544,14 +580,13 @@ export function resolvedCard(rec, play) {
     rows.push({ key: 'Who', value: cur('gist'), source: fieldSource(play, file, cur('gist'), file?.gist ?? '', play ? factLabels(play, TEXT_FACT.gist) : []) });
     rows.push(...appearanceRows(file, play));
     const src = play ?? file ?? {};
-    const a = src.appearance ?? {};
-    const plain = (label, value) => { if (value) rows.push({ key: label, value, source: fieldSource(play, file, value, value) }); };
-    plain('Age', a.age); plain('Size', a.size); plain('Height', a.height != null && a.height !== '' ? `${a.height} in` : ''); plain('Build', [a.build, a.build_detail].filter(Boolean).join(', ')); plain('Gait', a.gait);
-    plain('Features', Object.entries(a.features ?? {}).map(([k, v]) => `${k}: ${typeof v === 'string' ? v : v?.text ?? ''}`).join('; '));
-    plain('Marks', (a.marks ?? []).map(m => `${m.text}${markWhere(m) ? ` (${markWhere(m)})` : ''}`).join('; '));
-    const itemText = x => [x.color, x.material, x.garment ?? x.text].filter(Boolean).join(' ') + (x.note ? ` (${x.note})` : '') + (x.where ? ` ${x.where}` : '');
-    plain('Worn', (src.worn ?? []).map(itemText).join('; '));
-    plain('Carried', (src.carried ?? []).map(itemText).join('; '));
+    // The age/size/height/build/gait/features/marks/worn/carried rows: each is compared with the cast file's value, and an
+    // active appearance stamp (a full rewrite touches all of them) is credited, so a transformed value is never "cast file".
+    const live = plainValues(src), fromFile = file ? plainValues(file) : live;
+    for (const [key, label] of PLAIN_ROWS) {
+        const value = live[key];
+        if (value) rows.push({ key: label, value, source: fieldSource(play, file, value, fromFile[key], play && value !== fromFile[key] ? plainExtras(play, key) : []) });
+    }
     for (const [k, label] of [['manner', 'Manner'], ['speech', 'Speech'], ['says', 'Says'], ['wants', 'Wants']]) text(k, label, cur(k), file?.[k] ?? '', TEXT_FACT[k]);
     const bonds = Object.entries(src.relations ?? {}).filter(([, r]) => r?.bond).map(([who, r]) => `${who}: ${r.bond}`).join('; ');
     if (bonds) rows.push({ key: 'Bonds', value: bonds, source: fieldSource(play, file, bonds, Object.entries(file?.relations ?? {}).filter(([, r]) => r?.bond).map(([who, r]) => `${who}: ${r.bond}`).join('; '), play ? onStamps(play).filter(s => s.type === 'npc_fact' && /^relations\./.test(s.field ?? '')).map(s => `message #${s.msg}`) : []) });
@@ -578,15 +613,19 @@ export function resolvedCard(rec, play) {
  * The Edit / Update / Save-as-new seed: base appearance plus lasting chat changes. Not the resolved card. The chat's
  * memories and attitudes come in only with `includePlay` ("Include this playthrough", off by default).
  */
-export function editSeed(play, rec = null, { includePlay = false } = {}) {
+export function editSeed(play, rec = null, { includePlay = false, includeEffects = false } = {}) {
     if (!play) return formFromRecord(rec ?? null);
-    const authored = authorRecord(play, { includePlay });
+    // "Include active effects" (off by default): the temporary changes in force, as a separate list. The base above stays lasting only.
+    const authored = authorRecord(play, { includePlay, effects: includeEffects ? (play.effectsNow ?? []) : null });
     return formFromRecord(authored ?? play.record ?? play);
 }
 /** Field changes Update would write. Empty when a temporary transformation is the only difference. */
 export function authoringChanges(rec, play) {
     if (!rec || !play) return [];
-    return recordChanges(recordFromForm(formFromRecord(rec)), recordFromForm(editSeed(play, rec)));
+    // A file's own active-effects list is not an authoring change: Update drops it unless Include active effects is ticked.
+    const before = recordFromForm(formFromRecord(rec));
+    delete before.activeEffects;
+    return recordChanges(before, recordFromForm(editSeed(play, rec)));
 }
 
 /** The in-play summary rows for one person: [label, text]. */

@@ -6,7 +6,7 @@ import { render as P, cards as C, npc as Npc } from './shared.mjs';
 import { PLAYER, positionOf } from './actors.mjs';
 import { authorRecord, freeId, nameIn, normName, resolveSchedulePlace } from './shared.mjs';
 import { NPC_KEY, NPC_STAMP_V, FOUND_KEY, SUGGEST_AFTER, personPlaces, declinesInScene, focusRules, framesOf, absentAt, npcAt, npcPlayState, npcSlices, npcWhy, narratorView, unsavedPeople, whoAt, presentAt, readBack, readRememberAnswer, rememberRecord, fileDiff, npcTiers, askedLoreNames,  judgeFound, appearanceFor, stampsOn, offMapReport, scheduleAt, flaggedPeople, sceneStartOf, loreFor, addLoreRequest, activeLore, loreRequests, lastsMinutes, FACT_NO_END, factHasEnd, comingsAndGoings, parseRelArg, targetIndex } from './npc.mjs';
-import { bumpEpoch, decideNpc, epochOf as ownerEpoch, fillCandidate, makeOwner, recompose, refreshSiblings, reviewTyped, askRewriteGist, askSplitFeatures } from './owners.mjs';
+import { activeEffects, bumpEpoch, decideNpc, epochOf as ownerEpoch, fillCandidate, makeOwner, recompose, refreshSiblings, reviewTyped, askRewriteGist, askSplitFeatures } from './owners.mjs';
 import { NPC_EXPIRED_KIND, describeExpiries, expiryKey, expiryNarratorNote, expiryNoticeText, expiryWindow, noticedExpiries, personExpiriesBetween } from './npcexpiry.mjs';
 import { isOwnerStamp, messageKey } from './replay.mjs';
 import { capFirst, configureNames, handleOf, placeLevel, resolvePerson, scopeLevel, judgeLearn, maskForModel, maskText, nameLeaks, saidNameOf, shownName } from './names.mjs';
@@ -884,15 +884,16 @@ function maybeSuggest(id) {
     msg.extra = msg.extra ?? {};
     msg.extra[REMEMBER_KEY] = { swipe: swipeOf(msg), name: hit.name, status: 'review', suggested: true, nid: newNoticeId('remember') };
 }
-async function exportNpc(id, { update = false, includePlay = false } = {}) {
+async function exportNpc(id, { update = false, includePlay = false, includeEffects = false } = {}) {
     const chat = ctx().chat ?? [];
     const pack = castPack();
     const npc = npcAt(chat, chat.length - 1, pack?.npcs ?? [], id, i => npcClock(chat, i));
     if (npc?.lasting?.unresolved) { const error = 'Lasting appearance is unresolved. Export waits until that rewrite succeeds.'; toastr.warning(`WorldScrawl: ${error}`); return { ok: false, error }; }
-    const lasting = npc?.lasting;
-    const looks = npc?.looksHow === 'pending' || npc?.looksHow === 'failed' ? '' : (npc?.looks ?? '');
-    // The chat's memories and attitudes are the playthrough: written only with "Include this playthrough" (off by default).
-    const record = npc ? authorRecord({ ...npc, body: lasting?.body ?? npc.body, outfit: lasting?.outfit ?? npc.outfit, looks, base: { body: lasting?.body ?? npc.body ?? '', outfit: lasting?.outfit ?? npc.outfit ?? '', looks } }, { includePlay }) : null;
+    // The lasting result is what a cast file may hold (authorRecord reads it): never the live look, which carries temporary changes.
+    // Include active effects (off by default): the temporary changes in force go in their own list; the base stays lasting only.
+    const eff = npc && includeEffects ? activeEffects(chat, id, npcClock(chat, chat.length - 1).elapsed) : { ok: true, effects: [] };
+    if (!eff.ok) { toastr.warning(`WorldScrawl: ${eff.error}`); return { ok: false, error: eff.error }; }
+    const record = npc ? authorRecord(npc, { includePlay, effects: includeEffects ? eff.effects : null }) : null;
     if (!record) { toastr.warning('WorldScrawl: that person is not in this chat.'); return; }
     const r = await api('/cast/export', { method: 'POST', body: JSON.stringify({ npc: record, ...(update ? { update: true } : {}) }) });
     if (!r.ok) { const msg = typeof r.body?.detail === 'string' ? r.body.detail : 'Could not export.'; toastr.warning(msg); return { ok: false, error: msg }; }
@@ -910,7 +911,9 @@ function mapNpcs(chat, here) {
         return npcPlayState(chat ?? [], pack.npcs ?? [], npcEnv(chat ?? [], here)).map(n => {
             const castNpc = (pack.npcs ?? []).find(x => x.ok && x.id === n.id) ?? null;
             const { record, ...rest } = n;
-            return { ...rest, record, inCast: !!castNpc, diff: castNpc ? fileDiff(castNpc, n) : null, appearanceJob: appearanceJobFor(chat ?? [], n.id) };
+            // The temporary changes in force now, as an export would list them (the Update form's Include active effects).
+            const effectsNow = activeEffects(chat ?? [], n.id, npcClock(chat ?? [], (chat ?? []).length - 1).elapsed);
+            return { ...rest, record, effectsNow: effectsNow.ok ? effectsNow.effects : [], inCast: !!castNpc, diff: castNpc ? fileDiff(castNpc, n) : null, appearanceJob: appearanceJobFor(chat ?? [], n.id) };
         });
     } catch (e) { console.warn('[WorldScrawl] npc state for the map failed', e); return []; }
 }
@@ -1018,7 +1021,8 @@ function toolNpcStamp(args = {}) {
         const n = normalizeAppearanceItem({ ...args, action });
         const lasts = lastsMinutes(n.lasts);
         const judged = String(args.scope ?? n.scope ?? '').trim();
-        const stamp = { type: 'npc_appearance', id, op: n.op, target: n.target, text: n.text, intent: n.intent, scope: judged || (n.op === 'full' ? 'heavy' : 'light'), why: judged ? String(n.why ?? '').trim() : SCOPE_NOT_GIVEN, ...(n.where ? { where: String(n.where).trim() } : {}), ...(lasts ? { lasts } : {}) };
+        // A full op is the judgment (the whole appearance is remade): it keeps the model's own why, or none, never "not judged".
+        const stamp = { type: 'npc_appearance', id, op: n.op, target: n.target, text: n.text, intent: n.intent, scope: judged || (n.op === 'full' ? 'heavy' : 'light'), why: judged || n.op === 'full' ? String(n.why ?? '').trim() : SCOPE_NOT_GIVEN, ...(n.where ? { where: String(n.where).trim() } : {}), ...(lasts ? { lasts } : {}) };
         return stamp;
     }
     return null;

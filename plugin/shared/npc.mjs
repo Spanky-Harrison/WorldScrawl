@@ -18,7 +18,7 @@ export const CAPS = {
     pronouns: 20, kind: 40, role: 80, gist: 160, looks: 160, age: 160, build_detail: 160, gait: 120, height: 1200, notes: 800,
     features: 12, feature: 200, marks: 12, mark: 200, where: 80, gistFrom: 12, worn: 16, carried: 12, item: 200, outfitNote: 400,
     manner: 400, speech: 400, says: 200, wants: 200, coreFacts: 240, facts: 24, fact: 240, relations: 24, relText: 240, secrets: 12, secret: 240,
-    unconfirmed: 24, aliases: 12,
+    unconfirmed: 24, aliases: 12, effects: 12, effect: 200, effectMinutes: 525600,
 };
 
 const STOP_WORDS = new Set(['a', 'an', 'the', 'and', 'or', 'of', 'in', 'on', 'with', 'her', 'his', 'their', 'its', 'she', 'he', 'they', 'from', 'to', 'at', 'as', 'by', 'for']);
@@ -629,7 +629,33 @@ export function pickFromValues(pick, values = {}, changed = []) {
 /** v1 keys: their v2 home, for the error that names them. */
 const V1_KEYS = { line: 'identity.gist', manner: 'personality.manner', voice: 'personality.speech', history: 'facts', disposition: 'relations.<who>.attitude', memory: 'historical', deep: 'secrets / relations.<who>.bond / facts' };
 /** The top-level keys of a v2 cast file. */
-export const FILE_KEYS = ['schema', 'id', 'name', 'aliases', 'unknownAs', 'pronouns', 'kind', 'identity', 'appearance', 'outfit', 'personality', 'relations', 'secrets', 'facts', 'historical', 'schedule', 'unconfirmed', 'stats', 'image'];
+export const FILE_KEYS = ['schema', 'id', 'name', 'aliases', 'unknownAs', 'pronouns', 'kind', 'identity', 'appearance', 'outfit', 'personality', 'relations', 'secrets', 'facts', 'historical', 'schedule', 'unconfirmed', 'activeEffects', 'stats', 'image'];
+/** The ops an active effect may carry (the appearance composer's own). */
+export const EFFECT_OPS = ['set', 'add', 'remove', 'full'];
+/**
+ * One entry of a file's `activeEffects`: a temporary appearance change the person had when the file was written, with the
+ * game minutes it still had left. {op, target, remaining, lasts?, text?, where?, intent?, result?, itemId?, markId?}.
+ * `result` is the rewritten appearance a full op carries, so reading it back needs no model call. null (and a `fail`) when unusable.
+ */
+function readEffect(e, label, fail) {
+    if (!isObj(e) || !EFFECT_OPS.includes(e.op) || typeof e.target !== 'string' || !e.target.trim()) { fail(`${label} must be {op (set, add, remove or full), target, remaining}`); return null; }
+    const remaining = Number(e.remaining);
+    if (!Number.isFinite(remaining) || remaining <= 0 || remaining > CAPS.effectMinutes) { fail(`${label}.remaining must be the game minutes left (more than 0)`); return null; }
+    const out = { op: e.op, target: e.target.trim().slice(0, 80), remaining: Math.ceil(remaining) };
+    if (Number.isFinite(Number(e.lasts)) && Number(e.lasts) > 0) out.lasts = Math.ceil(Number(e.lasts));
+    if (e.text != null && e.text !== '') {
+        if (typeof e.text !== 'string' && !isObj(e.text)) { fail(`${label}.text must be text`); return null; }
+        if (typeof e.text === 'string' && e.text.trim().length > CAPS.notes) { fail(`${label}.text is at most ${CAPS.notes} characters`); return null; }
+        out.text = typeof e.text === 'string' ? e.text.trim() : JSON.parse(JSON.stringify(e.text));
+    }
+    for (const k of ['where', 'intent', 'itemId', 'markId']) if (typeof e[k] === 'string' && e[k].trim()) out[k] = e[k].trim().slice(0, CAPS.effect);
+    if (e.result != null) {
+        if (!isObj(e.result)) { fail(`${label}.result must be an object`); return null; }
+        out.result = JSON.parse(JSON.stringify(e.result));
+    }
+    return out;
+}
+
 /**
  * Every v2 field but id, name and schedule, read and checked against the caps (both sides: the server's validateRecord
  * and a remembered person's npc_create stamp). `fail` gets an error, `warn` a load note. The folded field names (one set):
@@ -776,12 +802,14 @@ export function readRecordFields(raw, { file = 'npc', fail = () => {}, warn = ()
         return t;
     }).filter(Boolean);
     const unconfirmed = list(raw.unconfirmed, 'unconfirmed', CAPS.unconfirmed).map(x => str(x, 80)).filter(Boolean);
+    // Temporary effects the person had when the file was written (an Export with Include active effects). Never part of the base.
+    const fileEffects = list(raw.activeEffects, 'activeEffects', CAPS.effects).map((e, i) => readEffect(e, `${file}: activeEffects[${i}]`, fail)).filter(Boolean);
     return {
         // The folded record calls `kind` npcKind: a presence row's `kind` is how they are here (schedule, stay, follow).
         aliases, unknownAs, pronouns, npcKind: kind, role, gist,
         looks, body, appearance, worn, carried, outfit,
         manner, speech, says, wants,
-        relations, disposition, secrets, facts, core, historical, memory: historical.slice(-MEMORY_CAP), unconfirmed,
+        relations, disposition, secrets, facts, core, historical, memory: historical.slice(-MEMORY_CAP), unconfirmed, fileEffects,
         // Reserved and ignored: a stats block (no mechanic reads it) and a portrait path (editor only, never fed). Kept for the round trip, silently.
         ...(raw.stats !== undefined ? { stats: JSON.parse(JSON.stringify(raw.stats)) } : {}),
         ...(raw.image !== undefined ? { image: raw.image } : {}),
@@ -902,24 +930,27 @@ export function exportRecord(npc, { includePlay = false } = {}) {
     if (schedule.length) out.schedule = schedule;
     const unconfirmed = [...new Set([...(npc.unconfirmed ?? [])])].filter(Boolean).slice(0, CAPS.unconfirmed);
     if (unconfirmed.length) out.unconfirmed = unconfirmed;
+    if (Array.isArray(npc.activeEffects) && npc.activeEffects.length) out.activeEffects = JSON.parse(JSON.stringify(npc.activeEffects));
     if (npc.stats !== undefined) out.stats = JSON.parse(JSON.stringify(npc.stats));
     if (npc.image !== undefined) out.image = npc.image;
     return out;
 }
 
 /**
- * What may be written to a cast file: the base appearance (file plus lasting effects) and the facts (facts have
- * no end, so every one is lasting). Temporary appearance and runtime (following, holds, rolls) stay out; memories and
- * attitudes only with `includePlay`.
+ * What may be written to a cast file: the base appearance (the file plus the lasting effects) and the facts (facts have
+ * no end, so every one is lasting). Looks, Notes, Outfit note, features, marks, worn and carried all come from the lasting
+ * result (or the pinned base when that is not worked out yet), never from the live one: a temporary change, a full rewrite
+ * included, stays out. Runtime (following, holds, rolls) stays out too; memories and attitudes only with `includePlay`.
  */
-export function authorRecord(npc, { includePlay = false } = {}) {
+export function authorRecord(npc, { includePlay = false, effects = null } = {}) {
     if (!npc?.id) return null;
+    const lasting = isObj(npc.lasting) && !npc.lasting.unresolved ? npc.lasting : null;
     const base = isObj(npc.base) ? npc.base : null;
     const facts = Array.isArray(npc.facts) ? npc.facts.slice() : npc.facts;
-    const looks = base ? (base.looks ?? '') : (npc.looks ?? '');
-    const body = base ? (base.body ?? '') : (npc.body ?? '');
-    const outfit = base ? (base.outfit ?? '') : (npc.outfit ?? '');
-    return exportRecord({ ...npc, looks, body, outfit, facts }, { includePlay });
+    const pick = k => (lasting ? lasting[k] : base ? base[k] : npc[k]) ?? '';
+    const own = lasting ? { appearance: lasting.appearance, worn: lasting.worn, carried: lasting.carried } : base ? { appearance: base.appearance ?? npc.pinned?.appearance, worn: npc.pinned?.worn, carried: npc.pinned?.carried } : {};
+    // `effects` (Include active effects): the temporary changes in force, as their own list. The base above stays lasting only.
+    return exportRecord({ ...npc, ...own, looks: pick('looks'), body: pick('body'), outfit: pick('outfit'), facts, activeEffects: Array.isArray(effects) ? effects : undefined }, { includePlay });
 }
 
 // ---- Place lore (docs/lore.md). A place has a sensory description (fed on moves and looks) and lore: background

@@ -153,7 +153,7 @@ const castFile = (root, name) => {
     return isFile(f) ? f : null;
 };
 
-const FILE_ORDER = ['schema', 'id', 'name', 'aliases', 'unknownAs', 'pronouns', 'kind', 'identity', 'appearance', 'outfit', 'personality', 'relations', 'secrets', 'facts', 'historical', 'schedule', 'unconfirmed', 'stats', 'image'];
+const FILE_ORDER = ['schema', 'id', 'name', 'aliases', 'unknownAs', 'pronouns', 'kind', 'identity', 'appearance', 'outfit', 'personality', 'relations', 'secrets', 'facts', 'historical', 'schedule', 'unconfirmed', 'activeEffects', 'stats', 'image'];
 const SUB_ORDER = {
     identity: ['role', 'gist'],
     appearance: ['gist', 'age', 'size', 'height', 'build', 'build_detail', 'gait', 'features', 'marks', 'gistFrom', 'notes'],

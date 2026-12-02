@@ -537,6 +537,19 @@ export function castPanel(doc, io) {
             });
             return $('label', { class: 'cf-check cf-include', title: "Write this chat's memories and attitudes into the cast file too" }, cb, ' Include this playthrough (memories and attitudes)');
         })() : null;
+        // Include active effects (off by default): the temporary changes in force now are written as their own list, never into the base.
+        const effectsBox = ed.mode === 'update' ? (() => {
+            const cb = $('input', { type: 'checkbox', class: 'cf-includeeffects' }); cb.checked = !!ed.includeEffects;
+            const n = (current()?.play?.effectsNow ?? []).length;
+            cb.addEventListener('change', () => {
+                ed.includeEffects = cb.checked;
+                const sd = editSeed(current()?.play, current()?.rec ?? null, { includePlay: !!ed.includePlay, includeEffects: cb.checked });
+                f.extra = { ...(f.extra ?? {}) };
+                if (cb.checked && sd.extra?.activeEffects) f.extra.activeEffects = sd.extra.activeEffects; else delete f.extra.activeEffects;
+                ed.el = buildForm(ed); drawDetail();
+            });
+            return $('label', { class: 'cf-check cf-include', title: 'Write the temporary changes in force now, with the time they have left, as a separate list. The base stays as it is.' }, cb, ` Include active effects (${n ? `${n} temporary change${n === 1 ? '' : 's'} now` : 'none right now'})`);
+        })() : null;
         form.append(section('relations', 'Relations', 'Toward the player is fed while they are here; bonds are fed when they are the focus of a deep question.'),
             fieldRow('disposition', 'Starts toward the player', dsel), fieldRow('reason', 'Because', text('reason')), fieldRow('playerBond', 'Bond with the player', text('playerBond')),
             labelled('relations', 'Others', rowList('relations', [{ k: 'who', ph: 'who (a name)' }, { k: 'attitude', kind: 'select', options: ['', ...DISPOSITIONS], blank: '(attitude)' }, { k: 'reason', ph: 'because' }, { k: 'bond', ph: 'bond (late husband…)' }], { who: '', attitude: '', reason: '', bond: '' }, 'Add relation')),
@@ -544,7 +557,7 @@ export function castPanel(doc, io) {
             labelled('secrets', 'Secrets', rowList('secrets', [{ k: 'text', ph: 'the truth' }, { k: 'cover', ph: 'what they say instead' }], { id: '', text: '', cover: '' }, 'Add secret')),
             section('facts', 'Facts', 'Every fact is fed when they are the focus; the non-core ones also when a lore request names them ([lore] Hesk).'),
             labelled('facts', 'Facts', rowList('facts', [{ k: 'text', ph: 'a fact with no end date' }, { k: 'core', kind: 'check', label: 'core' }], { text: '', core: false }, 'Add fact')),
-            includeBox);
+            includeBox, effectsBox);
         const schedBox = $('div', { class: 'cf-schedule' });
         // The resolver knows the world files (data) and this chat's changes (outline); rebuilt whenever either is reloaded.
         let rcMade = null, rcFn = null;

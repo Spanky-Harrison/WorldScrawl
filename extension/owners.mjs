@@ -1,7 +1,7 @@
 // One dispatcher for NPC decisions. Appearance uses committed + candidate.
 // Other types keep their own stamp fields. Composition jobs are not owners.
 import { FOUND_KEY, liveNpcStamps } from './npc.mjs';
-import { appearanceScope, classifyAppearanceReply, classifyFullReply, classifyGistRewriteReply, classifySplitReply, composeAppearance, fullSetKey, resolveTarget } from './npceffects.mjs';
+import { appearanceScope, classifyAppearanceReply, classifyFullReply, classifyGistRewriteReply, classifySplitReply, composeAppearance, fullChangeText, fullSetKey, fullStageKeys, resolveTarget } from './npceffects.mjs';
 import { render as P, text as textLib, npc as npcShared } from './shared.mjs';
 import { maskForModel } from './names.mjs';
 import { withWork } from './work.mjs';
@@ -10,7 +10,7 @@ import { timeoutText } from './ownedcall.mjs';
 async function model() {
     return import('./dig.mjs');
 }
-import { COMPOSE_KEY, appearanceBaseOf, composeRecords, contentIdOf, explicitResult, fieldKeyOf, findCompose, isOwnerStamp, liveOps, messageKey, ownerToOp, previewOps, readBaselineMap } from './replay.mjs';
+import { COMPOSE_KEY, appearanceBaseOf, cachesOf, composeRecords, contentIdOf, explicitResult, fieldKeyOf, findCompose, importedOwners, isOwnerStamp, liveOps, messageKey, ownerToOp, previewOps, readBaselineMap } from './replay.mjs';
 
 const APPEARANCE_TRIES = 2;
 const epochs = new WeakMap();
@@ -241,10 +241,10 @@ export async function fillCandidate(chat, identity, { baseline, name, elapsed = 
     };
     const writeFull = (asked, ops, key) => {
         if (!asked?.ok || !asked.appearance) return;
-        const cacheKey = fullSetKey((ops ?? []).map(o => ownerToOp(o) || o).filter(Boolean)) || key;
+        const cacheKey = asked.key || fullSetKey((ops ?? []).map(o => ownerToOp(o) || o).filter(Boolean)) || key;
         writeCompose(found.msg, found.stamp.swipe ?? 0, { npc: identity.npc, kind: 'full', key: cacheKey, inputsKey: cacheKey, appearance: asked.appearance, result: asked.appearance, outfit: asked.outfit });
     };
-    const askOps = async (ops, key) => isFull(ops) ? askFull(name, appearanceBaseOf(base), timeout, ops) : askLightNotes(name, base, ops, timeout);
+    const askOps = async (ops, key) => isFull(ops) ? askFull(name, appearanceBaseOf(base), timeout, ops, composeRecords(chat)) : askLightNotes(name, base, ops, timeout);
     const afterAsk = (asked, ops, key) => {
         const view = textOf(base, ops, composeRecords(chat), elapsed);
         return view.unresolved ? packAsked(asked, key) : view;
@@ -301,7 +301,7 @@ function failCandidate(found, part, key, asked, name = '') {
 
 /** Owners on each message's own active swipe. A later message's swipe does not drop an earlier one. */
 function personOps(chat, npc) {
-    const out = [];
+    const out = [...importedOwners(chat, npc)]; // what the cast file brought in comes first: it starts with the chat
     for (const m of chat ?? []) {
         const active = m?.swipe_id ?? 0;
         for (const s of liveNpcStamps(m, active, { off: true })) { // D3: a v1 owner is never replayed into a preview
@@ -554,16 +554,23 @@ export function beginCandidate(stamp, msg) {
  * After the surviving set changes, store a compose record for an unknown combination.
  * Does not create an owner. A known key is left alone.
  */
-async function askFull(name, baseline, timeout, ops = [], cancelKey = null) {
+async function askFull(name, baseline, timeout, ops = [], records = [], cancelKey = null) {
     const { baseReply } = await model();
-    const base = JSON.stringify({
-        appearance: npcShared.promptAppearance(appearanceBaseOf(baseline).appearance), // no zone ids (marks[].at) and no gistFrom: the model never sees them
-        worn: appearanceBaseOf(baseline).worn,
-        carried: appearanceBaseOf(baseline).carried,
-        outfitNote: appearanceBaseOf(baseline).outfitNote,
-    }, null, 2);
-    return askTried('appearance full', {
-        prompt: maskForModel(P('npc.appearance_rebuild', { name: name || 'them', fields: 'appearance', base, intents: ['full-scope rewrite'].concat((ops ?? []).map(o => ownerToOp(o) || o).filter(o => o && o.op === 'full').map(o => String(o.intent ?? o.text ?? '').trim()).filter(Boolean)).join(String.fromCharCode(10)), reply: baseReply('json') })),
+    const mapped = (ops ?? []).map(o => ownerToOp(o) || o).filter(o => o && o.op === 'full');
+    const baseObj = appearanceBaseOf(baseline);
+    const keys = fullStageKeys(mapped);
+    const lastingFulls = mapped.filter(o => !(Number(o.lasts) > 0));
+    // The lasting fulls rewrite the pinned base. Once they have an answer, the temporary ones are asked on top of that result,
+    // never on the pinned base, so they are an overlay that ends and leaves the lasting result.
+    let stage = { list: lastingFulls, key: keys.lasting, from: baseObj };
+    if (!lastingFulls.length || cachesOf(records)[keys.lasting]) {
+        const under = composeAppearance(baseObj, (ops ?? []).map(o => ownerToOp(o) || o).filter(o => o && !(Number(o.lasts) > 0)), { caches: cachesOf(records) });
+        stage = { list: mapped.filter(o => Number(o.lasts) > 0), key: keys.temp, from: { appearance: under.appearance, worn: under.worn, carried: under.carried, outfitNote: under.outfitNote } };
+    }
+    // No zone ids (marks[].at) and no gistFrom: the model never sees them, on either stage.
+    const base = JSON.stringify({ appearance: npcShared.promptAppearance(stage.from.appearance), worn: stage.from.worn, carried: stage.from.carried, outfitNote: stage.from.outfitNote }, null, 2);
+    const asked = await askTried('appearance full', {
+        prompt: maskForModel(P('npc.appearance_rebuild', { name: name || 'them', fields: 'appearance', base, intents: ['full-scope rewrite'].concat(stage.list.map(fullChangeText).filter(Boolean)).join(String.fromCharCode(10)), reply: baseReply('json') })),
         systemPrompt: P('npc.appearance_rebuild_system', { reply: baseReply('json'), fields: 'appearance', rules: P('npc.appearance_rules') }),
         responseLength: 800,
     }, { timeout, cancelKey, read: raw => {
@@ -571,6 +578,7 @@ async function askFull(name, baseline, timeout, ops = [], cancelKey = null) {
         if (classified.kind !== 'ok') return classified;
         return { ok: true, appearance: classified.answer, outfit: classified.outfit };
     } });
+    return asked.ok ? { ...asked, key: stage.key } : asked;
 }
 
 /** `noTimeout`: waits with no timer (timeout 0) and can be cancelled from its card (cancelKey `rebuild:<npc>:<key>`, dig.mjs cancelCall). */
@@ -587,14 +595,14 @@ export async function recompose(chat, { npc, at = null, baseline, name, elapsed,
     if (exhausted(chat, npc, view.key || key, 'fields')) return { ok: false, key: view.key || key, error: 'failed', skipped: true, msg };
     const isFull = (ops ?? []).some(o => (ownerToOp(o) || o)?.op === 'full');
     const cancelKey = noTimeout ? rebuildKey(npc, view.key || key) : null;
-    const asked = await withWork(msg, { id: npc, npc, key: view.key || key, part: 'fields', name: name || '', ...(cancelKey ? { cancelKey } : {}) }, () => isFull ? askFull(name, base, noTimeout ? 0 : timeout, ops, cancelKey) : askLightNotes(name, base, ops, noTimeout ? 0 : timeout, cancelKey));
+    const asked = await withWork(msg, { id: npc, npc, key: view.key || key, part: 'fields', name: name || '', ...(cancelKey ? { cancelKey } : {}) }, () => isFull ? askFull(name, base, noTimeout ? 0 : timeout, ops, records, cancelKey) : askLightNotes(name, base, ops, noTimeout ? 0 : timeout, cancelKey));
     if (!asked.ok) {
         setJob(msg, hostSwipe, { npc, key: view.key || key, part: 'fields', name: name || '', status: 'failed', kind: asked.kind || 'malformed', reason: asked.reason || 'the answer was not usable' });
         return { ok: false, key: view.key || key, error: asked.reason, msg };
     }
     if (isFull) {
         const appearance = asked.appearance ?? { gist: asked.looks, notes: asked.body, ...(asked.appearance || {}) };
-        const cacheKey = fullSetKey((ops ?? []).map(o => ownerToOp(o) || o).filter(Boolean)) || (view.key || key);
+        const cacheKey = asked.key || fullSetKey((ops ?? []).map(o => ownerToOp(o) || o).filter(Boolean)) || (view.key || key);
         writeCompose(msg, hostSwipe, { npc, kind: 'full', key: cacheKey, inputsKey: cacheKey, appearance, result: appearance, outfit: asked.outfit });
     } else if (asked.notes || asked.body) {
         // Light-edit: stamp the notes text onto any empty set on appearance.notes so replay does not call again.
@@ -605,7 +613,7 @@ export async function recompose(chat, { npc, at = null, baseline, name, elapsed,
         }
     }
     clearJob(msg, hostSwipe, npc, view.key || key, 'fields');
-    return { ok: true, key: isFull ? (fullSetKey((ops ?? []).map(o => ownerToOp(o) || o).filter(Boolean)) || (view.key || key)) : (view.key || key), called: true, msg };
+    return { ok: true, key: isFull ? (asked.key || fullSetKey((ops ?? []).map(o => ownerToOp(o) || o).filter(Boolean)) || (view.key || key)) : (view.key || key), called: true, msg };
 }
 
 
@@ -639,5 +647,38 @@ export async function askSplitFeatures({ name = '', notes = '', features = {} } 
     } });
 }
 
+
+/**
+ * The temporary appearance changes in force for a person at `elapsed` (chat-local seconds), as a cast file's `activeEffects`:
+ * [{op, target, text?, where?, intent?, lasts, remaining (game minutes left, rounded up), result?}]. Lasting changes are never
+ * listed (they are part of the base), nor are ones that already ran out. The temporary full rewrite's rewritten appearance is
+ * stored as `result` on its effect, so reading it back needs no model call. {ok: false, error} when that rewrite is not written yet.
+ */
+export function activeEffects(chat, npc, elapsed) {
+    const live = liveOps([...personOps(chat, npc)], elapsed).map(o => ({ o, op: ownerToOp(o) })).filter(x => x.op);
+    const temps = live.filter(x => Number(x.o.lasts) > 0);
+    if (!temps.length) return { ok: true, effects: [] };
+    const tempFulls = temps.filter(x => x.op.op === 'full');
+    let payload = null;
+    if (tempFulls.length) {
+        const key = fullStageKeys(live.map(x => x.op)).temp;
+        payload = cachesOf(composeRecords(chat))[key] ?? [...tempFulls].reverse().map(x => x.op.result).find(r => r && typeof r === 'object') ?? null;
+        if (!payload) return { ok: false, error: 'A temporary rewrite is still being written. Export again once it is done.' };
+    }
+    const lastFull = tempFulls.length ? tempFulls[tempFulls.length - 1] : null;
+    const effects = temps.map(x => {
+        const { op, o } = x;
+        const remaining = Number.isFinite(elapsed) && Number.isFinite(o.start) ? Math.max(1, Math.ceil((o.start + o.lasts * 60 - elapsed) / 60)) : o.lasts;
+        return {
+            op: op.op, target: op.target,
+            ...(op.text !== '' && op.text != null ? { text: op.text } : {}),
+            ...(op.where ? { where: op.where } : {}), ...(op.intent ? { intent: op.intent } : {}),
+            ...(op.itemId ? { itemId: op.itemId } : {}), ...(op.markId ? { markId: op.markId } : {}),
+            lasts: o.lasts, remaining,
+            ...(x === lastFull ? { result: JSON.parse(JSON.stringify(payload)) } : {}),
+        };
+    });
+    return { ok: true, effects };
+}
 
 export { personOps, writeCompose, setJob, clearJob, exhausted };

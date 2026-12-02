@@ -6,7 +6,7 @@ import { npc, render as P } from './shared.mjs';
 import { capFirst, knows, shownName } from './names.mjs';
 import { durationWords } from './words.mjs';
 import { APPEARANCE_FIELDS, alreadyShown, appearanceFieldsChanged, appearanceIntent, judgeAppearance, junkAppearanceIntent, noopAppearance, readAppearanceAnswer, sameAppearanceBase, classifyAppearanceReply, featureText, renderValue, firstClause, suggestGistFrom } from './npceffects.mjs';
-import { composeRecords, isOwnerStamp, pinBaseline, projectAppearance, readBaselineMap, reviewFields } from './replay.mjs';
+import { composeRecords, importedOwners, isOwnerStamp, pinBaseline, projectAppearance, readBaselineMap, reviewFields, targetLabel } from './replay.mjs';
 export { APPEARANCE_FIELDS, alreadyShown, appearanceFieldsChanged, appearanceIntent, judgeAppearance, junkAppearanceIntent, noopAppearance, readAppearanceAnswer, sameAppearanceBase, classifyAppearanceReply, featureText, renderValue, firstClause, suggestGistFrom };
 
 const { APPEARANCE_MAX, CAPS, DISPOSITIONS, MEMORY_CAP, NPC_ID, NOWHERE, exportRecord, authorRecord, readRecordFields, scheduleLine, areaPick, blockSpan, blockStartOf, isMight, isNowhere, isObj, matchEnum, mightKey, nameIn, normName, npcTokenIds, parseHm, pickFromTable, readMightEntry, resolveNear, resolveSchedulePlace, str, wanderChain } = npc;
@@ -375,7 +375,7 @@ function blankFrom(rec) {
     return {
         id: rec.id, name: rec.name, pronouns: rec.pronouns ?? '', npcKind: rec.npcKind ?? '', role: rec.role ?? '', gist: rec.gist ?? '',
         manner: rec.manner ?? '', speech: rec.speech ?? '', says: rec.says ?? '', wants: rec.wants ?? '',
-        looks, body, outfit, castLooks: looks, base, effects: [], caches: {}, appearanceHow: 'base', appearanceKey: '',
+        looks, body, outfit, castLooks: looks, base, effects: [], fileEffects: cloneList(rec.fileEffects), caches: {}, appearanceHow: 'base', appearanceKey: '',
         appearance: clone(rec.appearance ?? {}), worn: cloneList(rec.worn), carried: cloneList(rec.carried),
         unknownAs: rec.unknownAs ?? '', aliases: Array.isArray(rec.aliases) ? rec.aliases.filter(a => typeof a === 'string' && a.trim()) : [], rel: clone(rec.rel ?? {}),
         unconfirmed: [...(rec.unconfirmed ?? [])], relations: clone(rec.relations ?? {}), secrets: cloneList(rec.secrets),
@@ -426,15 +426,25 @@ export function lastsText(min) {
     return `${d ? `${d}d` : ''}${h ? `${h}h` : ''}${m ? `${m}m` : ''}` || '0m';
 }
 
-/** The summary bullets for a person's pending appearance change, worded like a place's ("Hesk: body rewritten (for 1h)"). */
+/** What a person-change summary calls a target, in words: "hair", "notes", "outfit note", "looks". */
+const targetWords = t => (String(t ?? '') === 'appearance.gist' ? 'looks' : targetLabel(t).toLowerCase());
+const FIELD_WORDS = { looks: 'Looks', body: 'Notes', outfit: 'Outfit note' };
+/**
+ * The summary bullets for a person's pending appearance change, naming what changed ("Hesk: Looks rewritten (for 1h)").
+ * A full rewrite is one line per text it changed (Looks, Notes, Outfit note); any other op is one line naming its target
+ * ("Hesk: hair changed (for 2h)"). Nothing changed: no line.
+ */
 export function reviewSummary(c, who, rows) {
     const lasts = lastsMinutes(c?.proposedLasts);
     const tail = lasts ? ` (for ${lastsText(lasts)})` : '';
+    const changed = (rows ?? []).filter(r => r.changed !== false);
+    if (!changed.length) return [];
+    if (c?.op !== 'full' && c?.kind !== 'baseline' && c?.target) return [`${who}: ${targetWords(c.target)} changed${tail}`];
     const seen = new Set(), out = [];
-    for (const r of rows ?? []) {
-        if (r.changed === false || seen.has(r.field)) continue;
+    for (const r of changed) {
+        if (seen.has(r.field)) continue;
         seen.add(r.field);
-        out.push(`${who}: ${r.field === 'outfit' ? 'outfit' : 'body'} rewritten${tail}`);
+        out.push(`${who}: ${FIELD_WORDS[r.field] ?? targetWords(r.field)} rewritten${tail}`);
     }
     return out;
 }
@@ -605,7 +615,7 @@ export function framesOf(chat, index, cast = [], clock = null) {
         }
         const records = composeRecords(chat, i);
         const ownersOf = id => {
-            const out = [];
+            const out = [...importedOwners(chat, id)]; // the effects the cast file carried into this chat (pinned with the base), from chat start
             for (let k = 0; k <= i; k++) {
                 const swipe = chat[k]?.swipe_id ?? 0;
                 for (const s of stampsOn(chat[k], swipe)) if (s.id === id && isOwnerStamp(s)) out.push(s);
@@ -613,7 +623,7 @@ export function framesOf(chat, index, cast = [], clock = null) {
             return out;
         };
         for (const n of state.values()) {
-            if (!readBaselineMap(chat)[n.id]) pinBaseline(chat, n.id, { appearance: n.appearance, worn: n.worn, carried: n.carried, outfitNote: n.outfit, body: n.body, looks: n.castLooks ?? n.looks });
+            if (!readBaselineMap(chat)[n.id]) pinBaseline(chat, n.id, { appearance: n.appearance, worn: n.worn, carried: n.carried, outfitNote: n.outfit, body: n.body, looks: n.castLooks ?? n.looks, effects: n.fileEffects });
             const pinned = readBaselineMap(chat)[n.id] ?? { body: n.body ?? '', outfit: n.outfit ?? '' };
             const owners = ownersOf(n.id);
             const view = projectAppearance({ pinned, appearance: pinned.appearance ?? n.appearance, worn: pinned.worn ?? n.worn, carried: pinned.carried ?? n.carried, outfitNote: pinned.outfitNote ?? n.outfit, body: n.body, looks: n.castLooks ?? n.looks }, owners, records, Number.isFinite(el) ? el : null);
@@ -875,6 +885,7 @@ function publicNpc(n) {
         manner: n.manner ?? '', speech: n.speech ?? '', says: n.says ?? '', wants: n.wants ?? '', looks: n.looks ?? '', body: n.body ?? '', outfit: n.outfit ?? '',
         appearance: clone(n.appearance ?? {}), worn: cloneList(n.worn), carried: cloneList(n.carried),
         pinned: n.pinned ? { ...n.pinned } : null,
+        importedEffects: (n.liveOps ?? []).filter(o => o.imported).map(o => ({ op: o.committed?.op, target: o.committed?.target, text: o.committed?.text, intent: o.committed?.intent || '', lasts: o.lasts, start: o.start })),
         lasting: n.lasting ? { ...n.lasting } : null,
         base: { ...(n.base ?? { looks: n.looks ?? '', body: n.body ?? '', outfit: n.outfit ?? '' }) },
         effects: (n.effects ?? []).map(e => ({ ...e, fields: (e.fields ?? []).slice(), text: e.text ? { ...e.text } : undefined })),

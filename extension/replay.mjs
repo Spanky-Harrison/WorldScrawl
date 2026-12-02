@@ -93,7 +93,7 @@ export function ownerToOp(s) {
     const c = s.committed ?? {};
     const lasts = s.lasts ?? null;
     const start = s.start;
-    const meta = { lasts, start, off: s.off, owner: s.owner, identity: s.identity, decisionRev: s.decisionRev, intent: c.intent ?? s.intent ?? '' };
+    const meta = { lasts, start, off: s.off, owner: s.owner, identity: s.identity, decisionRev: s.decisionRev, intent: c.intent ?? s.intent ?? '', ...(s.imported ? { imported: true } : {}) };
     if (c.op || s.op) {
         return { op: c.op || s.op, target: c.target || s.target, text: c.text ?? s.text ?? '', where: c.where ?? s.where ?? '', result: c.result ?? s.result, itemId: c.itemId ?? s.itemId, markId: c.markId ?? s.markId, ...meta };
     }
@@ -110,7 +110,7 @@ export function ownerToOp(s) {
     return null;
 }
 
-function cachesOf(records) {
+export function cachesOf(records) {
     const out = {};
     for (const r of records ?? []) {
         if (!r?.key) continue;
@@ -146,6 +146,21 @@ function resultFor(baseline, ops, records, elapsed, person) {
     return view;
 }
 
+/**
+ * The temporary effects a cast file carried into this chat (`activeEffects`, pinned with the base the first time the person
+ * is replayed), as committed owners that start with the chat and last the minutes the file said were left. They are
+ * temporary layers only: never merged into the base, gone when they run out, and with no message to undo.
+ */
+export function importedOwners(chat, id) {
+    const list = readBaselineMap(chat)[id]?.effects;
+    if (!Array.isArray(list)) return [];
+    return list.map((e, i) => {
+        const committed = { kind: 'appearance', op: e.op, target: e.target, text: e.text ?? '', where: e.where ?? '', intent: e.intent ?? '', ...(e.result ? { result: e.result } : {}), ...(e.itemId ? { itemId: e.itemId } : {}), ...(e.markId ? { markId: e.markId } : {}) };
+        return { type: 'npc_appearance', v: 2, id, imported: true, swipe: 0, kind: 'appearance', op: e.op, target: e.target, off: false, decisionRev: 1, start: 0, lasts: e.remaining,
+            identity: { npc: id, domain: 'appearance', imported: true, index: i }, committed, contentId: contentIdOf(committed, 0, e.remaining) };
+    });
+}
+
 export function isOwnerStamp(s) {
     return !!s && (s.type === 'npc_appearance' || s.type === 'npc_baseline') && s.identity && (s.committed || s.candidate);
 }
@@ -163,6 +178,7 @@ export function appearanceBaseOf(person = {}, body, outfit) {
         if (app.gist == null && person.looks) app.gist = person.looks;
         return {
             appearance: app,
+            ...(Array.isArray(person.effects) && person.effects.length ? { effects: JSON.parse(JSON.stringify(person.effects)) } : {}),
             worn: Array.isArray(person.worn) ? JSON.parse(JSON.stringify(person.worn)) : (person.outfit?.worn ?? []),
             carried: Array.isArray(person.carried) ? JSON.parse(JSON.stringify(person.carried)) : (person.outfit?.carried ?? []),
             outfitNote: person.outfitNote ?? person.outfit?.note ?? (typeof person.outfit === 'string' ? person.outfit : '') ?? outfit ?? '',
