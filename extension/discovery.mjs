@@ -7,7 +7,8 @@ import { PLAYER, positionOf } from './actors.mjs';
 import { NPC_KEY, NPC_WARN_KEY, FOUND_KEY, factHasEnd, presentAt, framesOf, takeNameFlags, takeFoundFlags, lastsMinutes, takeNpcTags, NPC_FLAG_KEY, takeNpcFlags, takeLoreFlags, LORE_KEY, alreadyShown, appearanceIntent, judgeAppearance, npcAt, claimWarnings } from './npc.mjs';
 import { USER_FLAG_NOTE, analyzeFlag, askModel, clip, loadPatchLib, parseJsonAnswer, replyAfter, storyText, suggestStart } from './carriers.mjs';
 import { calendarLib, chatChanges, chatElapsed, gameDateAt, placeWeatherNow, worldCalendar } from './clock.mjs';
-import { baseReply, duplicatePlace, gen, nearbyRooms, noteCall } from './dig.mjs';
+import { timeoutText } from './ownedcall.mjs';
+import { baseReply, callTimeoutMs, duplicatePlace, gen, nearbyRooms, noteCall } from './dig.mjs';
 import { api, currentLocation, ensurePrompts, getStoredLocation } from './doors.mjs';
 import { chatKey } from './expiry.mjs';
 import { exitsCache, exitsText, locationAt, renderAllExits, renderExitsFrom } from './footer.mjs';
@@ -24,7 +25,7 @@ import { findPerson, handleOf, maskForModel, shownName } from './names.mjs';
 import { REWRITE_NOT_JUDGED, judgeRewrite } from './arearewrite.mjs';
 import { withWait } from './work.mjs';
 import { placeName } from './schedulepick.mjs';
-import { TRACKED_KEY, TRACKER_SOURCE, alongCheck, bumpTracker, ownerCheck, trackerLeftBehind, hasTrackerCard, markTracked, markTracking, dropTrackerMarks, gateTracker, newSwipePending, placeDropReason, playerLineBefore, readTrackerAnswer, shouldTrackReply, trackerGen, trackerPeopleLines, trackerPrompt, trackerScrap, trackerSys } from './tracker.mjs';
+import { TRACKED_KEY, TRACKER_SOURCE, alongCheck, bumpTracker, ownerCheck, trackerLeftBehind, hasTrackerCard, markTracked, markTracking, trackerKey, dropTrackerMarks, gateTracker, newSwipePending, placeDropReason, playerLineBefore, readTrackerAnswer, shouldTrackReply, trackerGen, trackerPeopleLines, trackerPrompt, trackerScrap, trackerSys } from './tracker.mjs';
 import { narratorWaitAction, planWait, proposeWait, renderPatchCards, stampWait } from './waits.mjs';
 
 /** The narrator's only tools are the movement ones (ws_look, ws_move), when moveMode is 'tools'. The after-reply tracker reports changes. */
@@ -591,27 +592,28 @@ export async function trackerSettled(before, cap = TRACKER_WAIT.cap) {
     if (r === 'cap') for (const [m] of runs) if (trackerRuns.has(m)) noteCall(chat.indexOf(m), { kind: 'tracker', status: 'skipped', reason: 'tracker still running; the reply went ahead without it' });
     return r;
 }
-/** When the tracker's answer can't be read at all: 'off' (the read fails), 'ask' (the failed marker offers Retry) or
- *  'auto' (up to trackerRetryCount more tries, each shown on the marker, then Retry as in ask). */
-export const trackerRetryMode = () => (['off', 'ask', 'auto'].includes(settings().trackerRetry) ? settings().trackerRetry : 'ask');
+/** When the tracker's answer can't be read at all: 'ask' (the failed card offers Retry; the default) or 'auto' (up to
+ *  trackerRetryCount more tries, each shown on the marker, then Retry as in ask). Anything else is ask. */
+export const trackerRetryMode = () => (settings().trackerRetry === 'auto' ? 'auto' : 'ask');
 /** How many more tries auto makes: 1-3. */
 export const trackerRetryCount = () => Math.min(3, Math.max(1, Math.round(Number(settings().trackerRetryCount)) || 1));
 /** Hit 3. A small question, not the narrator, and not the narrator's chat. Story is already on screen.
  *  attempt: which try this read starts on (a Retry click on a failed read is the next one). */
-export async function runTracker(id, { attempt = 1 } = {}) {
+export async function runTracker(id, { attempt = 1, noTimeout = false } = {}) {
     const msg = ctx().chat?.[id];
-    const p = trackReply(id, { attempt });
+    const p = trackReply(id, { attempt, noTimeout });
     if (msg) { trackerRuns.set(msg, p); p.finally(() => { if (trackerRuns.get(msg) === p) trackerRuns.delete(msg); }).catch(() => {}); }
     return p;
 }
-async function trackReply(id, { attempt: first = 1 } = {}) {
+async function trackReply(id, { attempt: first = 1, noTimeout = false } = {}) {
     if (!isOn()) return;
     const c = ctx(), chat = c.chat ?? [], msg = chat[id];
     if (!shouldTrackReply(msg, chat, id)) return;
     const genNo = bumpTracker(msg);
+    if (first > 1) dropTrackerMarks(msg); // a Retry is a clean re-read: whatever the failed read left half applied goes, so nothing lands twice
     const swipe = swipeOf(msg), story = msg.mes ?? '';
     let status = null; // what the marker ends on (null: skipped or stale, nothing shown for this read)
-    let personChanged = false, tries = first, unreadable = false;
+    let personChanged = false, tries = first, unreadable = false, timedOut = false, cancelled = false, reason = '';
     try {
         await ensurePrompts();
         let loc = null;
@@ -621,7 +623,7 @@ async function trackReply(id, { attempt: first = 1 } = {}) {
         // auto: up to trackerRetryCount more tries on an unreadable answer only. A Retry click (first > 1) is one try.
         const last = first === 1 && trackerRetryMode() === 'auto' ? 1 + trackerRetryCount() : first;
         const of = first === 1 ? last : 0; // a Retry click has no fixed number of tries: "try 2"
-        markTracking(msg, genNo, { attempt: first, of });
+        markTracking(msg, genNo, { attempt: first, of, noTimeout });
         renderPatchCards();
         const weather = placeWeatherNow(loc)?.line ?? '';
         const date = gameDateAt(id, chat); // the reply's own clock: a later [wait] has not happened yet for this exchange
@@ -637,7 +639,7 @@ async function trackReply(id, { attempt: first = 1 } = {}) {
         for (let attempt = first; attempt <= last; attempt++) {
             tries = attempt;
             if (attempt > first) { markTracking(msg, genNo, { attempt, of }); renderPatchCards(); } // "tracking… (try 2 of 3)"
-            const raw = await gen('tracker', { prompt, systemPrompt: trackerSys(), responseLength: 700 }, { at: id, shown: 'marker' }); // "tracking…"
+            const raw = await gen('tracker', { prompt, systemPrompt: trackerSys(), responseLength: 700 }, { at: id, shown: 'marker', timeout: noTimeout ? 0 : callTimeoutMs(), cancelKey: noTimeout ? trackerKey(id, swipe) : null }); // "tracking…"
             // Stale: another read started, the swipe changed, or the text it read is no longer the story shown.
             if (trackerGen(msg) !== genNo || swipeOf(msg) !== swipe || ctx().chat?.[id] !== msg || (msg.mes ?? '') !== story || newSwipePending(msg)) return;
             parsed = readTrackerAnswer(parseJsonAnswer(raw) ?? raw);
@@ -654,10 +656,13 @@ async function trackReply(id, { attempt: first = 1 } = {}) {
         if (trackerGen(msg) === genNo && swipeOf(msg) === swipe) status = hasTrackerCard(msg) ? 'carded' : 'tracked';
     } catch (e) {
         console.warn('[WorldScrawl] tracker', e?.message || e);
-        noteCall(id, { kind: 'tracker', status: 'failed', reason: e?.message || String(e) });
+        // A timeout or a cancel was already noted by the call itself (its words say which); no second try follows a timeout.
+        if (e?.code === 'timeout') { timedOut = true; reason = `the model didn't answer within ${timeoutText(e.ms ?? callTimeoutMs())} (timed out)`; }
+        else if (e?.code === 'cancelled') { cancelled = true; reason = 'you cancelled the request'; }
+        else { reason = e?.message || String(e); noteCall(id, { kind: 'tracker', status: 'failed', reason }); }
         if (trackerGen(msg) === genNo && swipeOf(msg) === swipe) status = 'failed';
     } finally {
-        markTracked(msg, genNo, status, { tries, unreadable });
+        markTracked(msg, genNo, status, { tries, unreadable, timedOut, cancelled, reason });
         if (status) { syncSwipeExtra(msg); try { await ctx().saveChat?.(); } catch (e) { console.warn('[WorldScrawl] save', e?.message || e); } }
         renderPatchCards();
         // The footer's "Named NPCs present" reads the same stamps: redraw this reply's footer (and any after it) too.

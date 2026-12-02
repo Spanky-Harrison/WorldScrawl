@@ -20,7 +20,7 @@ import { WHICH_PREFIX, addNotice, bracketIntent, helpText, noticeMes, parseBrack
 export { LOOK_RE, MOVE_RE, lookOnly, durationWords };
 import { onMessagesDeleted, snapCarriers } from './carriers.mjs';
 import { calendarLib, chatElapsed, chatWorld, defaultWorldId, effectiveWorld, listedWorlds, loadCalendar, rememberWorlds, worldCalendar, worldLiving, worldMissing, worldName, worldNames, worldTimes } from './clock.mjs';
-import { askValid, noteCall } from './dig.mjs';
+import { askValid, isOwnStop, noteCall } from './dig.mjs';
 import { flagMessage, onReplyForFlags, onStorySwipe, stopTrackerWait, syncSwipeExtra, trackerSettled } from './discovery.mjs';
 import { api, barAction, currentLocation, doorAction, ensurePrompts, getStoredLocation, stampHistory, storedStamp } from './doors.mjs';
 import { applyNudge, applyTools, chatKey, describe, ensureStartStamp, excerptOf, expiredNotice, expiryNarrated, expiryNarrationLine, expiryOptions, expiryPickPrompt, postExpiredNotice } from './expiry.mjs';
@@ -53,7 +53,7 @@ export { modelWait, planWait, MIN_NARRATOR_WAIT, narratorWaitAction, waitAmount,
 export { setPrompts, P as render };
 const MODULE = 'worldscrawl';
 const DEFAULT_NUDGE = 'The world map is tracked by tools. Before describing where the characters are or where they can go, call ws_look. Whenever the characters travel through an exit, call ws_move with that exit\'s direction, then describe the new location from the tool result. Do not invent locations or exits that the tools did not return.';
-const DEFAULTS = { serverUrl: '', nudge: DEFAULT_NUDGE, showExits: true, autoKeep: false, autoKeepWaits: false, narrateExpiries: true, flagTags: true, flagNpcs: true, moveMode: 'typed', whoMoves: '{{user}}', world: '', enableNewChats: false, showEditMessages: false, weatherNumbers: false, trackerRetry: 'ask', trackerRetryCount: 1 };
+const DEFAULTS = { serverUrl: '', nudge: DEFAULT_NUDGE, showExits: true, autoKeep: false, autoKeepWaits: false, narrateExpiries: true, flagTags: true, flagNpcs: true, moveMode: 'typed', whoMoves: '{{user}}', world: '', enableNewChats: false, showEditMessages: false, weatherNumbers: false, trackerRetry: 'ask', trackerRetryCount: 1, callTimeoutSeconds: 180 };
 export const OFF_NOTICE = 'WorldScrawl is turned off.';
 const ENABLED_KEY = 'worldscrawl_enabled'; // in chat_metadata: this chat's on/off (saved with the chat, not rolled back by swipes)
 /** Does this chat already have anything WorldScrawl stamped on it? */
@@ -961,7 +961,7 @@ const openCarriers = new WeakSet();
     // generation (generations.mjs): a second start never closes the first one's bookkeeping.
     onGenFailure((g, n) => { const len = ctx().chat?.length ?? 0; const at2 = g.type === 'swipe' ? len - 2 : len - 1; if (at2 >= 0) g.at = at2; noteCall(g.at, n); console.log(`[WorldScrawl] narrator failed on #${g.at}: ${n.reason}`); });
     if (eventTypes.GENERATION_STARTED) eventSource.on(eventTypes.GENERATION_STARTED, (type, opts, dry) => { if (isOn()) genStarted(ctx().chat, type, opts, dry); });
-    if (eventTypes.GENERATION_STOPPED) eventSource.on(eventTypes.GENERATION_STOPPED, () => { genStopped(); stopTrackerWait(); });
+    if (eventTypes.GENERATION_STOPPED) eventSource.on(eventTypes.GENERATION_STOPPED, () => { if (isOwnStop()) return; genStopped(); stopTrackerWait(); }); // not the stop event a Cancel on a card sends (dig.mjs cancelCall)
     if (eventTypes.GENERATION_ENDED) eventSource.on(eventTypes.GENERATION_ENDED, () => { setTimeout(genEnded, 800); });
     if (eventTypes.MESSAGE_RECEIVED) eventSource.on(eventTypes.MESSAGE_RECEIVED, () => { genReceived(); });
     if (eventTypes.GROUP_WRAPPER_STARTED) eventSource.on(eventTypes.GROUP_WRAPPER_STARTED, () => setGroupBusy(true));
