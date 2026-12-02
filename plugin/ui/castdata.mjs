@@ -446,6 +446,7 @@ function targetTouchesField(target, field) {
 }
 function narrExtras(play, field) {
     const out = factLabels(play, APP_FACT[field]);
+    for (const e of play?.importedEffects ?? []) if (targetTouchesField(e.target, field)) out.push('from the cast file', ...(e.intent ? [`effect: ${e.intent}`] : []));
     for (const s of onStamps(play)) {
         if (s.type !== 'npc_appearance') continue;
         const t = stampTarget(s);
@@ -541,6 +542,8 @@ function touchesPlain(target, key) {
 /** Source labels for a plain row: the active (on, committed, not ended) appearance stamps that write it. */
 function plainExtras(play, key) {
     const out = [];
+    // an effect the cast file carried into this chat has no message: it is credited to the file's list
+    for (const e of play?.importedEffects ?? []) if (touchesPlain(e.target, key) && !(e.op === 'add' && ['features', 'build', 'age'].includes(key))) out.push('from the cast file', ...(e.intent ? [`effect: ${e.intent}`] : []));
     for (const s of onStamps(play)) {
         if (s.type !== 'npc_appearance' || s.expiry?.over) continue;
         if (!touchesPlain(stampTarget(s), key) || (s.op === 'add' && ['features', 'build', 'age'].includes(key))) continue; // an add shows as a modifier row, not in this value
