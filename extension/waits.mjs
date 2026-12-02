@@ -6,7 +6,7 @@ import { DECIDED_KEY, noticeIdOf, newNoticeId, isDecided, markDecided, once } fr
 import { render as P, cards as C } from './shared.mjs';
 import { cardLib, editLib } from './cardlib.mjs';
 import { runCardAction, ticketFor } from './cardacts.mjs';
-import { NPC_KEY, NPC_WARN_KEY, FOUND_KEY, gotFromRecord, liveNpcStamps, npcAt, fileDiff, reviewSummary, stampSummary } from './npc.mjs';
+import { NPC_KEY, NPC_WARN_KEY, FOUND_KEY, dispositionFold, framesOf, gotFromRecord, liveNpcStamps, npcAt, fileDiff, reviewSummary, stampSummary } from './npc.mjs';
 import { analyzeFlag, clip, flagStatusText, isCarrier, loadPatchLib, parseJsonAnswer, rewritingOf, suggestStart } from './carriers.mjs';
 import { targetLabel, textTargets } from './arearewrite.mjs';
 import { calendarLib, chatChanges, chatElapsed, defaultWorldId, loadCalendar, narratorWeather, placeWeatherNow, weatherLib, worldTimes } from './clock.mjs';
@@ -286,6 +286,7 @@ function placeKeptEl(msg, id, p) {
     }
     return rc;
 }
+const foldTried = new WeakSet(); // disposition stamps already folded once for their card (one whose person is gone never folds)
 const NOTE_FIELD = { npc_fact: ['text', 'Fact'], npc_memory: ['note', 'Memory'], npc_disposition: ['reason', 'Why'] };
 /** A person note (and a pending lasting fact): the shared card; Edit opens its text (a remembered person: every field). */
 function personNoteEl(msg, id, s, who) {
@@ -630,6 +631,9 @@ export function renderPatchCards() {
         for (const job of jobsOf(msg)) if (shownJob(job) && !elsewhere(ch, id, job))
             card.append(drawCard(C.appearJob({ key: `${id}|job|${job.id}|${job.key}|${job.part ?? ''}`, name: jobName(job, npcNames), status: job.status, reason: job.reason ?? '', domain: job.domain, part: job.part }), 'job', ticketFor('job', { id, msg, job })));
         let exported = new Set();
+        // A disposition card says what the ladder did with it, which the fold records: fold once if a stamp has not been folded yet.
+        const unfolded = npcStamps.filter(s => s.type === 'npc_disposition' && !s.off && !dispositionFold(s) && !foldTried.has(s));
+        if (unfolded.length) { for (const s of unfolded) foldTried.add(s); framesOf(ch, id, castPack()?.npcs ?? []); }
         for (const s of npcStamps) {
             if (s.type === 'npc_found') continue; // drawn below, with Edit / Undo
             const who = npcNames.get(s.id) || s.name || s.id;
