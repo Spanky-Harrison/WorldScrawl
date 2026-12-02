@@ -1112,7 +1112,7 @@ function personInPlayBefore(chat, id, ends, end, cast) {
     const last = Math.min(end, (chat?.length ?? 0) - 1);
     const rec = (cast ?? []).find(n => n?.id === id);
     let env = null;
-    try { env = npcEnv(chat, null); } catch { env = null; }
+    try { env = { ...npcEnv(chat, null), pin: false }; } catch { env = null; }
     for (let i = 0; i <= last; i++) {
         let el = Infinity;
         try { el = elapsedAt(chat)(i); } catch { /* no clock */ }
