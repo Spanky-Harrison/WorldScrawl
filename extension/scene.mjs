@@ -288,6 +288,7 @@ function addNpcStamp(msg, stamp) {
         }
     }
     msg.extra[NPC_KEY] = [...(Array.isArray(msg.extra[NPC_KEY]) ? msg.extra[NPC_KEY] : []), row];
+    return row; // the stored stamp (the fold keys what it did with a disposition by this object)
 }
 /**
  * The only writer of npc_name stamps. `target` is who (a handle, id, name or unknownAs), `heard` the name said.
