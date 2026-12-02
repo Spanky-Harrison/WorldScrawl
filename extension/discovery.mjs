@@ -593,9 +593,9 @@ export async function trackerSettled(before, cap = TRACKER_WAIT.cap) {
     if (r === 'cap') for (const [m] of runs) if (trackerRuns.has(m)) noteCall(chat.indexOf(m), { kind: 'tracker', status: 'skipped', reason: 'tracker still running; the reply went ahead without it' });
     return r;
 }
-/** When the tracker's answer can't be read at all: 'off' (the read fails), 'ask' (the failed marker offers Retry) or
- *  'auto' (up to trackerRetryCount more tries, each shown on the marker, then Retry as in ask). */
-export const trackerRetryMode = () => (['off', 'ask', 'auto'].includes(settings().trackerRetry) ? settings().trackerRetry : 'ask');
+/** When the tracker's answer can't be read at all: 'ask' (the failed card offers Retry; the default) or 'auto' (up to
+ *  trackerRetryCount more tries, each shown on the marker, then Retry as in ask). Anything else is ask. */
+export const trackerRetryMode = () => (settings().trackerRetry === 'auto' ? 'auto' : 'ask');
 /** How many more tries auto makes: 1-3. */
 export const trackerRetryCount = () => Math.min(3, Math.max(1, Math.round(Number(settings().trackerRetryCount)) || 1));
 /** Hit 3. A small question, not the narrator, and not the narrator's chat. Story is already on screen.

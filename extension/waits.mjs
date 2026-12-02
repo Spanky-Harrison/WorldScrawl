@@ -11,7 +11,7 @@ import { analyzeFlag, clip, flagStatusText, isCarrier, loadPatchLib, parseJsonAn
 import { targetLabel, textTargets } from './arearewrite.mjs';
 import { calendarLib, chatChanges, chatElapsed, defaultWorldId, loadCalendar, narratorWeather, placeWeatherNow, weatherLib, worldTimes } from './clock.mjs';
 import { baseReply, gen, markLast, noteCall } from './dig.mjs';
-import { discardFlag, flagMessage, markUnreadTags, syncSwipeExtra, trackerRetryMode } from './discovery.mjs';
+import { discardFlag, flagMessage, markUnreadTags, syncSwipeExtra } from './discovery.mjs';
 import { currentLocation, ensurePrompts, getStoredLocation } from './doors.mjs';
 import { renderAllExits } from './footer.mjs';
 import { FLAG_KEY, WAITCARD_KEY, WAIT_KEY, activeWorld, broadcastMapState, ctx, hooks, isOn, openCarriers, settings } from './index.js';
@@ -527,15 +527,13 @@ function trackText(msg, mark) {
     return `${TRACK_TEXT.tracking} (try ${t.attempt}${t.of ? ` of ${t.of}` : ''})`;
 }
 /** The small tracked marker under the latest reply. A card the read put up stands in for it (trackMark gives ''). A failed
- *  read is the shared failed card (the cause, and that nothing was added); Retry is on it except for an unreadable answer
- *  with the retry setting on Off (the line is still drawn, with no button). */
+ *  read is the shared failed card (the cause, and that nothing was added) with Retry. */
 function drawTrackMark(el, msg, id) {
     const mark = trackMark(msg);
     if (!mark) return;
     const failed = mark === 'failed' ? trackFailure(msg) : null;
-    // A read running with no timeout shows Cancel. A failed read is always the shared failed line (the cause, and that
-    // nothing was added). Retry is offered for any error, timeout or cancel; for an unreadable answer only when the retry
-    // setting is not Off (Off still draws the line, with no button).
+    // A read running with no timeout shows Cancel. A failed read is the shared failed line (the cause, and that nothing
+    // was added) with Retry (after a timeout or a cancel: Retry with no timeout).
     if (mark === 'tracking' && trackTry(msg)?.noTimeout) {
         const card = drawCard(C.trackWorking({ key: `${id}|track` }), 'track', ticketFor('track', { id, msg, working: true }));
         card.classList.add('worldscrawl_trackmark', 'worldscrawl_trackmark_tracking');
@@ -543,8 +541,7 @@ function drawTrackMark(el, msg, id) {
         return;
     }
     if (failed) {
-        const offerRetry = !failed.unreadable || trackerRetryMode() !== 'off';
-        const card = drawCard(C.trackFailed({ key: `${id}|track`, tries: failed.tries ?? 1, unreadable: !!failed.unreadable, reason: failed.reason ?? '', timedOut: !!failed.timedOut, cancelled: !!failed.cancelled, offerRetry }), 'track', ticketFor('track', { id, msg }));
+        const card = drawCard(C.trackFailed({ key: `${id}|track`, tries: failed.tries ?? 1, unreadable: !!failed.unreadable, reason: failed.reason ?? '', timedOut: !!failed.timedOut, cancelled: !!failed.cancelled }), 'track', ticketFor('track', { id, msg }));
         card.classList.add('worldscrawl_trackmark', 'worldscrawl_trackmark_failed');
         (el.querySelector('.mes_block') ?? el).appendChild(card);
         return;

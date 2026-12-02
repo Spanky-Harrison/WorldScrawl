@@ -18,7 +18,7 @@ export const ACTIONS = {
     wait: { review: ['edit', 'close', 'approve', 'discard'] },
     // Cancel shows only while a Retry with no timeout runs (it kills that request).
     job: { working: ['cancel'], failed: ['again'] },
-    // The after-reply check that failed: Retry (labelled so on the card) reads the reply once more. Off + unreadable: no button.
+    // The after-reply check that failed: Retry (labelled so on the card) reads the reply once more.
     track: { working: ['cancel'], failed: ['again'] },
 };
 /** The actions a type may offer in a state. */
@@ -443,15 +443,13 @@ export function trackFailed(v) {
     const tries = Number(v.tries) > 1 ? ` (${v.tries} tries)` : '';
     const patient = !!(v.timedOut || v.cancelled);
     const title = v.unreadable || !v.reason ? `tracking failed: the answer could not be read${tries}. Nothing was added.` : `tracking failed: ${v.reason}${/[.!?]$/.test(v.reason) ? '' : '.'}`;
-    // offerRetry is false when the answer could not be read and the retry setting is Off: the line still names the cause, with no button.
-    const again = v.offerRetry === false ? [] : [patient
-        ? act('again', 'Read this reply again for changes and wait for the answer however long it takes (Cancel stops it)', true, { label: 'Retry with no timeout' })
-        : act('again', 'Read this reply again for changes', true)];
     return {
         key: v.key, type: 'track', state: 'failed', pending: false, cls: 'worldscrawl_trackfailed',
         title, titleCls: 'worldscrawl_remember_failed',
         summary: [], notes: [], panel: null, editor: null,
-        actions: within('track', 'failed', again),
+        actions: within('track', 'failed', [patient
+            ? act('again', 'Read this reply again for changes and wait for the answer however long it takes (Cancel stops it)', true, { label: 'Retry with no timeout' })
+            : act('again', 'Read this reply again for changes', true)]),
     };
 }
 /** The after-reply check running with no timeout (a Retry with no timeout): Cancel kills the request. */
