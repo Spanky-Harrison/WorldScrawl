@@ -13,7 +13,6 @@ async function model() {
 import { COMPOSE_KEY, appearanceBaseOf, composeRecords, contentIdOf, explicitResult, fieldKeyOf, findCompose, isOwnerStamp, liveOps, messageKey, ownerToOp, previewOps, readBaselineMap } from './replay.mjs';
 
 const APPEARANCE_TRIES = 2;
-const FILL_TIMEOUT_MS = 45000;
 const epochs = new WeakMap();
 export function bumpEpoch(msg) {
     if (!msg) return 0;
@@ -140,16 +139,18 @@ function exhausted(chat, npc, key, part) {
  * One model side call with the appearance tries and timeout (shared with the place revert rebuild, placerevert.mjs).
  * read(raw) -> {ok: true, ...} or {kind, reason}; returns the first ok read, else {ok: false, kind, reason} of the last try.
  */
-export async function askTried(kind, args, { timeout = FILL_TIMEOUT_MS, read, note = false, at, cancelKey = null } = {}) {
+/** `timeout` null: the "Model call timeout" setting (dig.mjs); 0: no timer. */
+export async function askTried(kind, args, { timeout = null, read, note = false, at, cancelKey = null } = {}) {
     let last = { kind: 'malformed', reason: 'no answer' };
     for (let attempt = 0; attempt < APPEARANCE_TRIES; attempt++) {
-        let raw;
+        let raw, ms = timeout;
         try {
-            const { gen } = await model();
-            raw = await gen(kind, args, { retry: attempt > 0, note, timeout, at, cancelKey, shown: 'card' }); // its rebuild shows on a card (withWork / beginWork)
+            const { gen, callTimeoutMs } = await model();
+            ms = timeout ?? callTimeoutMs();
+            raw = await gen(kind, args, { retry: attempt > 0, note, timeout: ms, at, cancelKey, shown: 'card' }); // its rebuild shows on a card (withWork / beginWork)
         } catch (e) {
             // A timeout or a cancel ends it: a model too slow for one try is too slow for the next (which would also queue behind it).
-            if (e?.code === 'timeout') return { ok: false, kind: 'timeout', reason: `The model didn't answer within ${timeoutText(e.ms ?? timeout)} (timed out).` };
+            if (e?.code === 'timeout') return { ok: false, kind: 'timeout', reason: `The model didn't answer within ${timeoutText(e.ms ?? ms)} (timed out).` };
             if (e?.code === 'cancelled') return { ok: false, kind: 'cancelled', reason: 'You cancelled the request.' };
             last = { kind: 'application', reason: e?.message || String(e) }; continue;
         }
@@ -212,7 +213,7 @@ function textOf(baseline, ops, records, elapsed = null) {
  * Fill the candidate's read-only previews. Both must be valid before phase is review.
  * A late answer is dropped when the token, epoch, or decision revision moved.
  */
-export async function fillCandidate(chat, identity, { baseline, name, elapsed = null, timeout = FILL_TIMEOUT_MS } = {}) {
+export async function fillCandidate(chat, identity, { baseline, name, elapsed = null, timeout = null } = {}) {
     const found = findStamp(chat, identity);
     if (!found?.stamp?.candidate) return { ok: false, error: 'no candidate' };
     const stamp = found.stamp;
@@ -573,7 +574,7 @@ async function askFull(name, baseline, timeout, ops = [], cancelKey = null) {
 }
 
 /** `noTimeout`: waits with no timer (timeout 0) and can be cancelled from its card (cancelKey `rebuild:<npc>:<key>`, dig.mjs cancelCall). */
-export async function recompose(chat, { npc, at = null, baseline, name, elapsed, timeout = FILL_TIMEOUT_MS, noTimeout = false } = {}) {
+export async function recompose(chat, { npc, at = null, baseline, name, elapsed, timeout = null, noTimeout = false } = {}) {
     const ops = liveOps(personOps(chat, npc), elapsed);
     const base = appearanceBaseOf(baseline);
     const key = fieldKeyOf(base, ops);
@@ -609,7 +610,7 @@ export async function recompose(chat, { npc, at = null, baseline, name, elapsed,
 
 
 /** One small model call: a new Looks line from the current features (stale-gist rewrite). */
-export async function askRewriteGist(name, { gist = '', features = {}, notes = '' } = {}, timeout = FILL_TIMEOUT_MS) {
+export async function askRewriteGist(name, { gist = '', features = {}, notes = '' } = {}, timeout = null) {
     const { baseReply } = await model();
     const feat = Object.entries(features ?? {}).map(([k, v]) => `${k}: ${typeof v === 'string' ? v : (v?.text ?? '')}`).filter(s => !s.endsWith(': ')).join('\n');
     return askTried('rewrite gist', {
@@ -624,7 +625,7 @@ export async function askRewriteGist(name, { gist = '', features = {}, notes = '
 }
 
 /** One optional model call: turn prose notes into feature keys. Writes nothing; the caller shows Approve. */
-export async function askSplitFeatures({ name = '', notes = '', features = {} } = {}, timeout = FILL_TIMEOUT_MS) {
+export async function askSplitFeatures({ name = '', notes = '', features = {} } = {}, timeout = null) {
     const { baseReply } = await model();
     const feat = Object.entries(features ?? {}).map(([k, v]) => `${k}: ${typeof v === 'string' ? v : (v?.text ?? '')}`).filter(s => !s.endsWith(': ')).join('\n');
     return askTried('split features', {

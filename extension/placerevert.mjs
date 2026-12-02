@@ -7,7 +7,7 @@ import { revertBase, targetLabel, writtenText } from './arearewrite.mjs';
 import { beginWork } from './work.mjs';
 import { parseJsonAnswer } from './carriers.mjs';
 import { chatChanges, placeRevertNeeds } from './clock.mjs';
-import { baseReply } from './dig.mjs';
+import { baseReply, callTimeoutMs } from './dig.mjs';
 import { syncSwipeExtra } from './discovery.mjs';
 import { api, ensurePrompts, getStoredLocation } from './doors.mjs';
 import { exitsCache } from './footer.mjs';
@@ -25,7 +25,6 @@ const flights = new Map();
 const labelOf = need => targetLabel(need.target, castPack()?.labels ?? {});
 
 /** Same bound as an appearance rebuild. */
-export const PLACE_REVERT_TIMEOUT_MS = 180000;
 const PART = 'place';
 const swipeOf = m => m?.swipe_id ?? 0;
 const lc = s => String(s ?? '').toLowerCase();
@@ -78,7 +77,7 @@ async function askRevert(need, base, at, timeout, cancelKey = null) {
  * Awaited by the generation interceptor, like the appearance rebuild, so the narrator sees the result; a failure
  * leaves the plain replay in place and a failed job (Check again) on that message.
  */
-export async function ensurePlaceRebuilds(msgId, { timeout = PLACE_REVERT_TIMEOUT_MS, only = null, noTimeout = false } = {}) {
+export async function ensurePlaceRebuilds(msgId, { timeout = null, only = null, noTimeout = false } = {}) {
     const c = ctx(), chat = c.chat ?? [], msg = chat[msgId];
     if (!msg || !isOn()) return { called: 0 };
     let needs = pendingPlaceRebuilds(chat);
@@ -103,7 +102,7 @@ export async function ensurePlaceRebuilds(msgId, { timeout = PLACE_REVERT_TIMEOU
         const cancelKey = noTimeout ? rebuildKey(need.target, need.key) : null;
         const end = beginWork(msg, { id: need.target, npc: need.target, domain: PART, name: base.label, key: need.key, part: PART, ...(cancelKey ? { cancelKey } : {}) });
         let asked;
-        try { asked = await askRevert(need, base, msgId, noTimeout ? 0 : timeout, cancelKey); } finally { flights.delete(need.key); end(); landed(); }
+        try { asked = await askRevert(need, base, msgId, noTimeout ? 0 : timeout ?? callTimeoutMs(), cancelKey); } finally { flights.delete(need.key); end(); landed(); }
         if (!asked.ok) {
             setJob(msg, swipe, { npc: need.target, domain: PART, name: base.label, key: need.key, part: PART, status: 'failed', kind: asked.kind || 'malformed', reason: asked.reason || 'the answer was not usable' });
             continue;

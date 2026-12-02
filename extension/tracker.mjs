@@ -328,22 +328,24 @@ const running = new WeakMap(); // msg -> {swipe, gen}
 const swipeAt = m => m?.swipe_id ?? 0;
 /** The read started on this swipe (gen: bumpTracker's number for it). attempt / of: which try this is, for the marker
  *  ("tracking… (try 2 of 3)"; of 0 when the number of tries is open, a Retry click: "tracking… (try 2)"). */
-export function markTracking(msg, gen, { attempt = 1, of = 1 } = {}) { running.set(msg, { swipe: swipeAt(msg), gen, attempt, of }); }
+export function markTracking(msg, gen, { attempt = 1, of = 1, noTimeout = false } = {}) { running.set(msg, { swipe: swipeAt(msg), gen, attempt, of, noTimeout }); }
+/** The cancel key of a read with no timeout running on reply `id`'s swipe (dig.mjs cancelCall). */
+export const trackerKey = (id, swipe = 0) => `tracker:${id}:${swipe}`;
 /** The try the live read is on: {attempt, of}, or null when none is running on the swipe shown. */
 export function trackTry(msg) {
     const r = running.get(msg);
-    return r && r.swipe === swipeAt(msg) ? { attempt: r.attempt ?? 1, of: r.of ?? 1 } : null;
+    return r && r.swipe === swipeAt(msg) ? { attempt: r.attempt ?? 1, of: r.of ?? 1, noTimeout: !!r.noTimeout } : null;
 }
 /** The read ended: 'tracked' (nothing to add), 'carded' (it put up a card, which stands in for the marker), 'failed',
  *  or null (stale or skipped: nothing stored). Only the read that is still current may end the live state. */
-export function markTracked(msg, gen, status, { tries = 1, unreadable = false } = {}) {
+export function markTracked(msg, gen, status, { tries = 1, unreadable = false, timedOut = false, cancelled = false, reason = '' } = {}) {
     const r = running.get(msg);
     if (r && r.gen === gen) running.delete(msg);
     if (!status || !msg) return;
     msg.extra = msg.extra ?? {};
-    msg.extra[TRACKED_KEY] = { swipe: swipeAt(msg), status, ...(tries > 1 ? { tries } : {}), ...(status === 'failed' && unreadable ? { unreadable: true } : {}) };
+    msg.extra[TRACKED_KEY] = { swipe: swipeAt(msg), status, ...(tries > 1 ? { tries } : {}), ...(status === 'failed' && unreadable ? { unreadable: true } : {}), ...(status === 'failed' && timedOut ? { timedOut: true } : {}), ...(status === 'failed' && cancelled ? { cancelled: true } : {}), ...(status === 'failed' && reason ? { reason: String(reason).slice(0, 240) } : {}) };
 }
-/** The stored failed read on the swipe shown ({status: 'failed', tries?, unreadable?}), or null. */
+/** The stored failed read on the swipe shown ({status: 'failed', tries?, unreadable?, timedOut?, cancelled?, reason?}), or null. */
 export function trackFailure(msg) {
     const t = msg?.extra?.[TRACKED_KEY];
     return trackMark(msg) === 'failed' && t ? t : null;

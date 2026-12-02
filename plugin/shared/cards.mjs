@@ -19,7 +19,7 @@ export const ACTIONS = {
     // Cancel shows only while a Retry with no timeout runs (it kills that request).
     job: { working: ['cancel'], failed: ['again'] },
     // The after-reply check that could not read its answer: Retry (labelled so on the card) reads the reply once more.
-    track: { failed: ['again'] },
+    track: { working: ['cancel'], failed: ['again'] },
 };
 /** The actions a type may offer in a state. */
 export const allowedActions = (type, state) => ACTIONS[type]?.[state] ?? [];
@@ -431,14 +431,30 @@ const jobAgain = v => (jobNeedsPatience(v)
     : act('again', v.domain === 'place' ? 'Ask the model again to rebuild the text' : 'Ask the model again to rewrite the appearance', true));
 const jobCancel = () => act('cancel', 'Stop the request to the model. The rebuild goes back to failed, and you can retry.');
 
-/** The after-reply check failed: its answer could not be read. v: {key, tries}. Retry reads the reply once more. */
+/**
+ * The after-reply check failed. v: {key, tries, unreadable (its answer could not be read), reason (anything else: a model or
+ * network error, a timeout, a cancel), timedOut, cancelled}. Retry reads the reply once more; after a timeout or a cancel
+ * it reads "Retry with no timeout".
+ */
 export function trackFailed(v) {
     const tries = Number(v.tries) > 1 ? ` (${v.tries} tries)` : '';
+    const patient = !!(v.timedOut || v.cancelled);
+    const title = v.unreadable || !v.reason ? `tracking failed: the answer could not be read${tries}. Nothing was added.` : `tracking failed: ${v.reason}${/[.!?]$/.test(v.reason) ? '' : '.'}`;
     return {
         key: v.key, type: 'track', state: 'failed', pending: false, cls: 'worldscrawl_trackfailed',
-        title: `tracking failed: the answer could not be read${tries}. Nothing was added.`, titleCls: 'worldscrawl_remember_failed',
+        title, titleCls: 'worldscrawl_remember_failed',
         summary: [], notes: [], panel: null, editor: null,
-        actions: within('track', 'failed', [act('again', 'Read this reply again for changes', true)]),
+        actions: within('track', 'failed', [patient
+            ? act('again', 'Read this reply again for changes and wait for the answer however long it takes (Cancel stops it)', true, { label: 'Retry with no timeout' })
+            : act('again', 'Read this reply again for changes', true)]),
+    };
+}
+/** The after-reply check running with no timeout (a Retry with no timeout): Cancel kills the request. */
+export function trackWorking(v) {
+    return {
+        key: v.key, type: 'track', state: 'working', pending: false, cls: 'worldscrawl_trackworking',
+        title: 'tracking… (no timeout)', titleCls: '', summary: [], notes: [], panel: null, editor: null,
+        actions: within('track', 'working', [act('cancel', 'Stop the request to the model. The check goes back to failed, and you can retry.')]),
     };
 }
 /** The line a decided card leaves ("✓ Approved: …"). d: the stored decision {action, text}. */

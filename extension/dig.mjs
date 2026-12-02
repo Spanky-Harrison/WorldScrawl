@@ -7,7 +7,7 @@ import { loadPatchLib, parseJsonAnswer } from './carriers.mjs';
 import { chatElapsed } from './clock.mjs';
 import { api } from './doors.mjs';
 import { fetchLocationCached } from './footer.mjs';
-import { CHANGE_KEY, buildDig, ctx, hasExit, returnName, roomLabel } from './index.js';
+import { CHANGE_KEY, buildDig, ctx, hasExit, returnName, roomLabel, settings } from './index.js';
 import { roomOptions } from './looking.mjs';
 import { cleanAnswer, displayName, engineMove, matchKey, optionLines, partyText, sameName, stamp, trimAnswer } from './movement.mjs';
 import { mapCtx } from './patches.mjs';
@@ -36,8 +36,19 @@ const markLast = (at, kind, status, reason) => { try { const chat = ctx().chat ?
  * on the busy line, or on the card `shown` names ('card', 'marker', 'map').
  */
 export const SIDE_CALL_TIMEOUT_MS = 60000;
-/** A person's Remember card writes a whole character sheet, so it gets longer (a slow local model took 106 s for one). */
-export const REMEMBER_TIMEOUT_MS = 180000;
+/**
+ * "Model call timeout (seconds)" (the extension setting): how long Remember, the after-reply check, the appearance rewrites
+ * and the place text rebuild wait for a slow model. Default 180; at least 15 (a smaller number is raised to 15), at most 3600;
+ * anything that is not a number is the default. "Retry with no timeout" ignores it.
+ */
+export const DEFAULT_CALL_TIMEOUT_S = 180, MIN_CALL_TIMEOUT_S = 15, MAX_CALL_TIMEOUT_S = 3600;
+export function callTimeoutSeconds(raw = settings().callTimeoutSeconds) {
+    if (raw == null || (typeof raw === 'string' && !raw.trim())) return DEFAULT_CALL_TIMEOUT_S;
+    const n = Math.round(Number(raw));
+    if (!Number.isFinite(n)) return DEFAULT_CALL_TIMEOUT_S;
+    return Math.min(MAX_CALL_TIMEOUT_S, Math.max(MIN_CALL_TIMEOUT_S, n));
+}
+export const callTimeoutMs = () => callTimeoutSeconds() * 1000;
 // Calls the player can cancel (a "Retry with no timeout" run): cancelKey -> the AbortController of the call running now.
 const cancellable = new Map();
 let ownStop = false;
