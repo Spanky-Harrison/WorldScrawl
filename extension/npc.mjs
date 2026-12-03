@@ -596,8 +596,13 @@ export function stampsOn(msg, swipe = null) {
     return liveNpcStamps(msg, swipe);
 }
 
+/** Calls of framesOf in this process (tests: a long unmet-expiry walk must not grow with every turn). */
+export const framesOfStats = { calls: 0 };
+export function resetFramesOfStats() { framesOfStats.calls = 0; }
+
 /** State after each message through `index`. Cast entries that did not validate are left out. */
-export function framesOf(chat, index, cast = [], clock = null) {
+export function framesOf(chat, index, cast = [], clock = null, { pin = true } = {}) {
+    framesOfStats.calls++;
     const end = Math.max(-1, Math.min(index ?? -1, (chat?.length ?? 0) - 1));
     const state = new Map();
     for (const rec of cast ?? []) if (rec?.ok && rec.id && !state.has(rec.id)) state.set(rec.id, blankFrom(rec));
@@ -623,7 +628,7 @@ export function framesOf(chat, index, cast = [], clock = null) {
             return out;
         };
         for (const n of state.values()) {
-            if (!readBaselineMap(chat)[n.id]) pinBaseline(chat, n.id, { appearance: n.appearance, worn: n.worn, carried: n.carried, outfitNote: n.outfit, body: n.body, looks: n.castLooks ?? n.looks, effects: n.fileEffects });
+            if (pin && !readBaselineMap(chat)[n.id]) pinBaseline(chat, n.id, { appearance: n.appearance, worn: n.worn, carried: n.carried, outfitNote: n.outfit, body: n.body, looks: n.castLooks ?? n.looks, effects: n.fileEffects });
             const pinned = readBaselineMap(chat)[n.id] ?? { body: n.body ?? '', outfit: n.outfit ?? '' };
             const owners = ownersOf(n.id);
             const view = projectAppearance({ pinned, appearance: pinned.appearance ?? n.appearance, worn: pinned.worn ?? n.worn, carried: pinned.carried ?? n.carried, outfitNote: pinned.outfitNote ?? n.outfit, body: n.body, looks: n.castLooks ?? n.looks }, owners, records, Number.isFinite(el) ? el : null);
@@ -793,7 +798,7 @@ const appearedThisBlock = (npc, sched) => (npc.appearances ?? []).some(a => a.bl
 export function presentAt(chat, index, cast, env) {
     const end = Math.max(0, Math.min(index ?? 0, (chat?.length ?? 1) - 1));
     if (!chat?.length) return [];
-    const frames = framesOf(chat, end, cast, env?.clock);
+    const frames = framesOf(chat, end, cast, env?.clock, { pin: env?.pin !== false });
     if (!frames.length) return [];
     const scene = sceneStart(end, i => env.playerAt(Math.min(i, end)));
     const here = env.playerAt(end);

@@ -150,13 +150,15 @@ function resultFor(baseline, ops, records, elapsed, person) {
  * The temporary effects a cast file carried into this chat (`activeEffects`, pinned with the base the first time the person
  * is replayed), as committed owners that start with the chat and last the minutes the file said were left. They are
  * temporary layers only: never merged into the base, gone when they run out, and with no message to undo.
+ * Each has a stable `owner` (`imp:<id>:<index>`, no `identity.owner`, so no chat stamp is ever looked up by it): the expiry notice's key.
+ * The key is index-based and fresh-chat-only: reordering `activeEffects` mid-chat would re-key.
  */
 export function importedOwners(chat, id) {
     const list = readBaselineMap(chat)[id]?.effects;
     if (!Array.isArray(list)) return [];
     return list.map((e, i) => {
         const committed = { kind: 'appearance', op: e.op, target: e.target, text: e.text ?? '', where: e.where ?? '', intent: e.intent ?? '', ...(e.result ? { result: e.result } : {}), ...(e.itemId ? { itemId: e.itemId } : {}), ...(e.markId ? { markId: e.markId } : {}) };
-        return { type: 'npc_appearance', v: 2, id, imported: true, swipe: 0, kind: 'appearance', op: e.op, target: e.target, off: false, decisionRev: 1, start: 0, lasts: e.remaining,
+        return { type: 'npc_appearance', v: 2, id, owner: `imp:${id}:${i}`, imported: true, swipe: 0, kind: 'appearance', op: e.op, target: e.target, off: false, decisionRev: 1, start: 0, lasts: e.remaining,
             identity: { npc: id, domain: 'appearance', imported: true, index: i }, committed, contentId: contentIdOf(committed, 0, e.remaining) };
     });
 }

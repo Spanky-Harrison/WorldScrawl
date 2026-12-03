@@ -5,27 +5,36 @@
 import { liveNpcStamps } from './npc.mjs';
 import { render as P } from './shared.mjs';
 import { capFirst, handleOf, knows, shownName } from './names.mjs';
-import { isOwnerStamp } from './replay.mjs';
+import { importedOwners, isOwnerStamp, readBaselineMap, targetLabel } from './replay.mjs';
 
 export const NPC_EXPIRED_KIND = 'npc_expired';
 const isStory = m => !!m && !m.is_user && !m.is_system;
 const stampsOf = m => liveNpcStamps(m, m?.swipe_id ?? 0); // D3: a v1 stamp never expires into a wore-off notice
 const clip = (t, n) => { t = String(t ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
 
+/** What a change is called on the notice: its intent, else its text (an item's name for a worn/carried/mark text), else the stamp's own intent, else the field it changed. */
+export function effectWhat(c, intent = '') {
+    const t = c?.text;
+    const text = typeof t === 'string' ? t : t && typeof t === 'object' ? (t.text || t.garment || t.name || t.id || '') : '';
+    return clip(c?.intent || text || intent || (c?.target ? `a change to ${targetLabel(c.target).toLowerCase()}` : ''), 160) || 'a change to how they look';
+}
+
 /**
  * Temporary person changes that run out after game time `before` and by `after` (seconds), in the order they end:
  * [{key, id, kind: 'appearance', what, ends, msg}]. An appearance owner carries its own start. `clock` is unused (kept for the callers' shape).
+ * The effects a cast file brought in (importedOwners: no message, start with the chat) are walked too, keyed `imp:<id>:<index>`.
+ * Only people already in the pinned baseline (replayed in this chat) are walked; the key is index-based and fresh-chat-only.
  */
 export function personExpiriesBetween(chat, before, after, clock) {
     const out = [];
     if (!Number.isFinite(after)) return out;
-    (chat ?? []).forEach((m, i) => {
-        for (const s of stampsOf(m)) {
-            if (!isOwnerStamp(s) || !s.committed || !(s.lasts > 0) || !Number.isFinite(s.start)) continue;
-            const ends = s.start + s.lasts * 60;
-            if (ends > before && ends <= after) out.push({ key: `own:${s.owner || s.identity?.owner}`, id: s.id, kind: 'appearance', what: clip(s.committed.intent || s.committed.text || s.intent || 'a change to how they look', 160), ends, msg: i });
-        }
-    });
+    const push = (s, key, msg) => {
+        if (!isOwnerStamp(s) || !s.committed || !(s.lasts > 0) || !Number.isFinite(s.start)) return;
+        const ends = s.start + s.lasts * 60;
+        if (ends > before && ends <= after) out.push({ key, id: s.id, kind: 'appearance', what: effectWhat(s.committed, s.intent), ends, msg });
+    };
+    (chat ?? []).forEach((m, i) => { for (const s of stampsOf(m)) push(s, `own:${s.owner || s.identity?.owner}`, i); });
+    for (const id of Object.keys(readBaselineMap(chat))) for (const s of importedOwners(chat, id)) push(s, s.owner, 0);
     return out.sort((a, b) => a.ends - b.ends);
 }
 

@@ -3,7 +3,7 @@ import { appearanceScope, normalizeAppearanceItem } from './npceffects.mjs';
 import { messageActivity } from './activity.mjs';
 import { noticeIdOf, newNoticeId, decisionOf, markDecided, unmarkDecided, once } from './notices.mjs';
 import { render as P, cards as C, npc as Npc } from './shared.mjs';
-import { PLAYER, positionOf } from './actors.mjs';
+import { PLAYER, LOC_KEY, positionOf } from './actors.mjs';
 import { authorRecord, freeId, nameIn, normName, resolveSchedulePlace } from './shared.mjs';
 import { NPC_KEY, NPC_STAMP_V, FOUND_KEY, SUGGEST_AFTER, personPlaces, declinesInScene, focusRules, framesOf, absentAt, npcAt, npcPlayState, npcSlices, npcWhy, narratorView, unsavedPeople, whoAt, presentAt, readBack, readRememberAnswer, rememberRecord, fileDiff, npcTiers, askedLoreNames,  judgeFound, appearanceFor, stampsOn, offMapReport, scheduleAt, flaggedPeople, sceneStartOf, loreFor, addLoreRequest, activeLore, loreRequests, lastsMinutes, FACT_NO_END, factHasEnd, comingsAndGoings, parseRelArg, targetIndex } from './npc.mjs';
 import { activeEffects, bumpEpoch, decideNpc, epochOf as ownerEpoch, fillCandidate, makeOwner, recompose, refreshSiblings, reviewTyped, askRewriteGist, askSplitFeatures } from './owners.mjs';
@@ -12,7 +12,7 @@ import { isOwnerStamp, messageKey } from './replay.mjs';
 import { capFirst, configureNames, handleOf, placeLevel, resolvePerson, scopeLevel, judgeLearn, maskForModel, maskText, nameLeaks, saidNameOf, shownName } from './names.mjs';
 import { LOOK_AROUND_RE, arrival, arrivalReminder, attemptLines, factsText } from './brackets.mjs';
 import { parseJsonAnswer } from './carriers.mjs';
-import { calendarLib, chatElapsed, clockAt, defaultWorldId, gameDate, gameDateAt, loadCalendar, narratorWeather, placeWeatherNow, rememberWorlds, worldCasts, worldTimes } from './clock.mjs';
+import { calendarLib, chatElapsed, clockAt, defaultWorldId, gameDate, gameDateAt, loadCalendar, narratorWeather, placeWeatherNow, rememberWorlds, worldCasts, worldTimes, castGeneration } from './clock.mjs';
 import { askValid, baseReply, callTimeoutMs, cancelCall, gen, markLast, noteCall } from './dig.mjs';
 import { timeoutText } from './ownedcall.mjs';
 import { syncSwipeExtra } from './discovery.mjs';
@@ -1103,12 +1103,123 @@ async function applyFacts({ carry = false, type = 'normal' } = {}) {
 
 // ---- Person expiries: a temporary appearance or fact that ran out. The replay already dropped it; these name it.
 const elapsedAt = chat => i => npcClock(chat, i).elapsed;
+const clockBefore = (chat, i, ends) => {
+    let el = Infinity;
+    try { el = elapsedAt(chat)(i); } catch { /* no clock */ }
+    return Number.isFinite(el) && el < ends;
+};
+
+/** Cheap identity of a message for the in-play memo: a swipe, edit, or delete changes it.
+ *  Covers swipe_id, the active mes text, location (scene presence), move, wait, patches that relocate, and the
+ *  live stamps themselves (type/id/off/place, not a count). */
+function msgPlaySig(m) {
+    const x = m?.extra ?? {};
+    const loc = x[LOC_KEY];
+    const locSig = typeof loc === 'string' ? loc : (loc && typeof loc === 'object' ? JSON.stringify(loc) : '');
+    const stamps = stampsOn(m).map(s => `${s.type}:${s.id ?? ''}:${s.off ? 1 : 0}:${s.place ?? s.at ?? ''}:${s.swipe ?? ''}`).join(',');
+    const reloc = (x[PATCH_KEY] ?? []).map(p => p && p.off !== true ? JSON.stringify(p.relocate ?? {}) : '').join(',');
+    return `${m?.swipe_id ?? 0}|${m?.mes ?? ''}|${x.worldscrawl_mid ?? ''}|${x[MOVE_KEY]?.to ?? ''}|${locSig}|${x.worldscrawl_wait?.seconds ?? ''}|${reloc}|${stamps}`;
+}
+
+/**
+ * In-play memo, keyed on the open chat id (SillyTavern reuses one chat array and splices a new chat into it).
+ * byId: { at } = earliest message they were in play; { through } = last message scanned while still unmet.
+ * sigs[i] is msgPlaySig(chat[i]); a delete, swipe, or edit that changes a prefix rewinds the memo from there
+ * so the next look resumes safely (never a stale "in play", never a skip over a new stamp or presence).
+ * A bare greeting can look the same in two chats; the chat id keeps one chat's at:0 from leaking into the next.
+ * The memo is also dropped when the packed cast is reloaded (an Update can change a schedule and presence).
+ */
+const playMemo = new Map();
+export function clearPlayMemo() { playMemo.clear(); }
+function currentChatId() {
+    return String(ctx()?.getCurrentChatId?.() ?? ctx()?.chatId ?? '');
+}
+function playMemoOf(chat) {
+    const id = currentChatId();
+    const gen = castGeneration();
+    const sigs = (chat ?? []).map(msgPlaySig);
+    let m = playMemo.get(id);
+    if (!m || m.castGen !== gen) {
+        m = { sigs, byId: new Map(), castGen: gen };
+        playMemo.set(id, m);
+        return m;
+    }
+    let same = 0;
+    const n = Math.min(m.sigs.length, sigs.length);
+    while (same < n && m.sigs[same] === sigs[same]) same++;
+    if (same < m.sigs.length) {
+        for (const [id, v] of [...m.byId]) {
+            if (v.at != null) { if (v.at >= same) m.byId.delete(id); }
+            else if ((v.through ?? -1) >= same) { v.through = same - 1; if (v.through < 0) m.byId.delete(id); }
+        }
+    }
+    m.sigs = sigs;
+    return m;
+}
+
+/** One pass: each person's earliest stamp index on messages 0..last. */
+function earliestStampsThrough(chat, last) {
+    const out = new Map();
+    for (let i = 0; i <= last; i++) for (const s of stampsOn(chat[i])) if (s?.id && !out.has(s.id)) out.set(s.id, i);
+    return out;
+}
+
+/**
+ * Was this person already in the chat (a stamp, or in the scene) at a message whose clock is still before `ends`?
+ * Presence is checked with a one-person cast so a full-cast replay does not pin unmet people as a side effect.
+ * Stamp hits come from a single scan (`stamps`); presence is memoized per chat+id and resumes after the last
+ * checked index while they are unmet (start = (through ?? -1) + 1).
+ */
+function personInPlayBefore(chat, id, ends, end, cast, stamps) {
+    const last = Math.min(end, (chat?.length ?? 0) - 1);
+    const si = stamps?.get(id);
+    if (si != null && si <= last && clockBefore(chat, si, ends)) return true;
+
+    const memo = playMemoOf(chat);
+    const rec = memo.byId.get(id);
+    if (rec?.at != null && rec.at <= last && clockBefore(chat, rec.at, ends)) return true;
+    if (rec?.at != null) return false; // in play only from rec.at, which is at or after `ends`
+
+    const person = (cast ?? []).find(n => n?.id === id);
+    if (!person) return false;
+    let env = null;
+    try { env = { ...npcEnv(chat, null), pin: false }; } catch { env = null; }
+    if (!env) return false;
+
+    const start = (rec?.through ?? -1) + 1;
+    let through = rec?.through ?? -1;
+    for (let i = start; i <= last; i++) {
+        if (!clockBefore(chat, i, ends)) continue;
+        try {
+            if (presentAt(chat, i, [person], env).some(p => p.id === id)) {
+                memo.byId.set(id, { at: i });
+                return true;
+            }
+        } catch { /* no location yet */ }
+        through = i;
+    }
+    memo.byId.set(id, { through });
+    return false;
+}
+
 /** The expiries between game times `before` and `after`, with each person as they are at message `end`. `party` words "known only as". */
 function personExpiriesIn(chat, before, after, party = partyText(), end = (chat?.length ?? 0) - 1) {
+    // Imported effects are only named for a person this chat had already in play before the effect ended (a stamp, or
+    // in the scene). "Already pinned" is not enough: a full-cast replay pins everyone, including unmet off-screen people.
+    // An unmet person's effects lapse quietly; the first replay shows the reverted look, and no notice, narrator note
+    // or tracker line is posted for them. People already in play are pinned here (that person only) so a first wait
+    // after meeting still sees their imported effects; personExpiryTurn runs before prepareNpcs.
+    // One stamp scan, then at most one presence walk per person (memoized). The pin look (ends = Infinity)
+    // fills the memo; the item look is then a clock comparison against the cached index, not a second walk.
+    const last = Math.min(end, (chat?.length ?? 0) - 1);
+    const cast = castPack()?.npcs ?? [];
+    const stamps = earliestStampsThrough(chat, last);
+    for (const n of cast) if (n?.id && n.fileEffects?.length && chat?.length && personInPlayBefore(chat, n.id, Infinity, last, cast, stamps)) npcAt(chat, Math.max(0, end), [n], n.id, elapsedAt(chat));
     const items = personExpiriesBetween(chat, before, after, elapsedAt(chat));
     if (!items.length) return [];
-    const cast = castPack()?.npcs ?? [];
-    return describeExpiries(items, id => npcAt(chat, end, cast, id, i => npcClock(chat, i)), party);
+    const named = items.filter(it => !String(it.key ?? '').startsWith('imp:') || personInPlayBefore(chat, it.id, it.ends, last, cast, stamps));
+    if (!named.length) return [];
+    return describeExpiries(named, id => npcAt(chat, end, [cast.find(n => n?.id === id)].filter(Boolean), id, i => npcClock(chat, i)), party);
 }
 /** The expiries the reply after message `end` has not narrated yet (see expiryWindow). */
 function freshPersonExpiries(chat, end, party = partyText()) {
