@@ -266,3 +266,46 @@ test('the appearance full rewrite call is logged on the card\'s message, not on 
     assert.equal(callsOn(c, 0).filter(n => n.kind === 'appearance full').length, 1, JSON.stringify(c.chat[0].extra.worldscrawl_calls));
     assert.equal(callsOn(c, 1).filter(n => n.kind === 'appearance full').length, 0, JSON.stringify(c.chat[1].extra.worldscrawl_calls));
 });
+
+// ------------------------------------------------------------------ Ast r1 RISK: an unresolved before
+/** A committed lasting (or temporary) full rewrite whose compose record is gone: how she looks now cannot be resolved. */
+async function uncachedFull(lasts = null) {
+    const { c } = boot(() => JSON.stringify({ appearance: { gist: 'a hulking gnoll', notes: 'hyena-headed', height: 80 } }));
+    await track(0, { id: 'hesk', action: 'appearance', op: 'full', target: 'appearance', intent: 'turned into a gnoll', ...(lasts ? { lasts } : {}) });
+    const g = ownerOn(c, 0);
+    assert.ok(decideNpc(c.chat, g.identity, g.decisionRev, 'approve', { token: g.candidate.token, elapsed: 0 }).ok);
+    for (const m of c.chat) { delete m.extra.worldscrawl_compose; for (const si of m.swipe_info ?? []) if (si?.extra) delete si.extra.worldscrawl_compose; }
+    push(c, 1);
+    return { c };
+}
+const pendingOn = (doc, id) => doc.querySelectorAll('.mes').find(m => m.getAttribute('mesid') === String(id))?.querySelector('.worldscrawl_npcpending');
+
+test('an unresolved before marks only Notes, Outfit note and Looks "(before unresolved)"; Age, Height, Features... are not shown as changed', async () => {
+    const { c } = await uncachedFull();
+    await track(1, { id: 'hesk', action: 'appearance', op: 'set', target: 'height', text: '75' });
+    const o = ownerOn(c, 1);
+    assert.equal(o?.candidate?.phase, 'review');
+    assert.equal(o.candidate.lastingBefore.unresolved, true, 'the before is unresolved');
+    const el = pendingOn(draw(), 1);
+    assert.ok(el, 'a pending card on message 1');
+    const sum = summaryOf(el);
+    // The first bullet names the proposal's own target (lower case); no other non-text row gets a bullet.
+    assert.deepEqual(sum, ['Hesk: height changed', 'Hesk: Notes changed', 'Hesk: Outfit note changed', 'Hesk: Looks changed']);
+    const labels = panelLabels(el);
+    assert.deepEqual(labels.filter(l => !/\(unchanged\)/.test(l)).sort(), ['Looks (before unresolved)', 'Notes (before unresolved)', 'Outfit note (before unresolved)']);
+});
+
+test('an unresolved live before under a resolved lasting before: other rows compare with the lasting before', async () => {
+    const { c } = await uncachedFull('600m');
+    await track(1, { id: 'hesk', action: 'appearance', op: 'set', target: 'height', text: '75' });
+    const o = ownerOn(c, 1);
+    assert.equal(o?.candidate?.phase, 'review');
+    assert.equal(o.candidate.liveBefore.unresolved, true);
+    assert.equal(o.candidate.lastingBefore.unresolved, false);
+    const el = pendingOn(draw(), 1);
+    const labels = panelLabels(el);
+    assert.ok(labels.includes('Height (lasting)'), JSON.stringify(labels));
+    assert.ok(!labels.some(l => /^(Age|Size|Build|Gait|Features|Marks|Worn|Carried)/.test(l)), JSON.stringify(labels));
+    assert.match(rowText(el, 'Height (lasting)'), /71 in/);
+    assert.match(rowText(el, 'Height (lasting)'), /75 in/);
+});
