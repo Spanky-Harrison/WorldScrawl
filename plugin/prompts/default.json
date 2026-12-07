@@ -3379,7 +3379,7 @@
           "name": "effects"
         }
       ],
-      "text": "Active temporary changes: {{effects}}."
+      "text": ". Active temporary changes: {{effects}}."
     },
     {
       "id": "npc.tracker_active_effect",
