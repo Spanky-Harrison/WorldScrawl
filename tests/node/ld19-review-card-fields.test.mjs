@@ -258,3 +258,11 @@ test('a model error on the appearance full rewrite is logged once as failed', as
     assert.equal(full[0].status, 'failed');
     assert.match(full[0].reason ?? '', /backend down/);
 });
+
+test('the appearance full rewrite call is logged on the card\'s message, not on a later message', async () => {
+    const { c } = boot();
+    push(c, 1);
+    await track(0, gnoll());
+    assert.equal(callsOn(c, 0).filter(n => n.kind === 'appearance full').length, 1, JSON.stringify(c.chat[0].extra.worldscrawl_calls));
+    assert.equal(callsOn(c, 1).filter(n => n.kind === 'appearance full').length, 0, JSON.stringify(c.chat[1].extra.worldscrawl_calls));
+});
