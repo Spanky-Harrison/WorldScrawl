@@ -100,7 +100,8 @@ test('the card names what a full rewrite rewrote: one line per text, never "body
     renderPatchCards();
     const card = doc.querySelector('.worldscrawl_npcpending');
     const items = card.querySelectorAll('li').map(li => li.textContent);
-    assert.deepEqual(items, ['Hesk: Notes rewritten (for 10m)', 'Hesk: Outfit note rewritten (for 10m)', 'Hesk: Looks rewritten (for 10m)']);
+        // LD-19: the summary names every resolved row the rewrite changed; this answer also replaces the features.
+    assert.deepEqual(items, ['Hesk: Notes rewritten (for 10m)', 'Hesk: Outfit note rewritten (for 10m)', 'Hesk: Looks rewritten (for 10m)', 'Hesk: Features rewritten (for 10m)']);
     assert.equal(new Set(items).size, items.length);
     assert.equal(items.some(x => /body rewritten/.test(x)), false);
 });
@@ -112,7 +113,8 @@ test('a one-target change names its target on the card', async () => {
     globalThis.document = doc;
     renderPatchCards();
     const items = doc.querySelector('.worldscrawl_npcpending').querySelectorAll('li').map(li => li.textContent);
-    assert.deepEqual(items, ['Hesk: hair changed (for 2h)']);
+        // LD-19: the hair set also changes the Looks row (the stale-gist fallback), so Looks is named too.
+    assert.deepEqual(items, ['Hesk: hair changed (for 2h)', 'Hesk: Looks changed (for 2h)']);
 });
 
 // ---------------------------------------------------------------- the Cast pane credits the stamp that changed a plain row
