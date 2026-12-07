@@ -164,7 +164,9 @@ test('a full rewrite is credited on every plain row it rewrote', async () => {
 });
 
 // ---------------------------------------------------------------- the two layers of full rewrites
-test('a lasting dragon-taur over a temporary gnoll: the base is the dragon-taur, the gnoll overlays it, and she is a dragon-taur when it ends', async () => {
+// LD-20 item 8 (intended change): fulls resolve in time order. The gnoll (first) and the dragon-taur (later) are one run of
+// fulls, asked once together on the pinned base; the lasting view is the dragon-taur alone, and that answer is reused on expiry.
+test('a lasting dragon-taur after a temporary gnoll: one run of both while the gnoll lasts, the lasting base is the dragon-taur, and she is a dragon-taur when it ends', async () => {
     const { c, calls } = boot(p => (/dragon-taur/.test(p.split('Reply with')[0]) && !/turned into a gnoll/.test(p) ? JSON.stringify(TAUR)
         : /turned into a gnoll/.test(p) ? JSON.stringify(GNOLL) : JSON.stringify(TAUR)));
     // the temporary gnoll first (10m), approved
@@ -183,13 +185,14 @@ test('a lasting dragon-taur over a temporary gnoll: the base is the dragon-taur,
     assert.match(taurAsk, /copper braids/, 'the lasting full is asked against the pinned base');
     assert.doesNotMatch(taurAsk, /hulking gnoll|spotted/, 'never against the live temporary look');
     const overAsk = asks(calls)[2];
-    assert.match(overAsk, /dragon-taur, scaled and winged/, 'the temporary gnoll is then asked over the lasting result');
-    assert.match(overAsk, /turned into a gnoll/);
+    assert.ok(overAsk.includes(TAUR_TEXT), 'the live run carries the dragon-taur text');
+    assert.match(overAsk, /turned into a gnoll/, 'and the gnoll, in one run');
+    assert.match(overAsk, /copper braids/, 'asked on the pinned base, not over a cached result');
     assert.ok(decideNpc(c.chat, taur.identity, taur.decisionRev, 'approve', { token: taur.candidate.token, elapsed: 60 }).ok);
     const n = asks(calls).length;
 
     const during = at(c, i, 60);
-    assert.equal(during.appearance.gist, GNOLL.appearance.gist, 'the gnoll overlays while active');
+    assert.equal(during.appearance.gist, GNOLL.appearance.gist, 'the run\'s answer while the gnoll is active');
     assert.equal(during.lasting.looks, TAUR.appearance.gist, 'the lasting base is the dragon-taur');
     assert.equal(during.pinned.looks ?? during.pinned.appearance?.gist, 'big woman, copper braids', 'the pinned baseline is still the cast file');
     const after = at(c, i, 11 * 60);

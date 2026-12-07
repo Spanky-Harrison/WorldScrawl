@@ -163,7 +163,10 @@ test('recompose of an uncached full-scope rewrite calls the model once and does 
     a.candidate = null;
     const { chat } = chatWith([a]);
     const before = chat[0].extra.worldscrawl_npc.length;
-    const res = await recompose(chat, { npc: 'hesk', swipe: 0, baseline: { body: 'sturdy', outfit: 'wool' }, name: 'Hesk', elapsed: 0 });
+    // LD-20 item 8: the cache key carries the full's input fingerprint, so recompose is given the frame's pinned base the way
+    // production callers give it (scene.mjs), not a bare body/outfit pair.
+    const pin = npcAt(chat, 0, cast, 'hesk', () => ({ elapsed: 0 })).pinned;
+    const res = await recompose(chat, { npc: 'hesk', swipe: 0, baseline: pin, name: 'Hesk', elapsed: 0 });
     assert.equal(res.called, true, res.error);
     assert.equal(calls, 1, 'one full-scope call; Looks is assembled, no looks_summary');
     assert.equal(chat[0].extra.worldscrawl_npc.length, before);

@@ -41,16 +41,20 @@ function boot() {
     return { c, calls, rec };
 }
 
-test('target index: hair, eyes, marks, worn, carried, clipped per key', () => {
+test('target index: hair, eyes, marks, outfit note, worn items, carried items, clipped per key', () => {
+    ext.setPrompts(PROMPTS);
     const line = targetIndex({ appearance: DRESSED.appearance, worn: DRESSED.outfit.worn, carried: DRESSED.outfit.carried });
     assert.match(line, /hair: two copper braids wound tight at the crown/);
     assert.match(line, /eyes: pale and watchful/);
     assert.match(line, /marks: a thin brow-scar/);
-    assert.match(line, /worn: peasant dress, apron/);
-    assert.match(line, /carried: a ring of keys/);
+    // LD-20 item 1: the item lists are labelled as lists, and the outfit note is always offered for clothing condition.
+    assert.match(line, /worn items: peasant dress, apron/);
+    assert.match(line, /carried items: a ring of keys/);
+    assert.match(line, /outfit\.note \(clothing condition\)/);
     const long = targetIndex({ appearance: { features: { hair: 'x'.repeat(80) } } });
-    assert.ok(long.length < 80, 'clipped to about 60');
-    assert.match(long, /…$/);
+    const hair = long.split('; ')[0];
+    assert.ok(hair.length < 80, 'clipped to about 60');
+    assert.match(hair, /…$/);
 });
 
 test('[look] at a part feeds that one feature key (by key name or default at)', () => {

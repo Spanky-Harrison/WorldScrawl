@@ -17,7 +17,7 @@ const { renderPatchCards } = await import('../../extension/waits.mjs');
 const { onReplyForFlags, onStorySwipe } = await import('../../extension/discovery.mjs');
 const { exitsCache } = await import('../../extension/footer.mjs');
 const { NPC_KEY, npcAt } = await import('../../extension/npc.mjs');
-const { NPC_EXPIRED_KIND } = await import('../../extension/npcexpiry.mjs');
+const { EXPIRED_KIND } = await import('../../extension/npcexpiry.mjs');
 const { rememberWorlds, loadCalendar } = await import('../../extension/clock.mjs');
 await loadCalendar();
 
@@ -92,7 +92,7 @@ test('a failed rebuild after an expiry: the notice shows the failure and Check a
     assert.equal(calls, 2, 'the rebuild was asked (two tries) and failed');
     const host = 2, job = scene.appearJobs(c.chat[host]).find(j => j.id === 'hesk');
     assert.equal(job?.status, 'failed');
-    const noticeAt = c.chat.findIndex(m => m.extra?.worldscrawl_notice_kind === NPC_EXPIRED_KIND);
+    const noticeAt = c.chat.findIndex(m => m.extra?.worldscrawl_notice_kind === EXPIRED_KIND);
     assert.equal(noticeAt, host + 1, 'the expiry notice sits right after the player message');
     let doc = draw(c);
     const notice = mesEl(doc, noticeAt).querySelector('.worldscrawl_npcexpired');
@@ -150,7 +150,7 @@ test('an appearance rebuild that times out: one call, the notice says so, Retry 
         };
         await globalThis.worldscrawlInterceptor([], 0, () => {}, 'normal');
         assert.equal(calls, 1, 'one call: no second try after a timeout');
-        const host = 2, noticeAt = c.chat.findIndex(m => m.extra?.worldscrawl_notice_kind === NPC_EXPIRED_KIND);
+        const host = 2, noticeAt = c.chat.findIndex(m => m.extra?.worldscrawl_notice_kind === EXPIRED_KIND);
         const job = scene.appearJobs(c.chat[host]).find(j => j.id === 'hesk');
         assert.equal(job.kind, 'timeout');
         assert.equal(job.reason, "The model didn't answer within 3 minutes (timed out).");

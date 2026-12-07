@@ -63,8 +63,8 @@
             await act(); await settle(15000); await calm();
             const reqs = await storyReqs(from), s = await state();
             check(`expiry narration: ${name}: one narrator call, and its prompt tells the stall ending`, reqs.length === 1 && ends(reqs[0]), JSON.stringify({ n: reqs.length, ends: reqs.map(ends), kinds: s.kinds }));
-            check(`expiry narration: ${name}: that reply carries the move; both expiry cards; person check ran; no failure note`,
-                s.told.length === 1 && s.told[0] === 'riverton:streets/square' && s.kinds.filter(k => k === 'npc_expired').length === 1 && s.kinds.filter(k => k === 'place_expired').length === 1 && !s.kinds.includes('missing') && s.ready >= 1 && !s.failed.length, JSON.stringify(s));
+            check(`expiry narration: ${name}: that reply carries the move; one combined expiry card; person check ran; no failure note`,
+                s.told.length === 1 && s.told[0] === 'riverton:streets/square' && s.kinds.filter(k => k === 'expired').length === 1 && !s.kinds.includes('npc_expired') && !s.kinds.includes('place_expired') && !s.kinds.includes('missing') && s.ready >= 1 && !s.failed.length, JSON.stringify(s));
         }
         // Narrate expiries off, slow: the plain "passage seals" notice is posted before the reply, and the turn still runs.
         await seed({ narrate: false, slow: 300 });
@@ -74,9 +74,9 @@
             await page.evaluate(() => SillyTavern.getContext().executeSlashCommandsWithOptions('/ws-wait 2 hours'));
             await settle(15000); await calm();
             const reqs = await storyReqs(from), s = await state();
-            check('expiry, Narrate expiries off, slow: one narrator call; one "passage seals" notice; both expiry cards; person check ran',
-                reqs.length === 1 && !ends(reqs[0]) && s.kinds.filter(k => k === 'missing').length === 1 && s.kinds.filter(k => k === 'npc_expired').length === 1 && s.kinds.filter(k => k === 'place_expired').length === 1 && s.ready >= 1, JSON.stringify(s));
-            check('expiry, Narrate expiries off, slow: the cards follow the "passage seals" notice, before the reply', JSON.stringify(s.kinds.slice(-5)) === JSON.stringify(['player', 'missing', 'npc_expired', 'place_expired', 'reply']), JSON.stringify(s.kinds));
+            check('expiry, Narrate expiries off, slow: one narrator call; one "passage seals" notice; one combined expiry card; person check ran',
+                reqs.length === 1 && !ends(reqs[0]) && s.kinds.filter(k => k === 'missing').length === 1 && s.kinds.filter(k => k === 'expired').length === 1 && !s.kinds.includes('npc_expired') && !s.kinds.includes('place_expired') && s.ready >= 1, JSON.stringify(s));
+            check('expiry, Narrate expiries off, slow: the combined card follows the "passage seals" notice, before the reply', JSON.stringify(s.kinds.slice(-4)) === JSON.stringify(['player', 'missing', 'expired', 'reply']), JSON.stringify(s.kinds));
         }
         // Swipe the reply that told it: the line again, the stamp again, no extra run.
         await seed({ narrate: true, slow: 0 });

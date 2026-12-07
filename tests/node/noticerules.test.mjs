@@ -16,7 +16,8 @@ const { exitsCache } = await import('../../extension/footer.mjs');
 const patchesExt = await import('../../extension/patches.mjs');
 patchesExt.useDiffLib(await import('../../plugin/ui/diffview.mjs'));
 patchesExt.useFormLib(await import('../../plugin/ui/patchform.mjs'));
-const { PLACE_EXPIRED_KIND, openForms } = patchesExt;
+const { openForms } = patchesExt;
+const { EXPIRED_KIND } = await import('../../extension/npcexpiry.mjs');
 const { postExpiredNotice } = await import('../../extension/expiry.mjs');
 const { rememberWorlds, loadCalendar } = await import('../../extension/clock.mjs');
 const work = await import('../../extension/work.mjs');
@@ -78,7 +79,7 @@ for (const order of ['text notice first', 'passage notice first']) {
         const c = boot(fairChat());
         if (order === 'text notice first') { await narrate(); await postExpiredNotice('riverton:streets/stall', SQUARE, 'square'); }
         else { await postExpiredNotice('riverton:streets/stall', SQUARE, 'square'); c.chat.push(look()); await narrate(); }
-        const text = c.chat.findIndex(m => m.extra?.worldscrawl_notice_kind === PLACE_EXPIRED_KIND), room = c.chat.findIndex(m => m.extra?.worldscrawl_notice_expired);
+        const text = c.chat.findIndex(m => m.extra?.worldscrawl_notice_kind === EXPIRED_KIND), room = c.chat.findIndex(m => m.extra?.worldscrawl_notice_expired);
         assert.ok(text > 2 && room > 2, 'both notices are in the chat (the narrator still gets both lines)');
         const host = Math.max(text, room), older = Math.min(text, room);
         draw(c); await flush(80);
@@ -123,7 +124,7 @@ for (const order of ['text notice first', 'passage notice first']) {
 test('an edit kept on the earlier notice of a group is found by the card on the later one: shown edited, never offered twice', async () => {
     const c = boot(fairChat());
     await narrate(); await postExpiredNotice('riverton:streets/stall', SQUARE, 'square');
-    const text = c.chat.findIndex(m => m.extra?.worldscrawl_notice_kind === PLACE_EXPIRED_KIND), room = c.chat.findIndex(m => m.extra?.worldscrawl_notice_expired);
+    const text = c.chat.findIndex(m => m.extra?.worldscrawl_notice_kind === EXPIRED_KIND), room = c.chat.findIndex(m => m.extra?.worldscrawl_notice_expired);
     assert.ok(text < room);
     const item = c.chat[text].extra.worldscrawl_notice_places[0];
     c.chat[text].extra.worldscrawl_patches = [{ type: 'patch', id: 'p_old', note: 'kept', at: 0, swipe: 0, source: 'expiry_edit', expiry: item.key,
@@ -144,7 +145,7 @@ test('a shorter timed text of the same change ran out first: it keeps its own ca
     chat[2].extra.worldscrawl_wait = { seconds: 3600 };
     const c = boot(chat);
     await narrate();
-    const bunting = c.chat.findIndex(m => m.extra?.worldscrawl_notice_kind === PLACE_EXPIRED_KIND);
+    const bunting = c.chat.findIndex(m => m.extra?.worldscrawl_notice_kind === EXPIRED_KIND);
     assert.ok(bunting > 2, 'the bunting ran out after the first hour');
     c.chat.push({ is_user: false, mes: 'An hour passes.', swipe_id: 0, swipes: ['x'], swipe_info: [{ extra: {} }], extra: {} });
     c.chat.push({ ...look(), mes: 'I [wait] two more hours.', extra: { worldscrawl_intent_checked: true, worldscrawl_wait: { seconds: 7200 } } });
@@ -178,7 +179,7 @@ test('the same change with the text lasting longer: two expiries at two times, t
     await postExpiredNotice('riverton:streets/stall', SQUARE, 'square');
     c.chat.push(look());
     await narrate();
-    assert.ok(c.chat.some(m => m.extra?.worldscrawl_notice_kind === PLACE_EXPIRED_KIND));
+    assert.ok(c.chat.some(m => m.extra?.worldscrawl_notice_kind === EXPIRED_KIND));
     draw(c); await flush(80);
     assert.equal(placeCards(draw(c)).length, 2);
 });

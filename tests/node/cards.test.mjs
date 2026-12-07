@@ -282,7 +282,10 @@ for (const [order, gnollLasts, stripperLasts] of [['the stripper ends first', 12
         await flush(60);
         assert.ok(fieldAsks().length > before, 'Check again asked the full rewrite again');
         assert.equal(stripper.candidate.phase, 'review');
-        assert.equal(stripper.candidate.livePreview.body, 'a gnoll frame', 'the gnoll set is applied on top of the full rewrite');
+        // LD-20 item 8 (intended change): the gnoll set came first in time, so it is the full rewrite's input and the
+        // full writes over it (time order, not "sets on top"); the answer for that input is the gnoll in glitter.
+        assert.equal(stripper.candidate.livePreview.body, 'a gnoll in glitter', 'the full rewrite is asked over the gnoll set');
+        assert.match(fieldAsks().at(-1), /a gnoll frame/, 'the earlier set is in the full rewrite\'s input');
         assert.equal(fieldAsks().every(p => !/turned into a gnoll/.test(p)), true, 'set intents are not in the full-rewrite prompt');
         assert.equal(stripper.candidate.lastingPreview.body, 'sturdy');
         assert.equal(stripper.candidate.lastingPreview.outfit, 'wool');

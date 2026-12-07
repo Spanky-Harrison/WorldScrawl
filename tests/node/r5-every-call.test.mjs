@@ -426,6 +426,8 @@ const ALLOW = {
     'npc.gist_rewrite_system': 'the Rewrite gist system prompt; covered in appearance-ui',
     'npc.split_features': 'Cast-pane Split into features; covered in appearance-ui',
     'npc.split_features_system': 'the Split into features system prompt; covered in appearance-ui',
+    'npc.appearance_remove': 'LD-20 item 4 removal call: needs two stacked temporary full rewrites with the combined answer cached and one of them ending; covered (with the R5.4 (a) bare-marker check) in ld20-effect-stacking',
+    'npc.appearance_remove_system': 'the removal call system prompt; covered in ld20-effect-stacking',
 };
 // (a) sees only text outside every entry. Text inside placeholder values is R8 (c), below: since R8 the map-edit op list
 // (change.edit_types) and the pick-one option meanings are entries too, and the player's quoted message is pick.said (R6).

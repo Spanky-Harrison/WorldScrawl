@@ -16,7 +16,8 @@ const { exitsCache } = await import('../../extension/footer.mjs');
 const patchesExt = await import('../../extension/patches.mjs');
 patchesExt.useDiffLib(await import('../../plugin/ui/diffview.mjs'));
 patchesExt.useFormLib(await import('../../plugin/ui/patchform.mjs'));
-const { PLACE_EXPIRED_KIND, openForms } = patchesExt;
+const { openForms } = patchesExt;
+const { EXPIRED_KIND } = await import('../../extension/npcexpiry.mjs');
 const { rememberWorlds, loadCalendar, chatChanges } = await import('../../extension/clock.mjs');
 await loadCalendar();
 
@@ -86,7 +87,7 @@ const mesEl = (doc, id) => doc.querySelectorAll('.mes').find(m => m.getAttribute
 const cardsIn = (doc, id) => mesEl(doc, id)?.querySelectorAll('.worldscrawl_placeexpired') ?? [];
 const btns = root => root.querySelectorAll('.worldscrawl_card_btn').map(b => b.textContent);
 const byText = (root, t) => root.querySelectorAll('.worldscrawl_card_btn').find(b => b.textContent === t);
-const noticeAt = c => c.chat.findIndex(m => m.extra?.worldscrawl_notice_kind === PLACE_EXPIRED_KIND);
+const noticeAt = c => c.chat.findIndex(m => m.extra?.worldscrawl_notice_kind === EXPIRED_KIND);
 const until = async (f, n = 100) => { for (let i = 0; i < n && !f(); i++) await flush(10); };
 
 test('smoke runs out under a later change: the notice is posted before the rebuild, the card shows it working, then what changed back with Edit', async () => {
@@ -125,7 +126,7 @@ test('smoke runs out under a later change: the notice is posted before the rebui
     // The next turn: no second notice for the same expiry, no second call.
     c.chat.push(ai('The air clears.'), user('I look around.', 60));
     await narrate();
-    assert.equal(c.chat.filter(m => m.extra?.worldscrawl_notice_kind === PLACE_EXPIRED_KIND).length, 1);
+    assert.equal(c.chat.filter(m => m.extra?.worldscrawl_notice_kind === EXPIRED_KIND).length, 1);
     assert.equal(calls.length, 1);
 });
 
@@ -316,7 +317,7 @@ test('a narrator wait kept on its card: the notice comes at once, the rebuild ru
     // The player's next turn: no second notice, no second call.
     c.chat.push(user('I look around.'));
     await narrate();
-    assert.equal(c.chat.filter(m => m.extra?.worldscrawl_notice_kind === PLACE_EXPIRED_KIND).length, 1);
+    assert.equal(c.chat.filter(m => m.extra?.worldscrawl_notice_kind === EXPIRED_KIND).length, 1);
     assert.equal(calls.length, 3);
 });
 

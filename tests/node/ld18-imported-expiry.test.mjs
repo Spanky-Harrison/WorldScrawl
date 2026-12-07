@@ -15,7 +15,7 @@ const ext = await import('../../extension/index.js');
 const scene = await import('../../extension/scene.mjs');
 const { renderPatchCards } = await import('../../extension/waits.mjs');
 const { NPC_KEY, npcAt, comingsAndGoings, framesOfStats, resetFramesOfStats, presentAt } = await import('../../extension/npc.mjs');
-const { NPC_EXPIRED_KIND, personExpiriesBetween, effectWhat } = await import('../../extension/npcexpiry.mjs');
+const { EXPIRED_KIND, personExpiriesBetween, effectWhat } = await import('../../extension/npcexpiry.mjs');
 const { exitsCache } = await import('../../extension/footer.mjs');
 const { importedOwners } = await import('../../extension/replay.mjs');
 const { rememberWorlds, loadCalendar } = await import('../../extension/clock.mjs');
@@ -77,7 +77,7 @@ const TEMP = () => [
 /** The cast file with these active effects (as Include active effects writes them). */
 const withEffects = (effects, over = {}) => hesk({ activeEffects: effects, ...over });
 const narrate = () => globalThis.worldscrawlInterceptor([], 0, () => {}, 'normal');
-const notices = c => c.chat.map((m, i) => ({ m, i })).filter(x => x.m.extra?.worldscrawl_notice_kind === NPC_EXPIRED_KIND);
+const notices = c => c.chat.map((m, i) => ({ m, i })).filter(x => x.m.extra?.worldscrawl_notice_kind === EXPIRED_KIND);
 const draw = c => { const doc = makeDoc(c.chat.map((_, i) => i)); globalThis.document = doc; renderPatchCards(); return doc; };
 const mesEl = (doc, id) => doc.querySelectorAll('.mes').find(m => m.getAttribute('mesid') === String(id));
 const btns = root => root.querySelectorAll('.worldscrawl_card_btn').map(b => b.textContent);
@@ -125,7 +125,7 @@ test('A. a fresh chat from an exported file: the effects end with one notice eac
     assert.deepEqual(btns(card), ['Edit']);
     // the same turn again, and the same notice after a reload of the chat: nothing new
     await narrate();
-    assert.equal(await scene.postPersonExpiryNotices(), null);
+    assert.equal(await scene.postExpiryNotices(), null);
     assert.equal(notices(c).length, 1);
     // the mark runs out later: its own notice, only the mark
     c.chat.push(userWait(30));
@@ -155,7 +155,7 @@ test('B. the window: an end before the last story reply is old news; one on the 
     const inWait = scene.personExpiriesIn(c.chat, 30 * MIN, 40 * MIN, 'you');
     assert.deepEqual(inWait.map(x => x.what), ['caught in the rain', 'wet shawl', 'a dripping umbrella']);
     // the narrator note, once
-    await scene.postPersonExpiryNotices();
+    await scene.postExpiryNotices();
     await scene.applyFacts();
     assert.match(blocks.worldscrawl_facts ?? '', /^These people are as they were before:$/m);
     assert.match(blocks.worldscrawl_facts, /- The landlady: "caught in the rain" has worn off/);
@@ -230,7 +230,7 @@ test('E. an unmet person\'s imported effects lapse quietly: no notice, no narrat
     // The player is on the square, off-screen from Hesk, and has never met her.
     c.chat = [user('I stand in the square.', { worldscrawl_move: { to: SQUARE } }), bot([]), userWait(10)];
     assert.equal(c.chat[0].extra.worldscrawl_npc_baseline, undefined, 'nothing has replayed her yet');
-    assert.equal(await scene.postPersonExpiryNotices(), null, 'no notice: she has not been in play');
+    assert.equal(await scene.postExpiryNotices(), null, 'no notice: she has not been in play');
     assert.equal(c.chat[0].extra.worldscrawl_npc_baseline, undefined, 'an unmet person is not pinned just to look for expiries');
     await narrate();
     assert.equal(notices(c).length, 0, 'no notice after the turn either');
@@ -366,16 +366,16 @@ test('the in-play memo rewinds when an earlier message is edited: a new stamp is
     const w = world(), { c } = w;
     w.write('hesk', withEffects([{ op: 'set', target: 'appearance.features.hair', text: 'wet', remaining: 5, intent: 'caught in the rain' }]));
     c.chat = [user('I stand in the square.', { worldscrawl_move: { to: SQUARE } }), bot([]), userWait(10)];
-    assert.equal(await scene.postPersonExpiryNotices(), null, 'unmet: nothing announced');
+    assert.equal(await scene.postExpiryNotices(), null, 'unmet: nothing announced');
     // edit the empty story message: she has been with the player since the start (clock 0, before the effect ended)
     c.chat[1].extra[NPC_KEY] = [{ swipe: 0, v: 2, type: 'npc_follow', id: 'hesk' }];
-    const posted = await scene.postPersonExpiryNotices();
+    const posted = await scene.postExpiryNotices();
     assert.ok(posted, 'the memo rewound and saw the new stamp');
     assert.deepEqual(posted.extra.worldscrawl_notice_people.map(p => p.key), ['imp:hesk:0']);
     // delete the stamp again: the memo must not keep a stale "in play"
     c.chat[1].extra[NPC_KEY] = [];
-    c.chat = c.chat.filter(m => m.extra?.worldscrawl_notice_kind !== NPC_EXPIRED_KIND);
-    assert.equal(await scene.postPersonExpiryNotices(), null, 'the deleted stamp is not kept as in-play');
+    c.chat = c.chat.filter(m => m.extra?.worldscrawl_notice_kind !== EXPIRED_KIND);
+    assert.equal(await scene.postExpiryNotices(), null, 'the deleted stamp is not kept as in-play');
 });
 
 const LOC = 'worldscrawl_location';
@@ -393,7 +393,7 @@ function swipeAway(msg, mes, extra) {
     msg.extra = msg.swipe_info[1].extra;
 }
 async function noExpiryTold(c, blocks, label) {
-    assert.equal(await scene.postPersonExpiryNotices(), null, `${label}: no notice`);
+    assert.equal(await scene.postExpiryNotices(), null, `${label}: no notice`);
     await scene.applyFacts();
     assert.doesNotMatch(blocks.worldscrawl_facts ?? '', /wore off|caught in the rain/, `${label}: no narrator line`);
     const prompts = [];

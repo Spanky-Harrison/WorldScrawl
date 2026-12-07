@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
     resolveTarget, opActive, composeAppearance, assembleLooks, renderValue,
-    fallbackLooks, suggestGistFrom, firstClause, fullSetKey, featureText,
+    fallbackLooks, suggestGistFrom, firstClause, featureText,
 } from '../../extension/npceffects.mjs';
 
 const HESK = {
@@ -27,6 +27,9 @@ const HESK = {
 const at = (start, extra = {}) => ({ start, ...extra });
 const add = (target, text, start, lasts) => at(start, { op: 'add', target, text, lasts });
 const set = (target, text, start, lasts) => at(start, { op: 'set', target, text, lasts });
+
+/** The key the composer asks the model under for these ops (LD-20: the full run plus its input fingerprint). */
+const pendingKey = (ops, at = 30) => composeAppearance(HESK, ops, { elapsed: at, person: HESK }).key;
 
 test('resolveTarget: a known feature name, aliases, and an unknown name falls back to notes with a warning', () => {
     assert.deepEqual(resolveTarget('hair', HESK), { target: 'appearance.features.hair' });
@@ -81,7 +84,8 @@ test('a full-scope transformation needs the model exactly once per effect set an
     const pending = composeAppearance(HESK, ops, { elapsed: 10, person: HESK });
     assert.equal(pending.needsModel, true);
     assert.equal(pending.how, 'pending');
-    assert.equal(pending.key, fullSetKey(ops));
+    assert.equal(pending.key, pendingKey(ops));
+    assert.equal(pending.pendingRun.key, pending.key);
     const cache = { [pending.key]: { appearance: { gist: 'a hyena-headed woman', features: { hair: 'a dark mane' } } } };
     const hit = composeAppearance(HESK, ops, { elapsed: 10, caches: cache, person: HESK });
     assert.equal(hit.needsModel, false);
@@ -190,15 +194,18 @@ test('normalizeAppearanceItem: fields/scope leftovers, intent as text, passing m
     assert.equal(moment.target, 'appearance.notes');
 });
 
-test('fullSetKey is the full ops only: a later set or an expiring set does not change the key', () => {
+test('the run key is the full run on its input: a set after it does not change the key, a set before it does (LD-20 item 8)', () => {
     const full = { op: 'full', intent: 'turned into a gnoll', start: 0, lasts: 240 };
     const hair = set('hair', 'soaked and plastered', 10, 60);
     const eyes = set('eyes', 'bright gold', 20, 120);
     const addOn = add('hair', 'tied back', 15, 30);
-    assert.equal(fullSetKey([full, hair]), fullSetKey([full]));
-    assert.equal(fullSetKey([full, eyes]), fullSetKey([full]));
-    assert.equal(fullSetKey([full, hair, addOn]), fullSetKey([full]));
-    assert.notEqual(fullSetKey([full]), fullSetKey([{ ...full, intent: 'turned into a centaur' }]));
+    assert.equal(pendingKey([full, hair]), pendingKey([full]));
+    assert.equal(pendingKey([full, eyes]), pendingKey([full]));
+    assert.equal(pendingKey([full, hair, addOn]), pendingKey([full]));
+    assert.notEqual(pendingKey([full]), pendingKey([{ ...full, intent: 'turned into a centaur' }]));
+    // A set earlier in time is part of the full's input, so the key carries it.
+    const early = set('eyes', 'bright gold', 0, 120), late = { ...full, start: 5 };
+    assert.notEqual(pendingKey([early, late]), pendingKey([late]));
 });
 
 const GNOLL = { gist: 'a hyena-headed woman', notes: 'a furred gnoll', features: { hair: 'a dark mane', eyes: 'amber' } };
@@ -206,8 +213,8 @@ const GNOLL = { gist: 'a hyena-headed woman', notes: 'a furred gnoll', features:
 test('pending-card cache: an approved full then a later temporary hair set stays a cache hit; when the set expires the transformation is still visible, not the base', () => {
     const full = { op: 'full', intent: 'turned into a gnoll', start: 0, lasts: 240 };
     const hair = set('hair', 'soaked and plastered', 10, 60);
-    // Cache written the way production writes it: fullSetKey of the ops present at write time.
-    const writtenWithSet = { [fullSetKey([full, hair])]: { appearance: GNOLL } };
+    // Cache written the way production writes it: the pending run's key with the ops present at write time.
+    const writtenWithSet = { [pendingKey([full, hair])]: { appearance: GNOLL } };
     const during = composeAppearance(HESK, [full, hair], { elapsed: 10 + 30 * 60, caches: writtenWithSet, person: HESK });
     assert.equal(during.needsModel, false, 'a later set does not miss the cache');
     assert.equal(during.how, 'reuse');
@@ -225,7 +232,7 @@ test('pending-card cache: an approved full then a later temporary hair set stays
 test('pending-card cache: an unrelated later eyes set does not need a second rewrite', () => {
     const full = { op: 'full', intent: 'turned into a gnoll', start: 0, lasts: 240 };
     const eyes = set('eyes', 'bright gold', 20, 120);
-    const cache = { [fullSetKey([full])]: { appearance: GNOLL } };
+    const cache = { [pendingKey([full])]: { appearance: GNOLL } };
     const later = composeAppearance(HESK, [full, eyes], { elapsed: 20 + 10 * 60, caches: cache, person: HESK });
     assert.equal(later.needsModel, false, 'a later eyes set does not trigger a second call');
     assert.equal(later.how, 'reuse');
