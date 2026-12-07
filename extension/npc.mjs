@@ -6,7 +6,7 @@ import { npc, render as P } from './shared.mjs';
 import { capFirst, knows, shownName } from './names.mjs';
 import { durationWords } from './words.mjs';
 import { APPEARANCE_FIELDS, alreadyShown, appearanceFieldsChanged, appearanceIntent, judgeAppearance, junkAppearanceIntent, noopAppearance, readAppearanceAnswer, sameAppearanceBase, classifyAppearanceReply, featureText, renderValue, firstClause, suggestGistFrom } from './npceffects.mjs';
-import { composeRecords, importedOwners, isOwnerStamp, pinBaseline, projectAppearance, readBaselineMap, reviewFields, targetLabel } from './replay.mjs';
+import { REVIEW_ROWS, composeRecords, importedOwners, isOwnerStamp, pinBaseline, projectAppearance, readBaselineMap, reviewFields, targetLabel } from './replay.mjs';
 export { APPEARANCE_FIELDS, alreadyShown, appearanceFieldsChanged, appearanceIntent, judgeAppearance, junkAppearanceIntent, noopAppearance, readAppearanceAnswer, sameAppearanceBase, classifyAppearanceReply, featureText, renderValue, firstClause, suggestGistFrom };
 
 const { APPEARANCE_MAX, CAPS, DISPOSITIONS, MEMORY_CAP, NPC_ID, NOWHERE, exportRecord, authorRecord, readRecordFields, scheduleLine, areaPick, blockSpan, blockStartOf, isMight, isNowhere, isObj, matchEnum, mightKey, nameIn, normName, npcTokenIds, parseHm, pickFromTable, readMightEntry, resolveNear, resolveSchedulePlace, str, wanderChain } = npc;
@@ -428,25 +428,50 @@ export function lastsText(min) {
 
 /** What a person-change summary calls a target, in words: "hair", "notes", "outfit note", "looks". */
 const targetWords = t => (String(t ?? '') === 'appearance.gist' ? 'looks' : targetLabel(t).toLowerCase());
-const FIELD_WORDS = { looks: 'Looks', body: 'Notes', outfit: 'Outfit note' };
+const FIELD_WORDS = Object.fromEntries(REVIEW_ROWS.map(([key, label]) => [key, label]));
+/** The changed rows' labels, each once, in row order ("Notes", "Looks", "Features"). */
+const changedLabels = rows => {
+    const seen = new Set(), out = [];
+    for (const r of (rows ?? []).filter(r => r.changed !== false)) {
+        if (seen.has(r.field)) continue;
+        seen.add(r.field);
+        out.push(FIELD_WORDS[r.field] ?? targetWords(r.field));
+    }
+    return out;
+};
+/** The row a one-target op is about, so its summary keeps naming it ("hair changed") even when the target's own row did not change. */
+function targetRow(target) {
+    const t = String(target ?? '');
+    if (t === 'appearance.notes') return 'body';
+    if (t === 'outfit.note') return 'outfit';
+    if (t === 'appearance.gist') return 'looks';
+    if (t.startsWith('appearance.features.')) return 'features';
+    if (t === 'appearance.marks+' || t.startsWith('appearance.marks.')) return 'marks';
+    if (t.startsWith('outfit.worn')) return 'worn';
+    if (t.startsWith('outfit.carried')) return 'carried';
+    if (t === 'appearance.build_detail') return 'build';
+    const k = t.startsWith('appearance.') ? t.slice('appearance.'.length) : '';
+    return REVIEW_ROWS.some(([key]) => key === k) ? k : '';
+}
 /**
  * The summary bullets for a person's pending appearance change, naming what changed ("Hesk: Looks rewritten (for 1h)").
- * A full rewrite is one line per text it changed (Looks, Notes, Outfit note); any other op is one line naming its target
- * ("Hesk: hair changed (for 2h)"). Nothing changed: no line.
+ * One line per resolved row the approve would change (Notes, Outfit note, Looks, Age, Size, Height, Build, Gait, Features,
+ * Marks, Worn, Carried). A full rewrite says "rewritten". Any other op says "changed": it names its own target first
+ * ("Hesk: hair changed (for 2h)"), then any other row it changed ("Hesk: Looks changed (for 2h)"). Nothing changed: no line.
  */
 export function reviewSummary(c, who, rows) {
     const lasts = lastsMinutes(c?.proposedLasts);
     const tail = lasts ? ` (for ${lastsText(lasts)})` : '';
     const changed = (rows ?? []).filter(r => r.changed !== false);
     if (!changed.length) return [];
-    if (c?.op !== 'full' && c?.kind !== 'baseline' && c?.target) return [`${who}: ${targetWords(c.target)} changed${tail}`];
-    const seen = new Set(), out = [];
-    for (const r of changed) {
-        if (seen.has(r.field)) continue;
-        seen.add(r.field);
-        out.push(`${who}: ${FIELD_WORDS[r.field] ?? targetWords(r.field)} rewritten${tail}`);
+    const labels = changedLabels(changed);
+    if (c?.op !== 'full' && c?.kind !== 'baseline' && c?.target) {
+        const own = targetRow(c.target);
+        const ownLabel = FIELD_WORDS[own];
+        const rest = labels.filter(l => l !== ownLabel);
+        return [`${who}: ${targetWords(c.target)} changed${tail}`, ...rest.map(l => `${who}: ${l} changed${tail}`)];
     }
-    return out;
+    return labels.map(l => `${who}: ${l} rewritten${tail}`);
 }
 
 /** How well an actor knows this person, in order. Automatic changes only move forward; a player edit (npc_rel) can go back. */
