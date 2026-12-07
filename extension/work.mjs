@@ -54,6 +54,7 @@ const CALL_LABELS = [
     [/^map expand$/, 'writing text for the map editor'],
     [/^appearance compose$/, 'rebuilding an appearance'],
     [/^appearance full$/, 'rewriting an appearance'],
+    [/^appearance remove$/, 'taking a change out of an appearance'], // LD-20 item 4: the removal call
     [/^appearance notes light-edit$/, 'editing their notes'],
     [/^rewrite gist$/, 'rewriting the Looks gist'],
     [/^split features$/, 'splitting notes into features'],

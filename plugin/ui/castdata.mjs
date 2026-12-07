@@ -451,14 +451,23 @@ function targetTouchesField(target, field) {
     if (field === 'outfit') return t === 'outfit.note' || t.startsWith('outfit.');
     return false;
 }
+/**
+ * LD-20 item 5: the owners the live compose credits for a row (its latest replace writer, plus the adds shown on it), or
+ * null when the person has no compose sources (then the target decides, as before).
+ */
+const creditedFor = (play, row) => (play?.sources && typeof play.sources === 'object' ? new Set(play.sources[row] ?? []) : null);
 function narrExtras(play, field) {
     const out = factLabels(play, APP_FACT[field]);
-    for (const e of play?.importedEffects ?? []) if (targetTouchesField(e.target, field)) out.push('from the cast file', ...(e.intent ? [`effect: ${e.intent}`] : []));
+    const credited = creditedFor(play, field);
+    for (const e of play?.importedEffects ?? []) if (credited ? credited.has(e.owner) : targetTouchesField(e.target, field)) out.push('from the cast file', ...(e.intent ? [`effect: ${e.intent}`] : []));
     for (const s of onStamps(play)) {
-        if (s.type !== 'npc_appearance') continue;
+        if (s.type !== 'npc_appearance' || s.expiry?.over) continue; // ran out or ended early: not what the row shows now
         const t = stampTarget(s);
-        const legacy = !t && (s.fields ?? s.committed?.fields ?? APP).includes?.(field);
-        if (!legacy && !targetTouchesField(t, field)) continue;
+        if (credited) { if (!credited.has(s.owner)) continue; }
+        else {
+            const legacy = !t && (s.fields ?? s.committed?.fields ?? APP).includes?.(field);
+            if (!legacy && !targetTouchesField(t, field)) continue;
+        }
         out.push(`message #${s.msg}`);
         const intent = s.committed?.intent || s.intent;
         if (intent) out.push(`effect: ${intent}`);
@@ -549,11 +558,13 @@ function touchesPlain(target, key) {
 /** Source labels for a plain row: the active (on, committed, not ended) appearance stamps that write it. */
 function plainExtras(play, key) {
     const out = [];
+    const credited = creditedFor(play, key);
+    const writes = (target, op, owner) => (credited ? credited.has(owner) : touchesPlain(target, key) && !(op === 'add' && ['features', 'build', 'age'].includes(key))); // an add shows as a modifier row, not in this value
     // an effect the cast file carried into this chat has no message: it is credited to the file's list
-    for (const e of play?.importedEffects ?? []) if (touchesPlain(e.target, key) && !(e.op === 'add' && ['features', 'build', 'age'].includes(key))) out.push('from the cast file', ...(e.intent ? [`effect: ${e.intent}`] : []));
+    for (const e of play?.importedEffects ?? []) if (writes(e.target, e.op, e.owner)) out.push('from the cast file', ...(e.intent ? [`effect: ${e.intent}`] : []));
     for (const s of onStamps(play)) {
         if (s.type !== 'npc_appearance' || s.expiry?.over) continue;
-        if (!touchesPlain(stampTarget(s), key) || (s.op === 'add' && ['features', 'build', 'age'].includes(key))) continue; // an add shows as a modifier row, not in this value
+        if (!writes(stampTarget(s), s.op, s.owner)) continue;
         out.push(`message #${s.msg}`);
         const intent = s.committed?.intent || s.intent;
         if (intent) out.push(`effect: ${intent}`);

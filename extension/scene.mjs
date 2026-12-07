@@ -5,10 +5,10 @@ import { noticeIdOf, newNoticeId, decisionOf, markDecided, unmarkDecided, once }
 import { render as P, cards as C, npc as Npc } from './shared.mjs';
 import { PLAYER, LOC_KEY, positionOf } from './actors.mjs';
 import { authorRecord, freeId, nameIn, normName, resolveSchedulePlace } from './shared.mjs';
-import { NPC_KEY, NPC_STAMP_V, FOUND_KEY, SUGGEST_AFTER, personPlaces, declinesInScene, focusRules, framesOf, absentAt, npcAt, npcPlayState, npcSlices, npcWhy, narratorView, unsavedPeople, whoAt, presentAt, readBack, readRememberAnswer, rememberRecord, fileDiff, npcTiers, askedLoreNames,  judgeFound, appearanceFor, stampsOn, offMapReport, scheduleAt, flaggedPeople, sceneStartOf, loreFor, addLoreRequest, activeLore, loreRequests, lastsMinutes, FACT_NO_END, factHasEnd, comingsAndGoings, parseRelArg, targetIndex } from './npc.mjs';
-import { activeEffects, bumpEpoch, decideNpc, epochOf as ownerEpoch, fillCandidate, makeOwner, recompose, refreshSiblings, reviewTyped, askRewriteGist, askSplitFeatures } from './owners.mjs';
-import { NPC_EXPIRED_KIND, describeExpiries, expiryKey, expiryNarratorNote, expiryNoticeText, expiryWindow, noticedExpiries, personExpiriesBetween } from './npcexpiry.mjs';
-import { isOwnerStamp, messageKey } from './replay.mjs';
+import { NPC_KEY, NPC_STAMP_V, FOUND_KEY, SUGGEST_AFTER, personPlaces, declinesInScene, focusRules, framesOf, absentAt, npcAt, npcPlayState, npcSlices, npcWhy, narratorView, unsavedPeople, whoAt, presentAt, readBack, readRememberAnswer, rememberRecord, fileDiff, npcTiers, askedLoreNames,  judgeFound, appearanceFor, stampsOn, offMapReport, scheduleAt, flaggedPeople, sceneStartOf, loreFor, addLoreRequest, activeLore, loreRequests, lastsMinutes, lastsText, FACT_NO_END, factHasEnd, comingsAndGoings, parseRelArg, targetIndex } from './npc.mjs';
+import { activeEffects, bumpEpoch, decideNpc, epochOf as ownerEpoch, fillCandidate, makeOwner, personOps, recompose, refreshSiblings, reviewTyped, askRewriteGist, askSplitFeatures } from './owners.mjs';
+import { EXPIRED_KIND, effectWhat, expiredNoticeText, isPersonExpiryNotice, noticePeople, noticePlaces, describeExpiries, expiryKey, expiryNarratorNote, expiryNoticeText, expiryWindow, noticedExpiries, personExpiriesBetween } from './npcexpiry.mjs';
+import { contentIdOf, isOwnerStamp, liveOps, messageKey } from './replay.mjs';
 import { capFirst, configureNames, handleOf, placeLevel, resolvePerson, scopeLevel, judgeLearn, maskForModel, maskText, nameLeaks, saidNameOf, shownName } from './names.mjs';
 import { LOOK_AROUND_RE, arrival, arrivalReminder, attemptLines, factsText } from './brackets.mjs';
 import { parseJsonAnswer } from './carriers.mjs';
@@ -21,7 +21,7 @@ import { aftermathNote, chatKey, relocationNote } from './expiry.mjs';
 import { EXPIRY_LINE_KEY, hostIndex, replyBefore, turnStartOf } from './generations.mjs';
 import { FACTS_KEY, MOVE_KEY, PATCH_KEY, REMINDER_KEY, activeWorld, broadcastMapState, ctx, expiryPending, isOn, revealNamesOn, toolsOn } from './index.js';
 import { displayName, lastUserIndex, optionLines, partyText, pickKey, stamp } from './movement.mjs';
-import { mapCtx, patchSig, swipeOf } from './patches.mjs';
+import { freshPlaceExpiries, mapCtx, patchSig, placeNoticeParts, swipeOf } from './patches.mjs';
 import { recentWait, renderPatchCards, waitFacts } from './waits.mjs';
 import { askSchedule, placeName, prefetchSchedule, scheduleFlight } from './schedulepick.mjs';
 import { movedThisTurn } from './tracker.mjs';
@@ -72,10 +72,31 @@ export function listedPeople(chat, id, loc) {
                 unknownAs: p.unknownAs || '', nameKnown: p.known?.known !== false,
                 facts: [...(p.facts ?? [])], memory: [...(p.memory ?? [])],
                 disposition: dispo?.value || '', dispositionReason: dispo?.reason || '',
-                targets: targetIndex(p), appearance: p.appearance, worn: p.worn, carried: p.carried,
+                targets: targetIndex(p), appearance: p.appearance, worn: p.worn, carried: p.carried, npcId: p.id,
             };
         });
     } catch (e) { console.warn('[WorldScrawl] tracker people', e.message); return []; }
+}
+/**
+ * LD-20 item 9 (RISK 3): the tracker's list of each listed person's temporary changes in force at reply `id`, with a ref per
+ * change ([e1], [e2], … numbered across the read), and the ref map {e1: {npc, owner}}. Built once, when the prompt is built;
+ * the answer's refs are read from this map only, never renumbered against what is in force when the answer arrives.
+ */
+export function withEffectRefs(chat, id, people) {
+    const refs = {};
+    let n = 0;
+    const elapsed = npcClock(chat, id).elapsed;
+    const rows = (people ?? []).map(p => {
+        if (!p?.npcId) return p;
+        const effects = liveOps(personOps(chat, p.npcId), elapsed).filter(s => Number(s.lasts) > 0).map(s => {
+            const ref = `e${++n}`;
+            refs[ref] = { npc: p.npcId, owner: s.owner };
+            const left = Number.isFinite(elapsed) && Number.isFinite(s.start) ? Math.max(1, Math.ceil((s.start + s.lasts * 60 - elapsed) / 60)) : null;
+            return { ref, text: effectWhat(s.committed, s.intent), left: left ? lastsText(left) : '' };
+        });
+        return effects.length ? { ...p, effects } : p;
+    });
+    return { rows, refs };
 }
 /**
  * 4-NF: on a reply whose turn moved the player, the saved people who were in the scene the player just left and are not
@@ -1227,25 +1248,31 @@ function freshPersonExpiries(chat, end, party = partyText()) {
     const { before, after } = expiryWindow(chat, end, elapsedAt(chat));
     return personExpiriesIn(chat, before, after, party, end);
 }
-/** One "[Engine: ...]" system notice for expiries not announced yet, like a place expiry's. Never in the prompt. */
-async function postPersonExpiryNotices() {
+/**
+ * LD-20 item 7: one "[Engine: ...]" system notice per turn for everything not announced yet: the people whose temporary
+ * changes ran out, then the timed place text changes (kind `expired`, both lists on it). Never in the prompt.
+ */
+async function postExpiryNotices() {
     const c = ctx(), chat = c.chat ?? [];
     if (!isOn() || !chat.length) return null;
     const seen = noticedExpiries(chat);
-    const items = freshPersonExpiries(chat, chat.length - 1, 'you').filter(it => !seen.has(expiryKey(it)));
-    if (!items.length) return null;
-    const msg = { name: 'WorldScrawl', is_user: false, is_system: true, send_date: Date.now(), mes: expiryNoticeText(items),
-        extra: { worldscrawl_notice: true, worldscrawl_notice_kind: NPC_EXPIRED_KIND, worldscrawl_notice_people: items.map(it => ({ key: it.key, ends: it.ends, id: it.id, kind: it.kind, name: it.name, who: it.who, what: it.what })) } };
+    const people = freshPersonExpiries(chat, chat.length - 1, 'you').filter(it => !seen.has(expiryKey(it)));
+    const places = freshPlaceExpiries(chat);
+    if (!people.length && !places.length) return null;
+    const msg = { name: 'WorldScrawl', is_user: false, is_system: true, send_date: Date.now(), mes: expiredNoticeText(people, placeNoticeParts(places)),
+        extra: { worldscrawl_notice: true, worldscrawl_notice_kind: EXPIRED_KIND,
+            worldscrawl_notice_people: people.map(it => ({ key: it.key, ends: it.ends, id: it.id, kind: it.kind, name: it.name, who: it.who, what: it.what })),
+            worldscrawl_notice_places: places } };
     chat.push(msg); c.addOneMessage?.(msg); await c.saveChat?.();
     return msg;
 }
 /** A notice's line again, with each person as they look now (after the rebuild that followed it). */
 async function refreshPersonExpiryNotice(msg) {
     const c = ctx(), chat = c.chat ?? [], at = chat.indexOf(msg);
-    if (at < 0 || msg.extra?.worldscrawl_notice_kind !== NPC_EXPIRED_KIND) return;
+    if (at < 0 || !noticePeople(msg).length) return;
     const cast = castPack()?.npcs ?? [];
-    const items = describeExpiries(msg.extra.worldscrawl_notice_people ?? [], id => npcAt(chat, at, cast, id, i => npcClock(chat, i)), 'you');
-    const text = expiryNoticeText(items);
+    const items = describeExpiries(noticePeople(msg), id => npcAt(chat, at, cast, id, i => npcClock(chat, i)), 'you');
+    const text = expiredNoticeText(items, placeNoticeParts(noticePlaces(msg))); // only the person part is redone
     if (!items.length || text === msg.mes) return;
     msg.mes = text;
     c.updateMessageBlock?.(at, msg);
@@ -1257,7 +1284,7 @@ async function refreshPersonExpiryNotice(msg) {
  * how they look after it. `rebuild: false` when the caller rebuilds itself (the interceptor's prepareNpcs).
  */
 async function personExpiryTurn(host = (ctx().chat?.length ?? 0) - 1, { rebuild = true, after = null } = {}) {
-    const notice = await postPersonExpiryNotices().catch(e => { console.warn('[WorldScrawl] expiry notice', e?.message || e); return null; });
+    const notice = await postExpiryNotices().catch(e => { console.warn('[WorldScrawl] expiry notice', e?.message || e); return null; });
     if (notice) renderPatchCards();
     if (rebuild && host >= 0) await ensureAppearanceRebuilds(host).catch(e => console.warn('[WorldScrawl] appearance rebuild', e));
     if (after) await after();
@@ -1271,9 +1298,9 @@ async function personExpiryTurn(host = (ctx().chat?.length ?? 0) - 1, { rebuild 
  */
 async function editExpiryRevert(at, id, text = {}) {
     const c = ctx(), chat = c.chat ?? [], msg = chat[at];
-    if (msg?.extra?.worldscrawl_notice_kind !== NPC_EXPIRED_KIND) return { ok: false, error: 'That notice is gone.' };
-    const mine = (msg.extra.worldscrawl_notice_people ?? []).filter(x => x?.id === id && x.kind === 'appearance');
-    const p = mine[0] ?? (msg.extra.worldscrawl_notice_people ?? []).find(x => x?.id === id);
+    if (!isPersonExpiryNotice(msg)) return { ok: false, error: 'That notice is gone.' };
+    const mine = noticePeople(msg).filter(x => x?.id === id && x.kind === 'appearance');
+    const p = mine[0] ?? noticePeople(msg).find(x => x?.id === id);
     if (!p) return { ok: false, error: 'That person is not on this notice.' };
     const what = mine.length > 1 ? mine.map(x => `"${x.what}"`).join(' and ') : `"${p.what}"`; // one card for all of their changes (the collapse rule)
     const elapsed = npcClock(chat, at).elapsed;
@@ -1475,6 +1502,70 @@ async function settleNpc(chat, identity, decisionRev, action, payload = {}) {
     return res;
 }
 
+// ---- LD-20 item 9: ending a temporary change early (End now, Undo end)
+/** Every end stamp for `owner` on each message's shown swipe: [{stamp, index}] in chat order. */
+function endsFor(chat, owner) {
+    const out = [];
+    (chat ?? []).forEach((m, index) => {
+        for (const s of stampsOn(m, m?.swipe_id ?? 0)) if (isOwnerStamp(s) && s.committed?.op === 'end' && s.committed.endsOwner === owner && s.off !== true) out.push({ stamp: s, index });
+    });
+    return out;
+}
+/** Where a change was ended early, as its card says it: {time, message, index} of its end (the earliest), or null. */
+function effectEndedAt(chat, owner) {
+    const [e] = endsFor(chat, owner);
+    if (!e) return null;
+    const d = gameDateAt(e.index, chat);
+    return { time: d?.time || `${Math.round((Number(e.stamp.start) || 0) / 60)} min in`, message: e.index, index: e.index };
+}
+/** True when `owner` is a temporary change of person `npc` still in force at the end of the chat (End now is offered). */
+function canEndEffect(chat, npc, owner) {
+    const last = (chat?.length ?? 0) - 1;
+    if (last < 0) return false;
+    const elapsed = npcClock(chat, last).elapsed;
+    return liveOps(personOps(chat, npc), elapsed).some(s => s.owner === owner && Number(s.lasts) > 0);
+}
+/** The committed end owner for `target` (a live owner stamp), starting at `start`. Its own owner; the target is never rewritten. */
+function endOwner(target, { start, msg, source }) {
+    const c = target.committed ?? {};
+    const o = makeOwner({ id: target.id, op: 'end', target: c.target || target.target || 'appearance', intent: c.intent || target.intent || '', start,
+        chatId: ctx().chatId ?? ctx().getCurrentChatId?.() ?? '', message: messageKey(msg), swipe: swipeOf(msg), source });
+    o.committed = { kind: 'appearance', op: 'end', target: o.target, text: '', where: '', intent: o.intent, endsOwner: target.owner };
+    o.endsOwner = target.owner;
+    o.candidate = null;
+    o.contentId = contentIdOf(o.committed, start, null);
+    return o;
+}
+/**
+ * End now: the player stops a temporary change on the latest message, at that message's game time (RISK 4). No review card.
+ * The look is recomposed from the changes still in force (a model call only when a full rewrite's input changed).
+ */
+async function endEffectNow(chat, identity) {
+    const last = (chat?.length ?? 0) - 1, latest = chat?.[last];
+    const npc = identity?.npc, owner = identity?.owner;
+    if (!latest || !npc || !owner) return { ok: false, error: 'Nothing to end.' };
+    if (!canEndEffect(chat, npc, owner)) return { ok: false, error: 'Only a temporary change that is still in force can be ended.' };
+    const target = personOps(chat, npc).find(s => s.owner === owner);
+    const start = npcClock(chat, last).elapsed;
+    const stamp = endOwner(target, { start: Number.isFinite(start) ? start : 0, msg: latest, source: 'player' });
+    stamp.by = 'player';
+    addNpcStamp(latest, stamp);
+    syncSwipeExtra(latest);
+    const live = npcAt(chat, last, castPack()?.npcs ?? [], npc, i => npcClock(chat, i));
+    const wrote = await recompose(chat, { npc, at: last, baseline: live?.pinned || { body: live?.base?.body ?? '', outfit: live?.base?.outfit ?? '' }, name: live?.name || npc, elapsed: start });
+    if (wrote?.msg) syncSwipeExtra(wrote.msg);
+    try { await ctx().saveChat?.(); await applyFacts(); renderPatchCards(); broadcastMapState(); } catch (e) { console.warn('[WorldScrawl] end now refresh', e?.message || e); }
+    return { ok: true, index: last, start, owner: stamp.owner };
+}
+/** Undo end: the end stamps for this change go (each through its own Undo); the change runs until its own end again. */
+async function undoEffectEnd(chat, identity) {
+    const ends = endsFor(chat, identity?.owner);
+    if (!ends.length) return { ok: false, error: 'This change was not ended early.' };
+    let res = null;
+    for (const { stamp } of ends) res = await settleNpc(chat, stamp.identity, stamp.decisionRev, 'undo', {});
+    return res ?? { ok: false };
+}
+
 function retryAppearance(msgId, npcId, key, { noTimeout = false } = {}) {
     const msg = ctx().chat?.[msgId];
     if (!msg) return Promise.resolve({ ok: false, error: 'That message is gone.' });
@@ -1536,4 +1627,4 @@ async function splitIntoFeatures({ name = '', notes = '', features = {}, timeout
     return { ok: true, features: asked.features, notes: asked.notes ?? '' };
 }
 
-export { cancelRemember, REMEMBER_KEY, APPEAR_KEY, runFind, alongScopeOf, personScope, resolveAt, whichOne, rememberStory, personExpiryTurn, rememberWith, editExpiryRevert, editKeptAppearance, npcBefore, freshPersonExpiries, personExpiriesIn, postPersonExpiryNotices, setRelOn, addNpcStamp, applyFacts, applyFound, castPack, discardRemember, exportNpc, keepRemember, learnName, learnNameOn, learnSaidNames, loreChain, mapActivity, mapInspect, mapNpcs, matchStubLore, maybeSuggest, npcChatEdit, npcClock, npcEnv, offerRemember, prefetchRemember, prepareNpcs, requestLore, retryRemember, toolNpcStamp, ensureAppearanceRebuilds, retryAppearance, appearJobs, decideNpc, fillCandidate, makeOwner, recompose, settleNpc, rewriteStaleGist, splitIntoFeatures };
+export { postExpiryNotices, endEffectNow, undoEffectEnd, effectEndedAt, canEndEffect, endOwner, endsFor, cancelRemember, REMEMBER_KEY, APPEAR_KEY, runFind, alongScopeOf, personScope, resolveAt, whichOne, rememberStory, personExpiryTurn, rememberWith, editExpiryRevert, editKeptAppearance, npcBefore, freshPersonExpiries, personExpiriesIn, setRelOn, addNpcStamp, applyFacts, applyFound, castPack, discardRemember, exportNpc, keepRemember, learnName, learnNameOn, learnSaidNames, loreChain, mapActivity, mapInspect, mapNpcs, matchStubLore, maybeSuggest, npcChatEdit, npcClock, npcEnv, offerRemember, prefetchRemember, prepareNpcs, requestLore, retryRemember, toolNpcStamp, ensureAppearanceRebuilds, retryAppearance, appearJobs, decideNpc, fillCandidate, makeOwner, recompose, settleNpc, rewriteStaleGist, splitIntoFeatures };

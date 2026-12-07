@@ -8,6 +8,21 @@ import { capFirst, handleOf, knows, shownName } from './names.mjs';
 import { importedOwners, isOwnerStamp, readBaselineMap, targetLabel } from './replay.mjs';
 
 export const NPC_EXPIRED_KIND = 'npc_expired';
+/** LD-20 item 7: one notice per turn for everything that ran out, people and places (both lists on it). */
+export const EXPIRED_KIND = 'expired';
+const PLACE_KIND = 'place_expired';
+/** The person items an expiry notice carries ([] for any other message). */
+export const noticePeople = m => {
+    const k = m?.extra?.worldscrawl_notice_kind;
+    return k === NPC_EXPIRED_KIND || k === EXPIRED_KIND ? (m.extra.worldscrawl_notice_people ?? []) : [];
+};
+/** The timed place text items an expiry notice carries ([] for any other message). */
+export const noticePlaces = m => {
+    const k = m?.extra?.worldscrawl_notice_kind;
+    return k === PLACE_KIND || k === EXPIRED_KIND ? (m.extra.worldscrawl_notice_places ?? []) : [];
+};
+/** True for a notice with person expiries on it (a person-only or a combined notice). */
+export const isPersonExpiryNotice = m => m?.extra?.worldscrawl_notice_kind === NPC_EXPIRED_KIND || noticePeople(m).length > 0;
 const isStory = m => !!m && !m.is_user && !m.is_system;
 const stampsOf = m => liveNpcStamps(m, m?.swipe_id ?? 0); // D3: a v1 stamp never expires into a wore-off notice
 const clip = (t, n) => { t = String(t ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
@@ -28,9 +43,16 @@ export function effectWhat(c, intent = '') {
 export function personExpiriesBetween(chat, before, after, clock) {
     const out = [];
     if (!Number.isFinite(after)) return out;
+    // LD-20 item 9: a change ended early (an approved end or End now) never runs out later, so it posts no notice (Q5).
+    const endedAt = new Map();
+    (chat ?? []).forEach(m => { for (const s of stampsOf(m)) if (isOwnerStamp(s) && s.committed?.op === 'end' && s.committed.endsOwner && s.off !== true) {
+        const at = Number(s.start) || 0;
+        if (!endedAt.has(s.committed.endsOwner) || endedAt.get(s.committed.endsOwner) > at) endedAt.set(s.committed.endsOwner, at);
+    } });
     const push = (s, key, msg) => {
         if (!isOwnerStamp(s) || !s.committed || !(s.lasts > 0) || !Number.isFinite(s.start)) return;
         const ends = s.start + s.lasts * 60;
+        if (endedAt.has(s.owner) && endedAt.get(s.owner) < ends) return;
         if (ends > before && ends <= after) out.push({ key, id: s.id, kind: 'appearance', what: effectWhat(s.committed, s.intent), ends, msg });
     };
     (chat ?? []).forEach((m, i) => { for (const s of stampsOf(m)) push(s, `own:${s.owner || s.identity?.owner}`, i); });
@@ -73,8 +95,12 @@ export const changeLabel = it => `the temporary change "${it.what}" on ${it.who 
 
 /** The chat notice text, worded like a place expiry's "[Engine: ...]" line. */
 export function expiryNoticeText(items) {
-    const parts = (items ?? []).map(it => `${it.who}: "${it.what}" ran out.${it.kind === 'appearance' && it.looks ? ` Looks now: ${it.looks}` : ''}`.replace(/\.\.$/, '.'));
-    return `[Engine: ${parts.join(' ')}]`;
+    return `[Engine: ${personNoticeParts(items).join(' ')}]`;
+}
+const personNoticeParts = items => (items ?? []).map(it => `${it.who}: "${it.what}" ran out.${it.kind === 'appearance' && it.looks ? ` Looks now: ${it.looks}` : ''}`.replace(/\.\.$/, '.'));
+/** LD-20 item 7: the combined notice's line: the person parts, then the place parts (`placeParts`: their own sentences). */
+export function expiredNoticeText(people, placeParts = []) {
+    return `[Engine: ${[...personNoticeParts(people), ...(placeParts ?? [])].join(' ')}]`;
 }
 
 /** The narrator's one-time note: who changed back, and what they look like now, so the next reply gets it right
@@ -98,8 +124,7 @@ export function trackerExpiryLines(items) {
 export function noticedExpiries(chat) {
     const out = new Set();
     for (const m of chat ?? []) {
-        const list = m?.extra?.worldscrawl_notice_kind === NPC_EXPIRED_KIND ? m.extra.worldscrawl_notice_people : m?.extra?.worldscrawl_notice_kind === 'place_expired' ? m.extra.worldscrawl_notice_places : null;
-        for (const p of list ?? []) if (p?.key) out.add(`${p.key}@${p.ends}`);
+        for (const p of [...noticePeople(m), ...noticePlaces(m)]) if (p?.key) out.add(`${p.key}@${p.ends}`);
     }
     return out;
 }

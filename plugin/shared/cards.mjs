@@ -6,7 +6,7 @@
 export const ACTIONS = {
     place: { working: ['again', 'discard'], review: ['again', 'edit', 'close', 'scope', 'extra:newroom', 'rewrite', 'approve', 'discard'], failed: ['again', 'discard'], kept: ['edit', 'close', 'save', 'off', 'undo'], off: ['on', 'undo'], info: ['again', 'discard'] },
     // A person change whose rewrite failed keeps Edit and the scope switch: the Change box is how it is asked again.
-    person: { working: ['again', 'discard'], review: ['again', 'edit', 'close', 'scope', 'rewrite', 'approve', 'discard'], failed: ['again', 'edit', 'close', 'scope', 'rewrite', 'discard'], kept: ['edit', 'close', 'save', 'off', 'undo'], off: ['on', 'undo'], info: [] },
+    person: { working: ['again', 'discard'], review: ['again', 'edit', 'close', 'scope', 'rewrite', 'approve', 'discard'], failed: ['again', 'edit', 'close', 'scope', 'rewrite', 'discard'], kept: ['edit', 'close', 'save', 'end', 'unend', 'off', 'undo'], off: ['on', 'undo'], info: [] },
     // A failed rebuild for what the change went back to adds the job card's Check again (the same action and handler).
     expiry: { info: ['cancel', 'again', 'edit', 'close', 'save'] },
     // Approve while it is still preparing saves the card as soon as it is ready (the call in flight, never a second one).
@@ -116,20 +116,27 @@ export function personReview(v) {
 /**
  * A kept person (appearance) change on its message. v: {key, state ('kept'|'off'), text, editing, intent, hasIntent,
  * field ('body'|'outfit' for a one-field change), fields: [{key, label, value, data}]}. Edit opens the same Change: + Body/Outfit editor as the review card.
+ * LD-20 item 9: canEnd (a temporary change still in force) adds End now; endedAt ({time, message}) says where it was ended
+ * early and offers Undo end; endStamp (the end itself, on the message where it was ended) has Undo only.
  */
 export function personKept(v) {
     const state = v.state === 'off' ? 'off' : 'kept';
     // 5A: a one-field kept change (v.field 'body' or 'outfit') names its own field, like the review card.
     const what = v.field === 'body' || v.field === 'outfit' ? v.field : 'body and outfit';
-    const actions = state === 'off'
+    const notes = v.endedAt ? [{ text: `Ended at ${v.endedAt.time} (message #${v.endedAt.message})`, tone: 'scope', cls: 'worldscrawl_npc_ended' }] : [];
+    const actions = v.endStamp
+        ? [act('undo', 'Take the end back: the change is in force again until it runs out', true)]
+        : state === 'off'
         ? [act('on', 'Use this change again', true), act('undo', 'Remove this change (deleting the message does the same)', true)]
         : [v.editing ? act('close', 'Forget the edits') : act('edit', `Change the words or the ${what} text of this change`),
             v.editing ? act('save', `Keep the ${what} exactly as typed (or ask again for an edited Change line)`, true) : null,
+            v.canEnd && !v.endedAt ? act('end', 'Stop this temporary change now; it stays in force before this point', true) : null,
+            v.endedAt ? act('unend', 'Take the early end back: the change runs until its own end', true) : null,
             act('off', 'Keep the change here but stop using it', true),
             act('undo', 'Remove this change (deleting the message does the same)', true)];
     return {
         key: v.key, type: 'person', state, pending: false, cls: 'worldscrawl_npcchange',
-        title: v.text, summary: [], notes: [], panel: null,
+        title: v.text, summary: [], notes, panel: null,
         editor: v.editing ? { key: v.key, intent: v.hasIntent === false ? null : { label: 'Change:', value: v.intent ?? '', cls: 'worldscrawl_npc_intent' }, fields: v.fields ?? [] } : null,
         actions: within('person', state, actions),
     };
