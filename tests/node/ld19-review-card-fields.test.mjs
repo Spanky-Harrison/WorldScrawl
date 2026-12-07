@@ -85,7 +85,8 @@ test('QA 17: the temporary gnoll full rewrite card lists Notes, Outfit note, Loo
     const height = rowText(el, 'Height (for now)');
     assert.match(height, /71 in/); assert.match(height, /72 in/);
     const features = rowText(el, 'Features (for now)');
-    assert.match(features, /two thick copper braids/); assert.match(features, /coarse mane of copper fur/);
+    assert.match(features, /hair: two thick copper braids/); assert.match(features, /hair: coarse mane of copper fur/);
+    assert.match(features, /eyes: pale grey/); assert.match(features, /eyes: piercing yellow/);
     const marks = rowText(el, 'Marks (for now)');
     assert.match(marks, /faded anchor tattoo/); assert.match(marks, /through the fur of her brow/);
 });
@@ -163,6 +164,25 @@ for (const [name, item, label, after] of [
     });
 }
 
+test('a lasting build set shows the Build row with its build detail', async () => {
+    const { c } = boot();
+    await track(0, { id: 'hesk', action: 'appearance', op: 'set', target: 'build', text: 'lean' });
+    const el = card(draw());
+    const t = rowText(el, 'Build');
+    assert.match(t, /heavy, raw-boned, broad through the shoulders/);
+    assert.match(t, /lean, raw-boned, broad through the shoulders/);
+    assert.ok(summaryOf(el).includes('Hesk: build changed'), JSON.stringify(summaryOf(el)));
+});
+
+test('the Cast pane review card editor also offers boxes only for Notes, Outfit note and Looks', async () => {
+    const { c } = boot();
+    await track(0, gnoll());
+    const play = npcPlayState(c.chat, [rec()], { clock: () => ({ elapsed: 0 }) }).find(n => n.id === 'hesk');
+    const x = play.stamps.find(s => s.candidate === 'review');
+    const built = stampCard(x, { who: 'Hesk', editing: true, play });
+    assert.deepEqual(built.desc.editor.fields.map(f => f.data.field), ['body', 'outfit', 'looks']);
+});
+
 test('a one-target change names its target and every other row it changed', async () => {
     const { c } = boot();
     await track(0, { id: 'hesk', action: 'appearance', op: 'set', target: 'hair', text: 'soaked and plastered', lasts: '2h' });
@@ -207,4 +227,34 @@ test('a lasting full rewrite proposed under an active temporary gnoll: lasting r
         'Notes (for now)', 'Outfit note (for now)', 'Looks (for now)', 'Height (for now)', 'Features (for now)', 'Marks (for now)']);
     // The summary names each changed row once (the lasting and for-now rows of one field share a bullet).
     assert.deepEqual(summaryOf(el), ['Hesk: Notes rewritten', 'Hesk: Outfit note rewritten', 'Hesk: Looks rewritten', 'Hesk: Height rewritten', 'Hesk: Features rewritten', 'Hesk: Marks rewritten']);
+});
+
+// ------------------------------------------------------------------ LD-19 addition: card-shown model calls in the Activity log
+const callsOn = (c, i) => Object.values(c.chat[i].extra.worldscrawl_calls ?? {}).flat();
+test('the appearance full rewrite call is logged in the Activity log: ok with the answer, on the card\'s message', async () => {
+    const { c } = boot();
+    await track(0, gnoll());
+    const full = callsOn(c, 0).filter(n => n.kind === 'appearance full');
+    assert.equal(full.length, 1, JSON.stringify(callsOn(c, 0)));
+    assert.equal(full[0].status, 'ok');
+    assert.match(full[0].answer ?? '', /gnoll/);
+});
+
+test('a failed appearance full rewrite is logged as failed with the reason; its retry merges into one entry', async () => {
+    const { c } = boot(() => 'I cannot do that.');
+    await track(0, gnoll());
+    const full = callsOn(c, 0).filter(n => n.kind === 'appearance full');
+    assert.equal(full.length, 1, JSON.stringify(callsOn(c, 0)));
+    assert.equal(full[0].status, 'failed');
+    assert.ok(full[0].reason, 'a reason');
+    assert.equal(ownerOn(c).candidate.phase, 'failed');
+});
+
+test('a model error on the appearance full rewrite is logged once as failed', async () => {
+    const { c } = boot(() => { throw new Error('backend down'); });
+    await track(0, gnoll());
+    const full = callsOn(c, 0).filter(n => n.kind === 'appearance full');
+    assert.equal(full.length, 1, JSON.stringify(callsOn(c, 0)));
+    assert.equal(full[0].status, 'failed');
+    assert.match(full[0].reason ?? '', /backend down/);
 });
