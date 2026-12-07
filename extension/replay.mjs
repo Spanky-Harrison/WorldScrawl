@@ -72,20 +72,30 @@ export function reviewFields(c, { all = false } = {}) {
     const sameKey = c.liveKey === c.lastingKey;
     const out = [];
     const text = (v, f) => String(f[2](v) ?? '');
+    // The unresolved fallback ("(before unresolved)") is for the three text rows only, as before LD-19. The other rows
+    // compare against the lasting before, and only when it is resolved: if no before resolves, they are not shown as changed.
+    const textRow = row => EDITOR_FIELDS.includes(row[0]);
     const add = (row, before, afterPreview, beforePreview, suffix) => {
-        const b = text(beforePreview, row), a = text(afterPreview, row);
-        const changed = !!before?.unresolved || b !== a;
+        const a = text(afterPreview, row);
+        let b = text(beforePreview, row), changed, unresolvedLabel = false;
+        if (textRow(row)) {
+            changed = !!before?.unresolved || b !== a;
+            unresolvedLabel = !!before?.unresolved;
+        } else if (before?.unresolved) {
+            b = text(lb, row);
+            changed = !lb?.unresolved && b !== a;
+        } else changed = b !== a;
         if (!changed && !all) return;
-        out.push({ field: row[0], part: afterPreview === c.livePreview ? 'live' : 'lasting', label: `${row[1]}${suffix}${before?.unresolved ? ' (before unresolved)' : ''}`, before: b, after: a, changed });
+        out.push({ field: row[0], part: afterPreview === c.livePreview ? 'live' : 'lasting', label: `${row[1]}${suffix}${unresolvedLabel ? ' (before unresolved)' : ''}`, before: b, after: a, changed });
     };
-    const changedIn = (before, after) => !!before?.unresolved || REVIEW_ROWS.some(f => text(before, f) !== text(after, f));
+    const changedIn = (before, after) => REVIEW_ROWS.some(f => textRow(f)
+        ? (!!before?.unresolved || text(before, f) !== text(after, f))
+        : (!before?.unresolved && text(before, f) !== text(after, f)) || (before?.unresolved && !lb?.unresolved && text(lb, f) !== text(after, f)));
     const lastingChanges = changedIn(lb, c.lastingPreview);
     const liveChanges = !sameKey && changedIn(vb, c.livePreview);
     const lastSuffix = liveChanges ? ' (lasting)' : '';
-    // An unresolved before is shown for the three text rows, as before; other rows only when they hold something.
-    const rowsFor = (before, after) => REVIEW_ROWS.filter(f => !before?.unresolved || EDITOR_FIELDS.includes(f[0]) || text(before, f) || text(after, f));
-    if (lastingChanges || (all && !liveChanges)) for (const f of rowsFor(lb, c.lastingPreview)) add(f, lb, c.lastingPreview, lb, lastSuffix);
-    if (liveChanges) for (const f of rowsFor(vb, c.livePreview)) add(f, vb, c.livePreview, vb, ' (for now)');
+    if (lastingChanges || (all && !liveChanges)) for (const f of REVIEW_ROWS) add(f, lb, c.lastingPreview, lb, lastSuffix);
+    if (liveChanges) for (const f of REVIEW_ROWS) add(f, vb, c.livePreview, vb, ' (for now)');
     return out;
 }
 
