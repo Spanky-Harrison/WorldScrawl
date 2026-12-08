@@ -36,29 +36,66 @@ export function targetLabel(target) {
     return tail.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
 }
 
+/** Where a mark is, for reading: its zone ids (a model-written mark has plain words in `where` instead). Same as the Cast resolved view. */
+const markWhere = m => (Array.isArray(m?.at) && m.at.length ? m.at.join(', ') : String(m?.where ?? ''));
+const itemText = x => [x.color, x.material, x.garment ?? x.text].filter(Boolean).join(' ') + (x.note ? ` (${x.note})` : '') + (x.where ? ` ${x.where}` : '');
 /**
- * The rows an appearance review should show: the target this owner changes.
- * A temporary change leaves the lasting result alone, so it shows as "for now" only.
+ * The rows a person review card diffs, in the Cast resolved view's order: [row key, label, text of a preview].
+ * The preview is a packed composed result ({body, outfit, looks, appearance, worn, carried}).
+ */
+export const REVIEW_ROWS = [
+    ['body', 'Notes', v => v?.body ?? ''],
+    ['outfit', 'Outfit note', v => v?.outfit ?? ''],
+    ['looks', 'Looks', v => v?.looks ?? ''],
+    ['age', 'Age', v => v?.appearance?.age ?? ''],
+    ['size', 'Size', v => v?.appearance?.size ?? ''],
+    ['height', 'Height', v => (v?.appearance?.height != null && v.appearance.height !== '' ? `${v.appearance.height} in` : '')],
+    ['build', 'Build', v => [v?.appearance?.build, v?.appearance?.build_detail].filter(Boolean).join(', ')],
+    ['gait', 'Gait', v => v?.appearance?.gait ?? ''],
+    ['features', 'Features', v => Object.entries(v?.appearance?.features ?? {}).map(([k, x]) => `${k}: ${typeof x === 'string' ? x : x?.text ?? ''}`).join('; ')],
+    ['marks', 'Marks', v => (v?.appearance?.marks ?? []).map(m => `${m.text}${markWhere(m) ? ` (${markWhere(m)})` : ''}`).join('; ')],
+    ['worn', 'Worn', v => (v?.worn ?? []).map(itemText).join('; ')],
+    ['carried', 'Carried', v => (v?.carried ?? []).map(itemText).join('; ')],
+];
+/** The rows the in-card editor can edit (Approve edited writes Notes and the outfit note only). */
+export const EDITOR_FIELDS = ['body', 'outfit', 'looks'];
+
+/**
+ * The rows an appearance review should show: every row of the resolved appearance and outfit that differs between
+ * how the person is now (before) and the proposal (after), read from the candidate's own before/after previews.
+ * A temporary change leaves the lasting result alone, so it shows as "for now" only. With `all`, unchanged rows
+ * come too (the panel hides them behind "Show unchanged").
  */
 export function reviewFields(c, { all = false } = {}) {
     if (!c?.lastingPreview || !c?.livePreview) return [];
     const lb = c.lastingBefore || {}, vb = c.liveBefore || {};
     const sameKey = c.liveKey === c.lastingKey;
     const out = [];
-    const fields = c.reviewTargets ?? ['body', 'outfit', 'looks'];
-    const add = (field, name, before, after, suffix) => {
-        const b = before?.[field] || '', a = after?.[field] || '';
-        const changed = !!before?.unresolved || b !== a;
+    const text = (v, f) => String(f[2](v) ?? '');
+    // The unresolved fallback ("(before unresolved)") is for the three text rows only, as before LD-19. The other rows
+    // compare against the lasting before, and only when it is resolved: if no before resolves, they are not shown as changed.
+    const textRow = row => EDITOR_FIELDS.includes(row[0]);
+    const add = (row, before, afterPreview, beforePreview, suffix) => {
+        const a = text(afterPreview, row);
+        let b = text(beforePreview, row), changed, unresolvedLabel = false;
+        if (textRow(row)) {
+            changed = !!before?.unresolved || b !== a;
+            unresolvedLabel = !!before?.unresolved;
+        } else if (before?.unresolved) {
+            b = text(lb, row);
+            changed = !lb?.unresolved && b !== a;
+        } else changed = b !== a;
         if (!changed && !all) return;
-        out.push({ field, part: after === c.livePreview ? 'live' : 'lasting', label: `${name}${suffix}${before?.unresolved ? ' (before unresolved)' : ''}`, before: b, after: a, changed });
+        out.push({ field: row[0], part: afterPreview === c.livePreview ? 'live' : 'lasting', label: `${row[1]}${suffix}${unresolvedLabel ? ' (before unresolved)' : ''}`, before: b, after: a, changed });
     };
-    const changedIn = (before, after, keys) => !!before?.unresolved || keys.some(f => (before?.[f] || '') !== (after?.[f] || ''));
-    const lastingChanges = changedIn(lb, c.lastingPreview, fields);
-    const liveChanges = !sameKey && changedIn(vb, c.livePreview, fields);
+    const changedIn = (before, after) => REVIEW_ROWS.some(f => textRow(f)
+        ? (!!before?.unresolved || text(before, f) !== text(after, f))
+        : (!before?.unresolved && text(before, f) !== text(after, f)) || (before?.unresolved && !lb?.unresolved && text(lb, f) !== text(after, f)));
+    const lastingChanges = changedIn(lb, c.lastingPreview);
+    const liveChanges = !sameKey && changedIn(vb, c.livePreview);
     const lastSuffix = liveChanges ? ' (lasting)' : '';
-    const labelOf = f => (f === 'looks' ? 'Looks' : f === 'body' ? 'Notes' : f === 'outfit' ? 'Outfit note' : targetLabel(c.target || f));
-    if (lastingChanges || (all && !liveChanges)) for (const f of fields) add(f, labelOf(f), lb, c.lastingPreview, lastSuffix);
-    if (liveChanges) for (const f of fields) add(f, labelOf(f), vb, c.livePreview, ' (for now)');
+    if (lastingChanges || (all && !liveChanges)) for (const f of REVIEW_ROWS) add(f, lb, c.lastingPreview, lb, lastSuffix);
+    if (liveChanges) for (const f of REVIEW_ROWS) add(f, vb, c.livePreview, vb, ' (for now)');
     return out;
 }
 

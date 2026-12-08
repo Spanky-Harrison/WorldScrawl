@@ -140,8 +140,12 @@ function exhausted(chat, npc, key, part) {
  * read(raw) -> {ok: true, ...} or {kind, reason}; returns the first ok read, else {ok: false, kind, reason} of the last try.
  */
 /** `timeout` null: the "Model call timeout" setting (dig.mjs); 0: no timer. */
-export async function askTried(kind, args, { timeout = null, read, note = false, at, cancelKey = null } = {}) {
+export async function askTried(kind, args, { timeout = null, read, note = true, at, cancelKey = null } = {}) {
     let last = { kind: 'malformed', reason: 'no answer' };
+    // LD-19: these card-shown calls are logged in the Activity log like every other model call (ok with the answer, failed with
+    // the reason), on message `at`. gen notes the request itself (ok, error, timeout, cancel, empty); an answer gen noted ok but that could not be read is marked
+    // failed here with why.
+    const unusable = async r => { if (note) (await model()).markLast(at, kind, 'failed', r?.reason || 'the answer was not usable'); };
     for (let attempt = 0; attempt < APPEARANCE_TRIES; attempt++) {
         let raw, ms = timeout;
         try {
@@ -150,19 +154,24 @@ export async function askTried(kind, args, { timeout = null, read, note = false,
             raw = await gen(kind, args, { retry: attempt > 0, note, timeout: ms, at, cancelKey, shown: 'card' }); // its rebuild shows on a card (withWork / beginWork)
         } catch (e) {
             // A timeout or a cancel ends it: a model too slow for one try is too slow for the next (which would also queue behind it).
-            if (e?.code === 'timeout') return { ok: false, kind: 'timeout', reason: `The model didn't answer within ${timeoutText(e.ms ?? ms)} (timed out).` };
-            if (e?.code === 'cancelled') return { ok: false, kind: 'cancelled', reason: 'You cancelled the request.' };
+            if (e?.code === 'timeout') {
+                return { ok: false, kind: 'timeout', reason: `The model didn't answer within ${timeoutText(e.ms ?? ms)} (timed out).` };
+            }
+            if (e?.code === 'cancelled') {
+                return { ok: false, kind: 'cancelled', reason: 'You cancelled the request.' };
+            }
             last = { kind: 'application', reason: e?.message || String(e) }; continue;
         }
         const r = read(raw);
         if (r?.ok) return r;
+        await unusable(r);
         last = r ?? last;
     }
     return { ok: false, ...last };
 }
 
 /** A set on appearance.notes with no explicit text: one light-edit call, notes-only, with the keep check. */
-async function askLightNotes(name, baseline, ops, timeout, cancelKey = null) {
+async function askLightNotes(name, baseline, ops, timeout, cancelKey = null, at = null) {
     const baseObj = appearanceBaseOf(baseline);
     const mapped = (ops ?? []).map(o => ownerToOp(o) || o).filter(Boolean);
     const prior = mapped.filter(o => !(o.op === 'set' && (o.target === 'appearance.notes' || o.target === 'body') && !String(o.text ?? '').trim()));
@@ -177,7 +186,7 @@ async function askLightNotes(name, baseline, ops, timeout, cancelKey = null) {
         prompt: maskForModel(P('npc.appearance_edit_light', { name: name || 'them', base: baseNotes, intents }) + (retry ? `\n${P('npc.appearance_edit_light_retry')}` : '')),
         systemPrompt: P('npc.appearance_edit_light_system', { reply: baseReply('json'), rules: P('npc.appearance_rules') }),
         responseLength: 500,
-    }, { timeout, cancelKey, read: raw => {
+    }, { timeout, cancelKey, at, read: raw => {
         const classified = classifyAppearanceReply(raw, ['body']);
         if (classified.kind !== 'ok') return classified;
         const notes = String(classified.answer?.notes ?? classified.answer?.body ?? '').trim();
@@ -244,7 +253,7 @@ export async function fillCandidate(chat, identity, { baseline, name, elapsed = 
         const cacheKey = asked.key || fullSetKey((ops ?? []).map(o => ownerToOp(o) || o).filter(Boolean)) || key;
         writeCompose(found.msg, found.stamp.swipe ?? 0, { npc: identity.npc, kind: 'full', key: cacheKey, inputsKey: cacheKey, appearance: asked.appearance, result: asked.appearance, outfit: asked.outfit });
     };
-    const askOps = async (ops, key) => isFull(ops) ? askFull(name, appearanceBaseOf(base), timeout, ops, composeRecords(chat)) : askLightNotes(name, base, ops, timeout);
+    const askOps = async (ops, key) => isFull(ops) ? askFull(name, appearanceBaseOf(base), timeout, ops, composeRecords(chat), null, found.index) : askLightNotes(name, base, ops, timeout, null, found.index);
     const afterAsk = (asked, ops, key) => {
         const view = textOf(base, ops, composeRecords(chat), elapsed);
         return view.unresolved ? packAsked(asked, key) : view;
@@ -554,7 +563,7 @@ export function beginCandidate(stamp, msg) {
  * After the surviving set changes, store a compose record for an unknown combination.
  * Does not create an owner. A known key is left alone.
  */
-async function askFull(name, baseline, timeout, ops = [], records = [], cancelKey = null) {
+async function askFull(name, baseline, timeout, ops = [], records = [], cancelKey = null, at = null) {
     const { baseReply } = await model();
     const mapped = (ops ?? []).map(o => ownerToOp(o) || o).filter(o => o && o.op === 'full');
     const baseObj = appearanceBaseOf(baseline);
@@ -573,7 +582,7 @@ async function askFull(name, baseline, timeout, ops = [], records = [], cancelKe
         prompt: maskForModel(P('npc.appearance_rebuild', { name: name || 'them', fields: 'appearance', base, intents: ['full-scope rewrite'].concat(stage.list.map(fullChangeText).filter(Boolean)).join(String.fromCharCode(10)), reply: baseReply('json') })),
         systemPrompt: P('npc.appearance_rebuild_system', { reply: baseReply('json'), fields: 'appearance', rules: P('npc.appearance_rules') }),
         responseLength: 800,
-    }, { timeout, cancelKey, read: raw => {
+    }, { timeout, cancelKey, at, read: raw => {
         const classified = classifyFullReply(raw);
         if (classified.kind !== 'ok') return classified;
         return { ok: true, appearance: classified.answer, outfit: classified.outfit };
@@ -595,7 +604,7 @@ export async function recompose(chat, { npc, at = null, baseline, name, elapsed,
     if (exhausted(chat, npc, view.key || key, 'fields')) return { ok: false, key: view.key || key, error: 'failed', skipped: true, msg };
     const isFull = (ops ?? []).some(o => (ownerToOp(o) || o)?.op === 'full');
     const cancelKey = noTimeout ? rebuildKey(npc, view.key || key) : null;
-    const asked = await withWork(msg, { id: npc, npc, key: view.key || key, part: 'fields', name: name || '', ...(cancelKey ? { cancelKey } : {}) }, () => isFull ? askFull(name, base, noTimeout ? 0 : timeout, ops, records, cancelKey) : askLightNotes(name, base, ops, noTimeout ? 0 : timeout, cancelKey));
+    const asked = await withWork(msg, { id: npc, npc, key: view.key || key, part: 'fields', name: name || '', ...(cancelKey ? { cancelKey } : {}) }, () => isFull ? askFull(name, base, noTimeout ? 0 : timeout, ops, records, cancelKey, chat.indexOf(msg)) : askLightNotes(name, base, ops, noTimeout ? 0 : timeout, cancelKey, chat.indexOf(msg)));
     if (!asked.ok) {
         setJob(msg, hostSwipe, { npc, key: view.key || key, part: 'fields', name: name || '', status: 'failed', kind: asked.kind || 'malformed', reason: asked.reason || 'the answer was not usable' });
         return { ok: false, key: view.key || key, error: asked.reason, msg };

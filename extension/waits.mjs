@@ -19,7 +19,7 @@ import { lastUserIndex, partyText } from './movement.mjs';
 import { PLACE_EXPIRED_KIND, drawDiff, expiryView, roomExpiryKeys, textExpiryKey, failedFor, isPlaceExpiry, liveDiff, openForms, patchesOn, previewOps, refreshChangeStatus, swipeOf } from './patches.mjs';
 import { APPEAR_KEY, REMEMBER_KEY, abandonStuckAppearance, appearJobs, applyFacts, castPack, exportNpc, npcBefore, npcClock, personExpiriesIn, personExpiryTurn, prefetchRemember } from './scene.mjs';
 import { NPC_EXPIRED_KIND, changeLabel } from './npcexpiry.mjs';
-import { reviewFields } from './replay.mjs';
+import { EDITOR_FIELDS, reviewFields } from './replay.mjs';
 import { placeExpiryTurn } from './placerevert.mjs';
 import { busyLines, onCallChange, onWorkChange, workingOn } from './work.mjs';
 import { placeName, prefetchSchedule, scheduleErrors, scheduleFields, scheduleView, scheduleWarnings } from './schedulepick.mjs';
@@ -249,7 +249,8 @@ function personCardEl(msg, s, who) {
     const scoped = !!c && c.kind !== 'baseline' && s.kind !== 'baseline';
     const editing = !!editLib()?.editorOpen(key);
     // The editor edits exactly the panel's changed rows (a body-only change edits only Body); Approve edited keeps this text.
-    const fields = editing && phase === 'review' ? rows.map(r => ({ key: `${r.part}.${r.field}`, label: r.label, value: (r.part === 'live' ? c.livePreview : c.lastingPreview)?.[r.field] ?? '', cls: 'worldscrawl_npc_text', data: { part: r.part, field: r.field } })) : [];
+    // Only the text rows Approve edited can write (Notes, Outfit note, Looks) get a box; the other rows are shown, not edited.
+    const fields = editing && phase === 'review' ? rows.filter(r => EDITOR_FIELDS.includes(r.field)).map(r => ({ key: `${r.part}.${r.field}`, label: r.label, value: (r.part === 'live' ? c.livePreview : c.lastingPreview)?.[r.field] ?? '', cls: 'worldscrawl_npc_text', data: { part: r.part, field: r.field } })) : [];
     // 4-G: one card per person per field: a one-field change is titled with its field and its panel shows that field.
     const field = scoped ? C.personField(c.fields, c.target || s.target) : '';
     const panelRows = phase === 'review' ? reviewFields(c, { all: true }) : [];
