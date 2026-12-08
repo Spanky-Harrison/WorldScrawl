@@ -163,7 +163,7 @@ for (const [way, run] of Object.entries(WAYS)) {
         const r = c.chat[g.reply];
         assert.equal(loc(r), SQUARE, 'the reply carries the move');
         assert.deepEqual(r.extra.worldscrawl_expiry_narrated, { from: BOOTH, to: SQUARE });
-        assert.equal(count(c, 'npc_expired'), 1); assert.equal(count(c, 'place_expired'), 1);
+        assert.equal(count(c, 'expired'), 1); assert.equal(count(c, 'npc_expired') + count(c, 'place_expired'), 0);
         assert.equal(count(c, 'missing'), 0, 'told, so no plain notice');
         const p = turnPlayerIndex(c.chat.slice(0, g.reply));
         assert.ok(p >= 0 && c.chat[p].extra.worldscrawl_npc_ready, 'the person check ran on the player\'s line');
@@ -176,7 +176,7 @@ for (const [way, run] of Object.entries(WAYS)) {
         assert.equal(G.gens.length, 1, kinds(c).join(' > '));
         const [g] = G.gens;
         assert.equal(count(c, 'missing'), 1, `one "passage seals" notice: ${kinds(c).join(' > ')}`);
-        assert.equal(count(c, 'npc_expired'), 1, kinds(c).join(' > ')); assert.equal(count(c, 'place_expired'), 1);
+        assert.equal(count(c, 'expired'), 1, kinds(c).join(' > ')); assert.equal(count(c, 'npc_expired') + count(c, 'place_expired'), 0);
         assert.doesNotMatch(g.facts, ENDS);
         assert.match(g.facts, /Current location: Village Square/);
         const p = c.chat.findIndex(m => m.is_user && /2h|2 hours/.test(m.mes));
@@ -200,7 +200,7 @@ test('a /hide\'d line after the player\'s line: the turn is still the player\'s 
     const w = user('I wait two hours.'); w.extra.worldscrawl_wait = { seconds: 7200, label: '2 hours' }; w.extra.worldscrawl_engine = true;
     c.chat.push(w, { ...user('(an aside I hid)'), is_system: true });
     await stGenerate('normal'); await settle(800);
-    assert.equal(count(c, 'npc_expired'), 1, kinds(c).join(' > ')); assert.equal(count(c, 'place_expired'), 1);
+    assert.equal(count(c, 'expired'), 1, kinds(c).join(' > ')); assert.equal(count(c, 'npc_expired') + count(c, 'place_expired'), 0);
     assert.ok(w.extra.worldscrawl_npc_ready);
     assert.ok(!c.chat[3].extra.worldscrawl_npc_ready, 'not the hidden one');
 });
@@ -280,7 +280,7 @@ test('a group chat, /ws-wait with Narrate expiries on: only the first member\'s 
     assert.equal(G.gens.filter(g => ENDS.test(g.facts)).length, 1, 'exactly one tells the stall ending');
     assert.match(G.gens[0].facts, ENDS);
     assert.equal(loc(c.chat[G.gens[0].reply]), SQUARE);
-    assert.equal(count(c, 'npc_expired'), 1); assert.equal(count(c, 'place_expired'), 1);
+    assert.equal(count(c, 'expired'), 1); assert.equal(count(c, 'npc_expired') + count(c, 'place_expired'), 0);
     assert.deepEqual(failedNotes(c), []);
 });
 test('a group chat, a kept narrator wait: exactly one member (the last speaker) tells it', async () => {

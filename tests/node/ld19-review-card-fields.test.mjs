@@ -211,7 +211,9 @@ test('a proposal that changes nothing at all is still dropped as no change', asy
 
 // ------------------------------------------------------------------ lasting and temporary layers on one card
 const TAUR = { appearance: { gist: 'a dragon-taur, scaled and winged', notes: 'a dragon from the waist down, six legs, a long tail', height: 96, features: { hair: 'copper braids' } }, outfit: { note: 'scale barding' } };
-test('a lasting full rewrite proposed under an active temporary gnoll: lasting rows and for-now rows, each with its own changed fields', async () => {
+// LD-20 item 8 (intended change): the card compares the live view before and with the change, so the separate "(lasting)"
+// and "(for now)" rows of a lasting change under a temporary layer are one set of plain rows.
+test('a lasting full rewrite proposed under an active temporary gnoll: one set of plain rows, from the live view', async () => {
     const { c } = boot(p => JSON.stringify(/dragon-taur/.test(p.split('Reply with')[0]) ? TAUR : GNOLL));
     await track(0, gnoll({ lasts: '10m' }));
     const g = ownerOn(c);
@@ -223,9 +225,8 @@ test('a lasting full rewrite proposed under an active temporary gnoll: lasting r
     const doc = draw();
     const el = doc.querySelectorAll('.mes').find(m => m.getAttribute('mesid') === '1').querySelector('.worldscrawl_npcpending');
     const labels = panelLabels(el);
-    assert.deepEqual(labels, ['Notes (lasting)', 'Outfit note (lasting)', 'Looks (lasting)', 'Height (lasting)', 'Features (lasting)',
-        'Notes (for now)', 'Outfit note (for now)', 'Looks (for now)', 'Height (for now)', 'Features (for now)', 'Marks (for now)']);
-    // The summary names each changed row once (the lasting and for-now rows of one field share a bullet).
+    assert.deepEqual(labels, ['Notes', 'Outfit note', 'Looks', 'Height', 'Features', 'Marks']);
+    // The summary names each changed row once.
     assert.deepEqual(summaryOf(el), ['Hesk: Notes rewritten', 'Hesk: Outfit note rewritten', 'Hesk: Looks rewritten', 'Hesk: Height rewritten', 'Hesk: Features rewritten', 'Hesk: Marks rewritten']);
 });
 
@@ -304,8 +305,10 @@ test('an unresolved live before under a resolved lasting before: other rows comp
     assert.equal(o.candidate.lastingBefore.unresolved, false);
     const el = pendingOn(draw(), 1);
     const labels = panelLabels(el);
-    assert.ok(labels.includes('Height (lasting)'), JSON.stringify(labels));
+    // LD-20 item 8 (intended change): the row is the live row, plain-labelled (no "(lasting)").
+    assert.ok(labels.includes('Height'), JSON.stringify(labels));
+    assert.ok(!labels.some(l => /\(lasting\)/.test(l)), JSON.stringify(labels));
     assert.ok(!labels.some(l => /^(Age|Size|Build|Gait|Features|Marks|Worn|Carried)/.test(l)), JSON.stringify(labels));
-    assert.match(rowText(el, 'Height (lasting)'), /71 in/);
-    assert.match(rowText(el, 'Height (lasting)'), /75 in/);
+    assert.match(rowText(el, 'Height'), /71 in/);
+    assert.match(rowText(el, 'Height'), /75 in/);
 });

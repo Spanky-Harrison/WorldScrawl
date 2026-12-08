@@ -1229,7 +1229,7 @@ test('[find] the landlady behind the bar reaches Hesk; "the guard captain" never
 const { waitFacts, keepWait, editKeptWait } = await import('../../extension/waits.mjs');
 const { onStorySwipe } = await import('../../extension/discovery.mjs');
 const { calendarLib, chatElapsed, clockAt } = await import('../../extension/clock.mjs');
-const { NPC_EXPIRED_KIND } = await import('../../extension/npcexpiry.mjs');
+const { EXPIRED_KIND } = await import('../../extension/npcexpiry.mjs');
 const { callNotes } = await import('../../extension/calllog.mjs');
 const ROOM = { address: 'riverton:drowned_rat/bar', name: 'Bar', display_name: 'Bar', description: '', exits: [] };
 function bootAt(time = '16:20', cast = [LANDLADY]) {
@@ -1310,15 +1310,15 @@ test('a person expiry crossed by a wait: the wait summary names her, one engine 
     assert.match(wf, /these wore off and no longer hold: The landlady: "turned into a gnoll"\./, 'the narrator gets what the player knows her as');
     assert.match(wf, /Describe the people as they are now/);
     // A: one notice, like a place expiry's [Engine: ...] line, never twice.
-    const posted = await scene.postPersonExpiryNotices();
+    const posted = await scene.postExpiryNotices();
     assert.ok(posted);
     const notice = c.chat.at(-1);
     assert.equal(notice.is_system, true);
     assert.equal(notice.extra.worldscrawl_notice, true);
-    assert.equal(notice.extra.worldscrawl_notice_kind, NPC_EXPIRED_KIND);
+    assert.equal(notice.extra.worldscrawl_notice_kind, EXPIRED_KIND);
     assert.match(notice.mes, /Looks now: a sturdy landlady with copper braids/);
-    assert.equal(await scene.postPersonExpiryNotices(), null, 'already announced');
-    assert.equal(c.chat.filter(m => m.extra?.worldscrawl_notice_kind === NPC_EXPIRED_KIND).length, 1);
+    assert.equal(await scene.postExpiryNotices(), null, 'already announced');
+    assert.equal(c.chat.filter(m => m.extra?.worldscrawl_notice_kind === EXPIRED_KIND).length, 1);
     // B: the narrator's facts say who changed back and how she looks now.
     await scene.applyFacts();
     const text = facts.at(-1);
@@ -1379,7 +1379,7 @@ test('the expiry notice Edit: Body/Outfit boxes like the person card, Approve ed
     const user = userMsg('[wait] 2h');
     c.chat.push(user);
     await bracketIntent(user, parseBracket(user.mes));
-    await scene.postPersonExpiryNotices();
+    await scene.postExpiryNotices();
     const at = c.chat.length - 1;
     const doc = makeDoc();
     globalThis.document = doc;
@@ -1462,7 +1462,7 @@ test('person expiry stale: a notice deleted or swiped after the card was drawn s
     const user = userMsg('[wait] 2h');
     c.chat.push(user);
     await bracketIntent(user, parseBracket(user.mes));
-    await scene.postPersonExpiryNotices();
+    await scene.postExpiryNotices();
     const at = c.chat.length - 1, notice = c.chat[at];
     const doc = makeDoc();
     globalThis.document = doc;
@@ -1533,11 +1533,11 @@ test('re-timing a kept wait rechecks person expiries too; a tracker fact with a 
     model(c, prompts);
     await applyTrackerResult(0, readTrackerAnswer('{"place": null, "people": [], "wait": {"duration": "30m", "until": "", "sleep": false, "reason": "a short rest"}}'));
     assert.equal(await keepWait(0), '');
-    assert.equal(c.chat.some(m => m.extra?.worldscrawl_notice_kind === NPC_EXPIRED_KIND), false, 'nothing ran out in 30 minutes');
+    assert.equal(c.chat.some(m => m.extra?.worldscrawl_notice_kind === EXPIRED_KIND), false, 'nothing ran out in 30 minutes');
     const longer = await editKeptWait(0, '2h');
     assert.ok(longer.crossed.some(g => /"turned into a gnoll" on Hesk/.test(g.note)), JSON.stringify(longer.crossed));
     assert.equal(longer.crossed.some(g => /split lip/.test(g.note)), false);
-    assert.ok(c.chat.some(m => m.extra?.worldscrawl_notice_kind === NPC_EXPIRED_KIND), 'the re-timed wait posts the notice');
+    assert.ok(c.chat.some(m => m.extra?.worldscrawl_notice_kind === EXPIRED_KIND), 'the re-timed wait posts the notice');
     c.chat.splice(1);
     const shorter = await editKeptWait(0, '30m');
     assert.ok(shorter.uncrossed.some(g => /"turned into a gnoll" on Hesk/.test(g.note)));

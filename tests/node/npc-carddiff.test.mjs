@@ -9,13 +9,13 @@ const HESK_BODY = 'A tall, raw-boned woman in her late forties. Her face is weat
 const GNOLL_BODY = 'A tall, raw-boned gnoll in her late forties. Her muzzle is weathered and freckled.';
 const OUTFIT = "Widow's black wool under a stained leather apron.";
 
-function cand({ lastingBefore, lastingPreview, liveBefore, livePreview, sameKey = false }) {
-    return { lastingBefore, lastingPreview, liveBefore, livePreview, lastingKey: 'L', liveKey: sameKey ? 'L' : 'V' };
+function cand({ lastingBefore, lastingPreview, liveBefore, livePreview, sameKey = false, lasts = null }) {
+    return { lastingBefore, lastingPreview, liveBefore, livePreview, lastingKey: 'L', liveKey: sameKey ? 'L' : 'V', proposedLasts: lasts };
 }
 
 test('a temporary transformation shows only Notes (for now), not the unchanged lasting fields or outfit', () => {
     const base = { body: HESK_BODY, outfit: OUTFIT };
-    const rows = reviewFields(cand({ lastingBefore: base, lastingPreview: base, liveBefore: base, livePreview: { body: GNOLL_BODY, outfit: OUTFIT } }));
+    const rows = reviewFields(cand({ lastingBefore: base, lastingPreview: base, liveBefore: base, livePreview: { body: GNOLL_BODY, outfit: OUTFIT }, lasts: 60 }));
     assert.deepEqual(rows.map(r => r.label), ['Notes (for now)']);
     assert.equal(rows[0].before, HESK_BODY);
     assert.equal(rows[0].after, GNOLL_BODY);
@@ -26,16 +26,17 @@ test('a lasting change with no temporary layer uses plain labels', () => {
     assert.deepEqual(rows.map(r => r.label), ['Outfit note']);
 });
 
-test('a lasting change under an active temporary layer shows both lasting and for-now rows', () => {
+// LD-20 item 8: the card compares the live view before and with the change; the separate (lasting) rows are gone.
+test('a lasting change under an active temporary layer shows the live rows with plain labels', () => {
     const rows = reviewFields(cand({
         lastingBefore: { body: 'sturdy', outfit: 'wool' }, lastingPreview: { body: 'scarred', outfit: 'wool' },
         liveBefore: { body: 'a gnoll', outfit: 'wool' }, livePreview: { body: 'a scarred gnoll', outfit: 'wool' },
     }));
-    assert.deepEqual(rows.map(r => r.label), ['Notes (lasting)', 'Notes (for now)']);
+    assert.deepEqual(rows.map(r => [r.label, r.before, r.after]), [['Notes', 'a gnoll', 'a scarred gnoll']]);
 });
 
 test('an unresolved before is always shown and says so; no change at all shows nothing', () => {
-    const rows = reviewFields(cand({ sameKey: true, lastingBefore: { body: '', outfit: '', unresolved: true }, lastingPreview: { body: 'sturdy', outfit: 'wool' }, liveBefore: {}, livePreview: { body: 'sturdy', outfit: 'wool' } }));
+    const rows = reviewFields(cand({ sameKey: true, lastingBefore: { body: '', outfit: '', unresolved: true }, lastingPreview: { body: 'sturdy', outfit: 'wool' }, liveBefore: { body: '', outfit: '', unresolved: true }, livePreview: { body: 'sturdy', outfit: 'wool' } }));
     assert.deepEqual(rows.map(r => r.label), ['Notes (before unresolved)', 'Outfit note (before unresolved)', 'Looks (before unresolved)']);
     const same = { body: 'sturdy', outfit: 'wool' };
     assert.deepEqual(reviewFields(cand({ lastingBefore: same, lastingPreview: same, liveBefore: same, livePreview: same })), []);

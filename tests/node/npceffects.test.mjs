@@ -177,7 +177,6 @@ test('readAppearanceAnswer and sameAppearanceBase still fold notes as body', () 
 });
 
 test('full path: appearance tag → mocked rewrite → cache + assembled Looks → expiry restores base', async () => {
-    const { fullSetKey } = await import('../../extension/npceffects.mjs');
     // A full-scope stamp with no text needs one cached appearance object. Looks is assembled. +1h restores base.
     const tag = committedAppearance({ id: 'hesk', intent: 'magically young', op: 'full', lasts: 60 });
     const chat = [
@@ -187,7 +186,9 @@ test('full path: appearance tag → mocked rewrite → cache + assembled Looks �
     assert.equal(before.appearanceHow, 'pending');
     assert.equal(before.body, '');
     const appearance = { gist: 'young, copper braids', notes: 'a magically young, sturdy woman', features: {} };
-    const key = fullSetKey([{ op: 'full', target: 'appearance', intent: 'magically young', start: 0, lasts: 60 }]);
+    // LD-20: the cache key is the pending run's key (the run's texts plus its input fingerprint), read off the frame.
+    const key = before.appearanceKey;
+    assert.match(key, /@in:/);
     chat[0].extra.worldscrawl_compose = { swipe: 0, records: [{ kind: 'full', key, inputsKey: key, npc: 'hesk', appearance }] };
     const after = framesOf(chat, 0, [], clock).at(-1).get('hesk');
     assert.equal(after.body, 'a magically young, sturdy woman');
@@ -216,7 +217,6 @@ test('full path via takeNpcTags: strip tag, stamp, engine-composed notes, assemb
 });
 
 test('layered full-scope effects: the combined cache is not reused after one layer expires', async () => {
-    const { fullSetKey } = await import('../../extension/npceffects.mjs');
     const gnoll = committedAppearance({ id: 'hesk', intent: 'gnoll', op: 'full', lasts: 120 });
     const centaur = committedAppearance({ id: 'hesk', intent: 'centaur', op: 'full', lasts: 60 });
     const chat = [bot([
@@ -225,11 +225,7 @@ test('layered full-scope effects: the combined cache is not reused after one lay
     ])];
     const both = framesOf(chat, 0, [], clock).at(-1).get('hesk');
     assert.equal(both.appearanceHow, 'pending');
-    const ops = [
-        { op: 'full', target: 'appearance', intent: 'gnoll', start: 0, lasts: 120 },
-        { op: 'full', target: 'appearance', intent: 'centaur', start: 0, lasts: 60 },
-    ];
-    const key = fullSetKey(ops);
+    const key = both.appearanceKey;
     chat[0].extra.worldscrawl_compose = { swipe: 0, records: [{ kind: 'full', key, inputsKey: key, npc: 'hesk', appearance: { gist: 'a gnoll-centaur', notes: 'a gnoll-centaur frame' } }] };
     assert.equal(framesOf(chat, 0, [], clock).at(-1).get('hesk').body, 'a gnoll-centaur frame');
     chat.push(bot());
