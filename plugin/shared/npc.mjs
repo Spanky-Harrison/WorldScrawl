@@ -648,7 +648,9 @@ function readEffect(e, label, fail) {
         if (typeof e.text === 'string' && e.text.trim().length > CAPS.notes) { fail(`${label}.text is at most ${CAPS.notes} characters`); return null; }
         out.text = typeof e.text === 'string' ? e.text.trim() : JSON.parse(JSON.stringify(e.text));
     }
+    // LD-20 r1 blocker 1: the run key `result` was written for; the composer uses the result only for that run.
     for (const k of ['where', 'intent', 'itemId', 'markId']) if (typeof e[k] === 'string' && e[k].trim()) out[k] = e[k].trim().slice(0, CAPS.effect);
+    if (typeof e.resultKey === 'string' && e.resultKey.trim()) out.resultKey = e.resultKey.trim();
     if (e.result != null) {
         if (!isObj(e.result)) { fail(`${label}.result must be an object`); return null; }
         out.result = JSON.parse(JSON.stringify(e.result));
