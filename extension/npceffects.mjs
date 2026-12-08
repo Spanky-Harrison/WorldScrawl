@@ -199,27 +199,142 @@ export function contentWords(text) {
 /** Suggest appearance.gistFrom (feature keys and the age/build/size/gait/marks fields by shared words, and notes always): plugin/shared/npc.mjs. */
 export const suggestGistFrom = (...args) => npc.suggestGistFrom(...args);
 
-/**
- * A target string to a canonical path. An unknown name falls back to appearance.notes and a warning
- * (the tracker is given the person's key list; a typo must not invent a key). With `op: 'full'` the bare
- * target `appearance` is the whole-appearance remake the tracker prompt names, so it is kept as it is.
- */
-export function resolveTarget(raw, person, { op = '' } = {}) {
-    const input = String(raw ?? '').trim();
-    if (!input) return { target: 'appearance.notes', warning: 'missing target; fell back to appearance.notes' };
-    // LD-20 item 3: a full rewrite remakes the whole appearance, whatever key it named; the stored target says so.
-    if (op === 'full') return { target: 'appearance' };
-    let t = input.replace(/^features\./i, 'appearance.features.');
-    const aliased = TARGET_ALIAS[t] || TARGET_ALIAS[t.toLowerCase()];
-    if (aliased) return { target: aliased };
-    if (/^(appearance|outfit)\./i.test(t)) return { target: t.replace(/^(appearance|outfit)\./, s => s.toLowerCase()) };
-    const features = person?.appearance?.features ?? {};
-    if (features[t] != null || features[t.toLowerCase()] != null) {
-        const k = features[t] != null ? t : t.toLowerCase();
-        return { target: `appearance.features.${k}` };
+// —— LD-21: a target that names a body part the person does not have becomes a new feature (appearance.features.<key>).
+/** A feature key from a tracker name: lowercase snake_case ("Dorsal Fins" → "dorsal_fins"); '' when nothing is left. */
+export const featureKeyOf = raw => String(raw ?? '').trim().toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+/** A key a new feature may have: starts with a letter, letters, digits and single underscores, at most 40 characters. */
+export const validFeatureKey = k => /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/.test(k) && k.length <= 40;
+/** The plain singular of a key's last word ("tails" → "tail", "eyelashes" → "eyelash", "bodies" → "body"; "glass" stays). */
+const singular = w => w.replace(/ies$/, 'y').replace(/(ch|sh|ss|x|z)es$/, '$1').replace(/([^s])s$/, '$1');
+/** The form two names are compared in: underscores, hyphens and spaces gone, last word singular ("Dorsal-Fins" → "dorsalfin"). */
+export const nameForm = raw => singular(featureKeyOf(raw)).replace(/_/g, '');
+/** One edit apart: a letter changed, added or dropped, or two neighbouring letters swapped. */
+function oneEdit(a, b) {
+    if (a === b) return false;
+    if (Math.abs(a.length - b.length) > 1) return false;
+    if (a.length === b.length) {
+        const diff = [];
+        for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) diff.push(i);
+        if (diff.length === 1) return true;
+        return diff.length === 2 && diff[1] === diff[0] + 1 && a[diff[0]] === b[diff[1]] && a[diff[1]] === b[diff[0]];
     }
-    return { target: 'appearance.notes', warning: `unknown target "${input}"; fell back to appearance.notes` };
+    const [s, l] = a.length < b.length ? [a, b] : [b, a];
+    let i = 0;
+    while (i < s.length && s[i] === l[i]) i++;
+    return s.slice(i) === l.slice(i + 1);
 }
+const isSwap = (a, b) => a.length === b.length && oneEdit(a, b) && [...a].sort().join('') === [...b].sort().join('');
+/**
+ * The existing feature key a name means (LD-21 near-duplicate rule), or {ambiguous: [keys]}, or null.
+ * 1. The same key, ignoring case. 2. The same name form: case, underscores, hyphens and spaces ignored, and the last word
+ * singular ("Tails", "tail", "TAIL" and "dorsal-fins" / "dorsal_fin" are one name). 3. A typo: one letter changed, added or
+ * dropped when both forms are 5 or more letters ("brests" → "breasts"), or two neighbouring letters swapped when both are 4 or
+ * more ("hiar" → "hair"). Rules 1 and 2 win over 3; two different typo matches are ambiguous.
+ */
+export function existingFeatureKey(raw, features) {
+    const keys = Object.keys(features ?? {});
+    const low = String(raw ?? '').trim().toLowerCase();
+    const exact = keys.find(k => k === raw) ?? keys.find(k => k.toLowerCase() === low);
+    if (exact) return exact;
+    const f = nameForm(raw);
+    if (!f) return null;
+    const same = keys.find(k => nameForm(k) === f);
+    if (same) return same;
+    const close = keys.filter(k => {
+        const g = nameForm(k);
+        return (f.length >= 5 && g.length >= 5 && oneEdit(f, g)) || (f.length >= 4 && g.length >= 4 && isSwap(f, g));
+    });
+    if (close.length === 1) return close[0];
+    return close.length > 1 ? { ambiguous: close } : null;
+}
+/** Names a new feature may not take: the cast record's reserved feature names and every other appearance or outfit field word. */
+const FIELD_WORDS = new Set([...(npc.RESERVED_FEATURE_KEYS ?? []), 'features', 'feature', 'appearance', 'outfit', 'worn', 'carried', 'looks', 'body', 'summary', 'note',
+    'clothes', 'clothing', 'wearing', 'item', 'items', 'mark', 'kind', 'pronouns', 'name', 'role'].map(nameForm));
+/** The appearance.* paths the composer writes (besides features.<key> and marks.<id>), and the outfit.* ones (besides worn.<id> / carried.<id>). */
+const APPEARANCE_PATHS = new Set(['notes', 'gist', 'age', 'size', 'build', 'build_detail', 'height', 'gait', 'marks', 'marks+']);
+const OUTFIT_PATHS = new Set(['note', 'worn+', 'worn-', 'carried+', 'carried-']);
+const NOTES = 'appearance.notes';
+const fellBack = (input, why) => ({ target: NOTES, warning: `unknown target "${input}"${why ? ` (${why})` : ''}; fell back to ${NOTES}` });
+const itemsOf = (person, list) => { const v = person?.[list] ?? person?.outfit?.[list]; return Array.isArray(v) ? v : []; };
+/** A worn or carried item a name means (its id, garment or text): ['worn' | 'carried', id] or null. */
+function itemNamed(raw, person) {
+    const f = nameForm(raw);
+    if (!f) return null;
+    for (const list of ['worn', 'carried']) {
+        for (const x of itemsOf(person, list)) {
+            if (!x?.id) continue;
+            if ([x.id, x.garment, x.text].some(n => n && nameForm(n) === f)) return [list, x.id];
+        }
+    }
+    return null;
+}
+const markNamed = (raw, person) => { const k = String(raw ?? '').trim(); return (person?.appearance?.marks ?? []).find(m => m?.id && (m.id === k || nameForm(m.id) === nameForm(k)))?.id ?? null; };
+
+/**
+ * A target string to a canonical path {target, warning?, newFeature?}.
+ * - op full: the bare target `appearance` (a full rewrite remakes the whole appearance, whatever key it named).
+ * - An alias (notes, looks, worn, outfit.note, worn+ …) or a known appearance.* / outfit.* path is kept (appearance.looks →
+ *   appearance.gist; outfit.worn / outfit.carried take an item on with add and off with remove, else the outfit note).
+ * - A worn or carried item's name: remove takes it off (outfit.worn.<id>); any other op is the clothing's condition (outfit.note).
+ *   A mark's id with remove takes the mark off.
+ * - A body part, plain ("fins") or prefixed ("features.fins", "appearance.features.fins", "appearance.fins"): an existing feature
+ *   (or its near-duplicate, existingFeatureKey) is that feature. LD-21: with set or add, a part the person does not have becomes
+ *   a new feature `appearance.features.<featureKeyOf(name)>` ({newFeature: true}), unless the name is a field word (reserved),
+ *   not a valid key, or the person already has CAPS.features features; those fall back to appearance.notes with a warning
+ *   naming why, as does an unknown appearance.* / outfit.* path. `stored`: the target was resolved when the change was made
+ *   (the composer replaying it), so the feature limit is not counted again.
+ */
+export function resolveTarget(raw, person, { op = '', stored = false } = {}) {
+    const input = String(raw ?? '').trim();
+    if (!input) return { target: NOTES, warning: `missing target; fell back to ${NOTES}` };
+    if (op === 'full') return { target: 'appearance' };
+    const lower = input.toLowerCase();
+    const alias = TARGET_ALIAS[input] || TARGET_ALIAS[lower];
+    if (alias) return { target: alias };
+    const features = person?.appearance?.features ?? {};
+    const asFeature = (name, shown) => {
+        const had = existingFeatureKey(name, features);
+        if (typeof had === 'string') return { target: `appearance.features.${had}` };
+        if (had?.ambiguous) return fellBack(shown, `close to ${had.ambiguous.join(' and ')}`);
+        if (op === 'remove') return fellBack(shown, 'no such feature to remove');
+        const key = featureKeyOf(name);
+        if (!key) return fellBack(shown, 'no feature name');
+        if (FIELD_WORDS.has(nameForm(key))) return fellBack(shown, `"${key}" is a reserved name`);
+        if (!validFeatureKey(key)) return fellBack(shown, `"${key}" is not a valid feature name`);
+        const cap = npc.CAPS?.features ?? 12;
+        if (!stored && Object.keys(features).length >= cap) return fellBack(shown, `already ${cap} features, the limit`);
+        return { target: `appearance.features.${key}`, newFeature: true };
+    };
+    const m = /^(?:appearance\.)?features\.(.*)$/i.exec(input);
+    if (m) return asFeature(m[1], input);
+    const path = /^(appearance|outfit)\.(.+)$/i.exec(input);
+    if (path) {
+        const [, root0, rest] = path;
+        const root = root0.toLowerCase();
+        const sub = TARGET_ALIAS[rest] || TARGET_ALIAS[rest.toLowerCase()];
+        if (root === 'appearance') {
+            if (APPEARANCE_PATHS.has(rest)) return { target: `appearance.${rest}` };
+            if (/^marks\.[^.]+$/.test(rest)) return { target: `appearance.${rest}` };
+            if (sub && sub.startsWith('appearance.')) return { target: sub };
+            const had = existingFeatureKey(rest, features);
+            if (typeof had === 'string') return { target: `appearance.features.${had}` };
+            return fellBack(input, 'not a known field');
+        }
+        if (OUTFIT_PATHS.has(rest) || /^(worn|carried)\.[^.]+$/.test(rest)) return { target: `outfit.${rest}` };
+        if (rest === 'worn' || rest === 'carried') return { target: op === 'add' ? `outfit.${rest}+` : op === 'remove' ? `outfit.${rest}-` : 'outfit.note' };
+        if (sub && sub.startsWith('outfit.')) return { target: sub };
+        return fellBack(input, 'not a known field');
+    }
+    const item = itemNamed(input, person);
+    if (item) return { target: op === 'remove' ? `outfit.${item[0]}.${item[1]}` : 'outfit.note' };
+    if (op === 'remove') { const mk = markNamed(input, person); if (mk) return { target: `appearance.marks.${mk}` }; }
+    if (lower === 'marks' || lower === 'mark') return op === 'add' ? { target: 'appearance.marks+' } : fellBack(input, 'marks take add, or remove with a mark id');
+    if (lower === 'carried') return op === 'add' ? { target: 'outfit.carried+' } : op === 'remove' ? { target: 'outfit.carried-' } : fellBack(input, 'carried takes add or remove');
+    return asFeature(input, input);
+}
+
+/** LD-21: the op a change on a new feature is stored as. A new part has no text to add a phrase to, so `add` is its first text (`set`). */
+export const opForTarget = (op, resolved) => (resolved?.newFeature && op === 'add' ? 'set' : op);
 
 /** True while a lasting op, or a temporary one whose window still includes `elapsed` (exact on the end second). */
 /**
@@ -488,9 +603,9 @@ export function composeAppearance(base, ops, { elapsed = null, caches = {}, pers
         const op = raw.op;
         if (!APPEARANCE_OPS.includes(op)) continue;
         if (op === 'full') { resolved.push({ ...raw, op: 'full', target: 'appearance' }); continue; }
-        const r = resolveTarget(raw.target, person ?? base);
+        const r = resolveTarget(raw.target, person ?? base, { op, stored: true });
         if (r.warning) warnings.push(r.warning);
-        resolved.push({ ...raw, op, target: r.target });
+        resolved.push({ ...raw, op, target: r.target }); // the op as stored: a new feature's add became a set when it was made (opForTarget)
     }
     // Time order. Array sort is stable, so ops that start in the same second keep the order they were supplied in.
     const active = resolved.filter(o => opActive(o, elapsed)).sort((a, b) => (Number(a.start) || 0) - (Number(b.start) || 0));

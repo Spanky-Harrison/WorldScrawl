@@ -18,7 +18,7 @@ import { matchKey, optionLines, stamp } from './movement.mjs';
 import { FLAG_TAG, mapCtx, openEditor, openForms, previewOps, swipeOf } from './patches.mjs';
 import { APPEAR_KEY, REMEMBER_KEY, alongScopeOf, resolveAt, addNpcStamp, applyFacts, applyFound, castPack, ensureAppearanceRebuilds, freshPersonExpiries, personExpiryTurn, invalidateAppearance, learnName, learnSaidNames, leftBehind, listedPeople, maybeSuggest, npcClock, npcEnv, refreshLivePlaces, requestLore, toolNpcStamp, withEffectRefs } from './scene.mjs';
 import { decideNpc, epochOf, fillCandidate, findStamp, makeOwner, personOps } from './owners.mjs';
-import { appearanceScope, fieldUnchanged, junkAppearanceIntent, normalizeAppearanceItem, resolveTarget } from './npceffects.mjs';
+import { appearanceScope, fieldUnchanged, junkAppearanceIntent, normalizeAppearanceItem, opForTarget, resolveTarget } from './npceffects.mjs';
 import { liveOps, messageKey, pinBaseline, readBaselineMap, reviewFields } from './replay.mjs';
 import { effectWhat, trackerExpiryLines } from './npcexpiry.mjs';
 import { findPerson, handleOf, maskForModel, shownName } from './names.mjs';
@@ -307,13 +307,14 @@ async function applyPersonStamps(id, stamped) {
     let along = null;
     const warn = (text, source = '') => noteNpcWarning(id, text, source);
     const fieldItems = new Map(); // 4-G: "person|field" -> the merged tracker appearance item for that field
+    const newFeatures = new Map(); // LD-21: person -> the new feature keys proposed on this message
     const appearanceOwner = (s0, cur) => {
         const s = normalizeAppearanceItem(s0);
         const pin = readBaselineMap(c.chat)[s.id] || pinBaseline(c.chat, s.id, { appearance: cur?.appearance, worn: cur?.worn, carried: cur?.carried, outfitNote: cur?.outfit, body: cur?.body, looks: cur?.looks });
         const resolved = resolveTarget(s.target, cur, { op: s.op });
         if (resolved.warning) warn(`Warning: ${cur?.name || s.id}: ${resolved.warning}`, s.source === TRACKER_SOURCE ? TRACKER_SOURCE : '');
         const owner = makeOwner({
-            id: s.id, op: s.op || 'set', target: resolved.target, text: s.text || '', where: s.where || '',
+            id: s.id, op: opForTarget(s.op || 'set', resolved), target: resolved.target, text: s.text || '', where: s.where || '',
             intent: s.intent || s.text || '', why: s.why || '',
             lasts: lastsMinutes(s.lasts), start: Number.isFinite(clock.elapsed) ? clock.elapsed : 0,
             chatId: c.chatId ?? c.getCurrentChatId?.() ?? '', message: messageKey(msg), swipe: swipeOf(msg), source: s.source || '',
@@ -342,8 +343,12 @@ async function applyPersonStamps(id, stamped) {
                 // One card per person per target. Items for the same person and target on this message merge.
                 const who = cur?.name || t;
                 s = normalizeAppearanceItem(s);
-                const resolved = resolveTarget(s.target, cur, { op: s.op });
+                // LD-21: new features already proposed on this message count toward the feature limit.
+                const pending = newFeatures.get(t) ?? new Set();
+                const withPending = pending.size ? { ...cur, appearance: { ...(cur?.appearance ?? {}), features: { ...(cur?.appearance?.features ?? {}), ...Object.fromEntries([...pending].map(k => [k, '…'])) } } } : cur;
+                const resolved = resolveTarget(s.target, withPending, { op: s.op });
                 if (resolved.warning) warn(`Warning: ${who}: ${resolved.warning}`, warnFrom);
+                if (resolved.newFeature) newFeatures.set(t, new Set([...pending, resolved.target.slice('appearance.features.'.length)]));
                 const op = s.op || 'set';
                 const text = String(s.text ?? '').trim();
                 const lightNotes = op === 'set' && resolved.target === 'appearance.notes' && !text;
