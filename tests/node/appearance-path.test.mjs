@@ -85,14 +85,14 @@ test('soaked hair add 2h through applyTrackerResult: no model call; Approve land
     assert.doesNotMatch(later.looks, /soaked/);
 });
 
-test('an unknown tracker target falls back to notes and warns', async () => {
+test('an unknown tracker target falls back to notes and warns (LD-21: an unknown field path; a body part name is a new feature)', async () => {
     const { c, calls } = boot();
-    await applyTrackerResult(0, { place: null, wait: null, people: [{ id: 'hesk', action: 'appearance', op: 'add', target: 'fins', text: 'wet and dripping' }] });
+    await applyTrackerResult(0, { place: null, wait: null, people: [{ id: 'hesk', action: 'appearance', op: 'add', target: 'appearance.bogus', text: 'wet and dripping' }] });
     assert.equal(calls.length, 0);
     const owner = (c.chat[0].extra[NPC_KEY] ?? []).find(s => s.type === 'npc_appearance');
     assert.equal(owner?.target, 'appearance.notes');
     const warns = c.chat[0].extra.worldscrawl_npcwarn ?? [];
-    assert.match(warns[0]?.text ?? '', /unknown target "fins"/);
+    assert.match(warns[0]?.text ?? '', /unknown target "appearance\.bogus"/);
 });
 
 function heskRec() {
