@@ -10,6 +10,8 @@ import path from 'node:path';
 import { client, copytree, RIVERTON, SQUARE, TAVERN, tmpPath, isTrackerCall } from './helpers.mjs';
 import { hesk, v2 } from './fixtures/hesk.v2.mjs';
 import { makeDoc } from './fakedom.mjs';
+const { composeAppearance } = await import('../../extension/npceffects.mjs');
+const { appearanceBaseOf } = await import('../../extension/replay.mjs');
 
 const ext = await import('../../extension/index.js');
 const scene = await import('../../extension/scene.mjs');
@@ -173,7 +175,10 @@ test('B. the window: an end before the last story reply is old news; one on the 
 test('C. a temporary full rewrite that came with the file ends with the notice and no model call; she is the file\'s Hesk again', async () => {
     const w = world(), { c, model } = w;
     const gnoll = { appearance: { gist: 'a hulking gnoll with a spotted pelt', notes: 'hyena-headed, spotted fur' }, outfit: { note: 'a dusty pelt' } };
-    w.write('hesk', withEffects([{ op: 'full', target: 'appearance', remaining: 20, intent: 'turned into a gnoll', result: gnoll }]));
+    // LD-20 r1 blocker 1: the result says which run it was written for (its run key on this file's base).
+    const fileBase = appearanceBaseOf(w.file('hesk'));
+    const resultKey = composeAppearance(fileBase, [{ op: 'full', target: 'appearance', intent: 'turned into a gnoll', start: 0, lasts: 20 }], { elapsed: 0 }).runs[0].key;
+    w.write('hesk', withEffects([{ op: 'full', target: 'appearance', remaining: 20, intent: 'turned into a gnoll', result: gnoll, resultKey }]));
     c.chat = [seen(), userWait(10)];
     const before = npcAt(c.chat, 1, w.castRows(), 'hesk', i => scene.npcClock(c.chat, i));
     assert.equal(before.appearance.gist, gnoll.appearance.gist);

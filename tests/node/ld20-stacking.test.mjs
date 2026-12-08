@@ -4,6 +4,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as H from './ld20-harness.mjs';
+const { composeAppearance } = await import('../../extension/npceffects.mjs');
+const { appearanceBaseOf } = await import('../../extension/replay.mjs');
 const { reviewFields } = await import('../../extension/replay.mjs');
 
 const GNOLL = 'turned into a gnoll';
@@ -468,4 +470,79 @@ test('R5.4 (a) for the removal call: with every entry a bare marker, its prompt 
         const left = t => String(t).replace(/⟦[a-z_.]+⟧/g, ' ');
         for (const t of [asked[0].prompt, asked[0].sys]) assert.match(left(t), /^[\s\p{P}\p{S}]*$/u, JSON.stringify(left(t)).slice(0, 200));
     } finally { H.ext.setPrompts(H.PROMPTS); }
+});
+
+// ------------------------------------------------------------------ Ast r1 blocker 1: an op's result only for the run it was written for
+const { activeEffects } = await import('../../extension/owners.mjs');
+const runKeyOf = (base, ops, elapsed) => composeAppearance(base, ops, { elapsed }).runs.at(-1)?.key ?? '';
+test('blocker 1 (Ast r1): B carries the combined A‖B result and its run key: while both are in force it is used; once A expires the removal call fires from it', async () => {
+    const base = { appearance: { gist: 'a barmaid', notes: 'sturdy', height: '71' } };
+    const combined = { appearance: { gist: 'gnoll, huge bust', notes: 'a gnoll frame, huge bust', height: '80' } };
+    const A = { op: 'full', target: 'appearance', intent: 'turned into a gnoll', start: 0, lasts: 10, owner: 'a' };
+    const key = runKeyOf(base, [A, { op: 'full', target: 'appearance', intent: 'bust grows', start: 0 }], 0);
+    const B = { op: 'full', target: 'appearance', intent: 'bust grows', start: 0, lasts: 60, owner: 'b', result: combined, resultKey: key };
+    const both = composeAppearance(base, [A, B], { elapsed: 100 });
+    assert.equal(both.needsModel, false, 'both in force: the stored combined answer is this run\'s own');
+    assert.equal(both.appearance.gist, 'gnoll, huge bust');
+    const after = composeAppearance(base, [A, B], { elapsed: 700 });
+    assert.equal(after.needsModel, true, 'A expired: the combined answer is not B\'s own answer');
+    assert.notEqual(after.appearance.gist, 'gnoll, huge bust');
+    assert.deepEqual(after.pendingRun?.superset?.dropped, ['turned into a gnoll'], 'it is offered as the superset: removal call');
+    // No resultKey (a result that does not say which run it was written for) is never used as a run's own answer.
+    const noKey = composeAppearance(base, [A, { ...B, resultKey: undefined }], { elapsed: 100 });
+    assert.equal(noKey.needsModel, true);
+});
+
+test('blocker 1 (Ast r1): exported imported A (shorter) and B; in a fresh chat A expires and the removal call takes A out of the exported combined answer', async () => {
+    const src = H.boot(H.traitModel({ 'turned into a gnoll': { height: 80, notes: 'a gnoll frame' }, 'bust grows': { notes: 'a huge bust' } }));
+    await H.kept(src.c, 0, fullOf('turned into a gnoll', '10m'));
+    const i = H.after(src.c, 1);
+    await H.kept(src.c, i, fullOf('bust grows', '60m'));
+    const exp = activeEffects(src.c.chat, 'hesk', H.elapsedAt(src.c, i));
+    assert.equal(exp.ok, true, exp.error);
+    const carried = exp.effects.find(e => e.result);
+    assert.ok(carried?.resultKey, `the exported result names its run: ${JSON.stringify(exp.effects.map(e => [e.intent, !!e.result, e.resultKey]))}`);
+    assert.match(carried.resultKey, /turned into a gnoll\|\|bust grows @in:/);
+    // A fresh chat whose cast file carries those effects: no compose records of its own.
+    const { c, calls } = H.boot(H.traitModel({ 'turned into a gnoll': { height: 80, notes: 'a gnoll frame' }, 'bust grows': { notes: 'a huge bust' } }), { effects: exp.effects });
+    H.view(c, 0);
+    const n = calls.length;
+    H.after(c, 10); // A (10 min) runs out; B (60 min) stays
+    await H.rebuild(c);
+    const asked = modelCalls(calls.slice(n));
+    assert.equal(asked.length, 1, JSON.stringify(asked.map(x => x.prompt.slice(0, 60))));
+    assert.ok(H.isRemoval(asked[0].prompt), 'the removal call from the exported combined answer, not a rebuild');
+    assert.deepEqual(H.removedIn(asked[0].prompt), ['turned into a gnoll']);
+    assert.deepEqual(H.keptIn(asked[0].prompt), ['bust grows']);
+});
+
+// ------------------------------------------------------------------ Ast r1 blocker 2: ids of marks / items with no id
+test('blocker 2 (Ast r1): a mark with no markId under a full: the run key is the same at two elapsed values, and an earlier add does not change it', () => {
+    const base = { appearance: { gist: 'a barmaid', notes: 'sturdy' }, worn: [] };
+    const mark = { op: 'add', target: 'appearance.marks+', text: 'a scar on her cheek', start: 0, owner: 'm1' };
+    const item = { op: 'add', target: 'outfit.worn+', text: 'a wool cloak', start: 0, owner: 'w1' };
+    const full = { op: 'full', target: 'appearance', intent: 'bust grows', start: 5, owner: 'f1' };
+    const add = { op: 'add', target: 'hair', text: 'soaked', start: 0, owner: 'a1' };
+    const key = (ops, el) => composeAppearance(base, ops, { elapsed: el }).pendingRun?.key;
+    for (const layer of [mark, item]) {
+        const k1 = key([layer, full], 20), k2 = key([layer, full], 50), k3 = key([layer, full], 3600);
+        assert.ok(/@in:/.test(k1), k1);
+        assert.equal(k2, k1, 'same key at 50s');
+        assert.equal(k3, k1, 'same key an hour later');
+        assert.equal(key([add, layer, full], 20), k1, 'an add that sorts earlier is not in the input');
+        assert.equal(key([add, layer, full], 50), k1);
+    }
+    // No owner at all (a bare op): still derived from the op itself, not from elapsed.
+    const bare = { op: 'add', target: 'appearance.marks+', text: 'a scar on her cheek', start: 0 };
+    assert.equal(key([bare, full], 50), key([bare, full], 20));
+});
+
+// ------------------------------------------------------------------ (b) the no-pinned-base fallback
+test('(b) the no-pinned-base fallback base ({body, outfit}) gives the same run key from turn to turn', () => {
+    const fallback = { body: 'Tall and raw-boned.', outfit: "Widow's black, leather apron." };
+    const mark = { op: 'add', target: 'appearance.marks+', text: 'a scar on her cheek', start: 0, owner: 'm1' };
+    const full = { op: 'full', target: 'appearance', intent: 'bust grows', start: 5, owner: 'f1' };
+    const keys = [0, 20, 50, 3600].map(el => composeAppearance(appearanceBaseOf(fallback), [mark, full], { elapsed: el }).pendingRun?.key);
+    assert.ok(/@in:/.test(keys[0]), keys[0]);
+    assert.deepEqual(new Set(keys).size, 1, JSON.stringify(keys));
 });

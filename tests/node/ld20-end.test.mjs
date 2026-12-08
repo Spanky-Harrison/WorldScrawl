@@ -250,19 +250,34 @@ test('End now when the latest message is a player line (no swipes): the end stay
 
 // ------------------------------------------------------------------ imported effects (from the cast file)
 const IMPORTED = [{ op: 'add', target: 'appearance.features.hair', text: 'soaked', intent: 'caught in the rain', remaining: 60 }];
-test('an imported temporary change can be ended through the tracker (End now has no kept card for it)', async () => {
-    const { c } = H.boot(() => '{}', { effects: IMPORTED });
-    assert.ok(soakedAt(c, 0), 'the imported soak is in force');
-    const i = H.after(c, 5);
-    const { refs } = refsAt(c, i);
-    assert.equal(refs.e1?.owner, 'imp:hesk:0');
-    await H.discovery.applyTrackerResult(i, { place: null, wait: null, people: [endItem('e1')] }, { refs });
-    const o = H.ownerOn(c, i);
-    assert.equal(o?.endsOwner, 'imp:hesk:0');
-    assert.ok(H.scene.decideNpc(c.chat, o.identity, o.decisionRev, 'approve', { token: o.candidate.token, elapsed: H.elapsedAt(c, i) }).ok);
-    assert.ok(!soakedAt(c, i));
-    assert.ok(soakedAt(c, 0));
+test('an imported temporary change can be ended through the tracker itself (onReplyForFlags: prompt lists it, answer "end e1" makes the card)', async () => {
+    const { isTrackerCall } = await import('./helpers.mjs');
+    const N = await import('../../extension/names.mjs');
+    const { TRACKED_KEY } = await import('../../extension/tracker.mjs').then(m => ({ TRACKED_KEY: m.TRACKED_KEY ?? 'worldscrawl_tracked' }));
+    const h = H.inn(undefined, { effects: IMPORTED });
+    const c = h.c;
+    assert.ok(soakedAt(c, 1), 'the imported soak is in force');
+    const reads = [];
+    const model = c.generateRaw;
+    c.generateRaw = async args => {
+        if (isTrackerCall(args)) { reads.push(String(args?.prompt ?? '')); return JSON.stringify({ place: null, wait: null, people: [{ id: N.handleOf('hesk'), action: 'end', effect: 'e1', why: 'she dried her hair' }] }); }
+        return model(args);
+    };
+    c.chat.push({ is_user: true, mes: 'I hand her a towel.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_intent_checked: true } });
+    c.chat.push({ is_user: false, mes: 'Hesk dries her hair with the towel.', swipe_id: 0, swipes: ['Hesk dries her hair with the towel.'], swipe_info: [{ extra: {} }], extra: { worldscrawl_mid: 'dry' } });
+    const at = c.chat.length - 1;
+    await H.discovery.onReplyForFlags(at);
+    await H.flush(40);
+    assert.equal(reads.length, 1, 'one tracker read');
+    assert.match(reads[0], /Active temporary changes: \[e1\] [^;\n]*caught in the rain|Active temporary changes: \[e1\] [^;\n]*soaked/, 'the imported change is listed with its ref');
+    assert.equal(c.chat[at].extra[TRACKED_KEY]?.refs?.e1?.owner, 'imp:hesk:0', 'the ref the prompt was built with is stored on the reply');
+    const o = H.ownersOn(c, at).find(s => s.op === 'end' || s.candidate?.op === 'end' || s.committed?.op === 'end');
+    assert.equal(o?.endsOwner ?? o?.candidate?.endsOwner, 'imp:hesk:0');
+    assert.ok(H.scene.decideNpc(c.chat, o.identity, o.decisionRev, 'approve', { token: o.candidate.token, elapsed: H.elapsedAt(c, at) }).ok);
+    assert.ok(!soakedAt(c, at), 'ended from here on');
+    assert.ok(soakedAt(c, 1), 'still in force before the end');
 });
+
 test('O13: an imported temporary change and a later chat change; the imported one ends first: the chat change stays, recomputed', async () => {
     const { c } = H.boot(() => '{}', { effects: [{ op: 'set', target: 'appearance.features.hair', text: 'red', intent: 'dyed red', remaining: 20 }] });
     assert.equal(H.hair(H.view(c, 0)), 'red');

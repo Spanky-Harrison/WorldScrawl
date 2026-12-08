@@ -242,7 +242,10 @@ test('pending-card cache: an unrelated later eyes set does not need a second rew
 
 test('replay explicitResult: an approved full then a later temporary set, then that set expiring, keeps the transformation with no model', async () => {
     const { explicitResult } = await import('../../extension/replay.mjs');
-    const full = { op: 'full', intent: 'turned into a gnoll', start: 0, lasts: 240, result: { appearance: GNOLL } };
+    // LD-20 r1 blocker 1: a result on the op is used only for the run it was written for (resultKey = that run's key).
+    const { composeAppearance } = await import('../../extension/npceffects.mjs');
+    const resultKey = composeAppearance(HESK, [{ op: 'full', intent: 'turned into a gnoll', start: 0, lasts: 240 }], { elapsed: 0 }).runs[0].key;
+    const full = { op: 'full', intent: 'turned into a gnoll', start: 0, lasts: 240, result: { appearance: GNOLL }, resultKey };
     const hair = set('hair', 'soaked and plastered', 10, 60);
     const during = explicitResult(HESK, [full, hair]);
     assert.ok(during, 'explicitResult is replayable while the set is active');

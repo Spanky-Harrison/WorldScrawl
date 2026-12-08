@@ -7,6 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import * as H from './ld20-harness.mjs';
+const replayMod = await import('../../extension/replay.mjs');
 const { resolveTarget } = await import('../../extension/npceffects.mjs');
 const { targetIndex, NPC_KEY } = H.npcMod;
 
@@ -119,4 +120,33 @@ test('QA 20 item 5: after the wait the Looks, Notes and Outfit note sources do n
         assert.doesNotMatch(s, /message #33/, `${key}: ${s}`);
         assert.match(s, /message #35/, `${key}: ${s}`);
     }
+});
+
+test('blocker 1 (Ast r1), QA 20 shape: the combined answer exported on the bust effect; a fresh chat carrying it uses the removal call when the gnoll runs out', async () => {
+    const { activeEffects } = await import('../../extension/owners.mjs');
+    const src = qa20();
+    const srcBase = JSON.parse(JSON.stringify(src.c.chat[0].extra.worldscrawl_npc_baseline));
+    await H.kept(src.c, 33, TRANSFORMATION);
+    await H.kept(src.c, 35, BUST);
+    const exp = activeEffects(src.c.chat, 'hesk', H.elapsedAt(src.c, 35));
+    assert.equal(exp.ok, true, exp.error);
+    const carried = exp.effects.find(e => e.result);
+    assert.match(carried?.resultKey ?? '', /^transformation.*\|\|massive breasts from magic.* @in:/, 'the exported combined answer names the run it was written for');
+    // A fresh chat whose cast file carries those two effects (remaining minutes from #35).
+    const fresh = H.boot(p => {
+        if (H.isRemoval(p)) return JSON.stringify(REMOVED);
+        return '{}';
+    }, { id: 'qa20-fresh', effects: exp.effects });
+    // The same pinned base as the recorded chat (the export's resultKey fingerprints it), pinned with the effects.
+    replayMod.pinBaseline(fresh.c.chat, 'hesk', { ...srcBase.hesk, effects: exp.effects });
+    H.view(fresh.c, 0); // the fresh chat's first read: both effects in force
+    const n = fresh.calls.length;
+    H.after(fresh.c, 30); // the gnoll (30m) runs out; the bust (1h) stays
+    await H.rebuild(fresh.c);
+    const asked = fresh.calls.slice(n).filter(x => H.isRebuild(x.prompt) || H.isRemoval(x.prompt));
+    assert.equal(asked.length, 1, JSON.stringify(asked.map(x => x.prompt.slice(0, 600))));
+    assert.ok(H.isRemoval(asked[0].prompt), 'the removal call, not a rebuild from the human base');
+    assert.deepEqual(H.removedIn(asked[0].prompt), ['transformation']);
+    assert.deepEqual(H.keptIn(asked[0].prompt), ['massive breasts from magic']);
+    assert.equal(H.view(fresh.c).body, CURVY, 'Notes keeps the curvaceous note');
 });

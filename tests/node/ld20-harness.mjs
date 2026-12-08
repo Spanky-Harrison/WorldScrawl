@@ -141,13 +141,14 @@ export const T = { 'turned into a gnoll': { height: 80, hair: 'a coarse gnoll ma
  * The inn: the player walks in, Hesk is there (reply #1). `model(prompt)` answers person rebuilds and removal calls; the
  * place rebuild ("Before the temporary change it read:") gets the room back; the tracker reads nothing.
  */
-export function inn(model = traitModel(T), { place = null } = {}) {
+export function inn(model = traitModel(T), { place = null, effects = [] } = {}) {
     serve();
     const h = boot((p, args) => {
         if (isTrackerCall(args)) return NOTHING;
         if (/Before the temporary change it read:/.test(p)) return JSON.stringify({ text: 'A low-beamed common room smelling of woodsmoke and spilled ale. A long oak bar runs along one wall, a fire crackles in a stone hearth, and a creaking staircase climbs to the rooms above.' });
         return model(p);
     });
+    fileEffects = effects; // after boot, which resets it
     exitsCache.clear();
     // The served Riverton at 17:00, so Hesk is at the bar by her schedule (listed for the tracker), as in a real chat.
     const worlds = server.get('/worlds').json();
