@@ -43,9 +43,10 @@ test('near-duplicates map to the existing key: plural/singular, case, underscore
     for (const [name, key] of Object.entries(near)) {
         assert.deepEqual(resolveTarget(name, P, { op: 'add' }), { target: `appearance.features.${key}` }, name);
     }
-    // Short names need an exact name form: "tale" is not "tail" (4 letters, not a swap), "ear" is not "eyes".
+    // Short names need an exact name form or a swap: "tale" and "nails" are not "tail", "ears" is not "eyes".
     assert.equal(resolveTarget('tale', P, { op: 'add' }).target, 'appearance.features.tale');
     assert.equal(resolveTarget('ears', P, { op: 'add' }).target, 'appearance.features.ears');
+    assert.equal(resolveTarget('nails', P, { op: 'add' }).target, 'appearance.features.nails', '"nail" is one letter from "tail", but 4 letters need a swap');
     // Two typo matches: ambiguous, notes with a warning naming both.
     const two = resolveTarget('mouth', { appearance: { features: { mouths: 'x', youth: 'y', south: 'z' } } }, { op: 'add' });
     assert.equal(two.target, 'appearance.features.mouths', 'the plural rule wins over typos');
