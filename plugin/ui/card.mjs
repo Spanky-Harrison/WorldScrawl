@@ -6,8 +6,8 @@ import { renderDiff, renderPersonDiff } from './diffview.mjs';
 import { buildCardEditor } from './cardedit.mjs';
 
 /** The canonical button order. Adapters list actions; the card sorts them into this order. */
-export const ORDER = ['cancel', 'again', 'edit', 'close', 'scope', 'extra', 'rewrite', 'approve', 'save', 'off', 'on', 'undo', 'discard'];
-const LABELS = { cancel: 'Cancel', again: 'Check again', edit: 'Edit', close: 'Close editor', rewrite: 'Rewrite with this', approve: 'Approve', save: 'Approve edited', off: 'Turn off', on: 'Turn on', undo: 'Undo', discard: 'Discard' };
+export const ORDER = ['cancel', 'again', 'edit', 'close', 'scope', 'extra', 'rewrite', 'approve', 'save', 'end', 'unend', 'off', 'on', 'undo', 'discard'];
+const LABELS = { cancel: 'Cancel', again: 'Check again', edit: 'Edit', close: 'Close editor', rewrite: 'Rewrite with this', approve: 'Approve', save: 'Approve edited', end: 'End now', unend: 'Undo end', off: 'Turn off', on: 'Turn on', undo: 'Undo', discard: 'Discard' };
 const EXTRA_LABELS = { newroom: 'Make it a new room instead', schedule: 'Check schedule again' };
 const baseOf = id => (String(id).startsWith('extra:') ? 'extra' : String(id));
 

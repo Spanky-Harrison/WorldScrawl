@@ -3,13 +3,13 @@ import { patches as patchShared } from './shared.mjs';
 import { carrierLine, clip, isCarrier, patchLib, snapCarriers } from './carriers.mjs';
 import { chatChanges, chatElapsed } from './clock.mjs';
 import { targetKeyOf } from './arearewrite.mjs';
-import { expiryKey, expiryWindow, noticedExpiries } from './npcexpiry.mjs';
+import { expiryKey, expiryWindow, noticePlaces, noticedExpiries } from './npcexpiry.mjs';
 import { syncSwipeExtra } from './discovery.mjs';
 import { api } from './doors.mjs';
 import { exitsCache, renderAllExits } from './footer.mjs';
 import { PATCH_KEY, baseUrl, broadcastMapState, ctx, isOn, mapVersion } from './index.js';
 import { rememberToggle } from './expiry.mjs';
-import { applyFacts } from './scene.mjs';
+import { applyFacts, postExpiryNotices } from './scene.mjs';
 import { cardButton, renderPatchCards } from './waits.mjs';
 import { editLib } from './cardlib.mjs';
 
@@ -278,7 +278,7 @@ globalThis.worldscrawlLiveEdit = liveEdit;
 export const isPlaceExpiry = m => m?.extra?.worldscrawl_notice_kind === 'missing' && m.extra.worldscrawl_notice_expired === true;
 export const PLACE_EXPIRED_KIND = 'place_expired';
 /** Any notice that carries place expiry cards (the vanished room, or timed text changes that ran out). */
-export const isPlaceExpiryNotice = m => isPlaceExpiry(m) || m?.extra?.worldscrawl_notice_kind === PLACE_EXPIRED_KIND;
+export const isPlaceExpiryNotice = m => isPlaceExpiry(m) || m?.extra?.worldscrawl_notice_kind === PLACE_EXPIRED_KIND || noticePlaces(m).length > 0;
 const touches = (o, address) => o.op === 'create_place' ? `${o.area}/${o.id}` === address || address.endsWith(`/${o.id}`) : [o.loc, o.into, ...(Array.isArray(o.locs) ? o.locs : [])].includes(address);
 const opWhere = o => String(o?.loc ?? o?.area ?? o?.into ?? '');
 /** The change whose temporary op ran out under the party: the server resolver's pick (the latest one touching that room).
@@ -332,22 +332,23 @@ export function placeExpiriesBetween(chat, before, after) {
     return [...items.values()].map(({ notes, ...it }) => ({ ...it, what: clip(notes.join('; ') || 'a change to this place', 160) })).sort((a, b) => a.ends - b.ends);
 }
 /** The chat notice line for timed place changes that ran out (never in the prompt). */
-export const placeExpiryNoticeText = items => `[Engine: ${(items ?? []).map(it => `The temporary change "${it.what}" ran out.`).join(' ')}]`;
+export const placeExpiryNoticeText = items => `[Engine: ${placeNoticeParts(items).join(' ')}]`;
+/** One sentence per timed place change that ran out (a combined notice puts them after the person parts). */
+export const placeNoticeParts = items => (items ?? []).map(it => `The temporary change "${it.what}" ran out.`);
 /**
  * One notice for the timed place text changes that ran out and are not announced yet, right after the latest message
- * (like postPersonExpiryNotices). Returns the notice or null.
+ * (postExpiryNotices in scene.mjs posts the one combined notice). Returns the notice or null.
  */
 export async function postPlaceExpiryNotices() {
-    const c = ctx(), chat = c.chat ?? [];
-    if (!isOn() || !chat.length || typeof patchShared.expiredBetween !== 'function') return null;
+    // LD-20 item 7: one poster for the turn (people and places on one notice); whichever turn step runs first posts it.
+    return postExpiryNotices();
+}
+/** The timed place text changes that ran out and no notice has announced yet (by the latest message). */
+export function freshPlaceExpiries(chat) {
+    if (!chat?.length || typeof patchShared.expiredBetween !== 'function') return [];
     const end = chat.length - 1, seen = noticedExpiries(chat);
     const { before, after } = expiryWindow(chat, end, i => chatElapsed(chat.slice(0, i + 1)));
-    const items = placeExpiriesBetween(chat.slice(0, end + 1), before, after).filter(it => !seen.has(expiryKey(it)));
-    if (!items.length) return null;
-    const msg = { name: 'WorldScrawl', is_user: false, is_system: true, send_date: Date.now(), mes: placeExpiryNoticeText(items),
-        extra: { worldscrawl_notice: true, worldscrawl_notice_kind: PLACE_EXPIRED_KIND, worldscrawl_notice_places: items } };
-    chat.push(msg); c.addOneMessage?.(msg); await c.saveChat?.();
-    return msg;
+    return placeExpiriesBetween(chat.slice(0, end + 1), before, after).filter(it => !seen.has(expiryKey(it)));
 }
 /**
  * One place card on an expiry notice (`id`, the card's host): what one group of the collapse rule (C.groupExpiries)

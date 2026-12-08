@@ -171,6 +171,8 @@ const TARGET_ALIAS = {
     age: 'appearance.age', size: 'appearance.size', build: 'appearance.build',
     build_detail: 'appearance.build_detail', height: 'appearance.height', gait: 'appearance.gait',
     'outfit.note': 'outfit.note', note: 'outfit.note', outfit: 'outfit.note', wearing: 'outfit.note',
+    // LD-20 item 1: clothing condition words land on the outfit note (worn+/worn- still add or take off an item).
+    worn: 'outfit.note', clothes: 'outfit.note', clothing: 'outfit.note',
     'marks+': 'appearance.marks+', 'worn+': 'outfit.worn+', 'worn-': 'outfit.worn-',
     'carried+': 'outfit.carried+', 'carried-': 'outfit.carried-',
 };
@@ -205,7 +207,8 @@ export const suggestGistFrom = (...args) => npc.suggestGistFrom(...args);
 export function resolveTarget(raw, person, { op = '' } = {}) {
     const input = String(raw ?? '').trim();
     if (!input) return { target: 'appearance.notes', warning: 'missing target; fell back to appearance.notes' };
-    if (op === 'full' && input.toLowerCase() === 'appearance') return { target: 'appearance' };
+    // LD-20 item 3: a full rewrite remakes the whole appearance, whatever key it named; the stored target says so.
+    if (op === 'full') return { target: 'appearance' };
     let t = input.replace(/^features\./i, 'appearance.features.');
     const aliased = TARGET_ALIAS[t] || TARGET_ALIAS[t.toLowerCase()];
     if (aliased) return { target: aliased };
@@ -265,23 +268,38 @@ export function fullChangeText(o) {
     return intent || text;
 }
 const isTemp = o => Number(o?.lasts) > 0;
-const fullKey = list => list.filter(o => o && o.op === 'full').map(o => fullChangeText(o).toLowerCase()).filter(Boolean).join('||');
-
+/** The words of a run of full rewrites, in time order, as one key part ("transformation: …||massive breasts …"). */
+export const fullRunText = list => (list ?? []).filter(o => o && o.op === 'full').map(o => fullChangeText(o).toLowerCase()).filter(Boolean).join('||');
+const IN_SEP = ' @in:';
 /**
- * The cache keys of a person's full rewrites, in two layers. The lasting fulls rewrite the pinned base (key = their
- * changes). The temporary fulls are an overlay on that result, so their key also names the lasting key they sit on.
- * Sets, adds and removes are applied by the engine on top of both and are never part of a key.
+ * The cache key of a run of consecutive full rewrites (LD-20): its texts in time order, then the fingerprint of the
+ * appearance it is written on (the pinned base plus the replace layers earlier in time; add phrases never count).
  */
-export function fullStageKeys(ops) {
-    const fulls = (ops ?? []).filter(o => o && o.op === 'full');
-    const lasting = fullKey(fulls.filter(o => !isTemp(o)));
-    const temp = fullKey(fulls.filter(isTemp));
-    return { lasting, temp: temp ? (lasting ? `${temp} over ${lasting}` : temp) : '' };
+export const fullRunKey = (list, fingerprint) => `${fullRunText(list)}${IN_SEP}${fingerprint}`;
+/** {texts: [...], fingerprint} of a run key, or null when the key is not one. */
+export function readRunKey(key) {
+    const k = String(key ?? '');
+    const at = k.lastIndexOf(IN_SEP);
+    if (at < 0) return null;
+    return { texts: k.slice(0, at).split('||').filter(Boolean), fingerprint: k.slice(at + IN_SEP.length) };
 }
-/** The key for all the active fulls together: the top layer's. */
-export function fullSetKey(ops) {
-    const k = fullStageKeys(ops);
-    return k.temp || k.lasting;
+/**
+ * A cached answer for a superset of this run on the same input (LD-20 item 4): the same run with one or more of its
+ * full rewrites still in it, written on the same fingerprint. {key, payload, dropped: [texts]} with the fewest extra
+ * changes, or null. `texts` are the run's own texts in order; the superset must contain them in the same order.
+ */
+export function supersetRun(caches, texts, fingerprint) {
+    let best = null;
+    for (const [k, payload] of Object.entries(caches ?? {})) {
+        const r = readRunKey(k);
+        if (!r || r.fingerprint !== fingerprint || r.texts.length <= texts.length || !payload) continue;
+        const dropped = [];
+        let i = 0;
+        for (const t of r.texts) { if (i < texts.length && t === texts[i]) i++; else dropped.push(t); }
+        if (i !== texts.length) continue;
+        if (!best || dropped.length < best.dropped.length) best = { key: k, payload, dropped };
+    }
+    return best;
 }
 
 /** Looks: the gist (or fallback) plus up to 3 modifier phrases. No model call. */
@@ -365,44 +383,138 @@ function paneModifierRows(active) {
     return [...sets.values(), ...rows];
 }
 
+/** A phrase add: it renders as "(now …)" on its field. Item ops (marks+, worn+/-, carried+/-, an item's own key) are not. */
+export const isPhraseAdd = o => {
+    const t = String(o?.target ?? '');
+    return o?.op === 'add' && !t.endsWith('+') && !t.endsWith('-') && !/^appearance\.marks\./.test(t) && !/^outfit\.(worn|carried)\./.test(t);
+};
+/** The resolved row a target writes (REVIEW_ROWS keys: body, outfit, looks, age, size, height, build, gait, features, marks, worn, carried). */
+export function rowOfTarget(target) {
+    const t = String(target ?? '');
+    if (t === 'appearance.notes') return 'body';
+    if (t === 'outfit.note') return 'outfit';
+    if (t === 'appearance.gist') return 'looks';
+    if (t.startsWith('appearance.features.')) return 'features';
+    if (t === 'appearance.marks' || t === 'appearance.marks+' || t.startsWith('appearance.marks.')) return 'marks';
+    if (t.startsWith('outfit.worn')) return 'worn';
+    if (t.startsWith('outfit.carried')) return 'carried';
+    if (t === 'appearance.build_detail') return 'build';
+    const k = t.startsWith('appearance.') ? t.slice('appearance.'.length) : '';
+    return ['age', 'size', 'height', 'build', 'gait'].includes(k) ? k : '';
+}
+/** The rows a full rewrite's payload writes: every key it carries. */
+function payloadRows(payload) {
+    const app = isObj(payload?.appearance) ? payload.appearance : payload ?? {};
+    const rows = new Set();
+    if (app.gist !== undefined) rows.add('looks');
+    if (app.notes !== undefined) rows.add('body');
+    for (const k of ['age', 'size', 'height', 'gait']) if (app[k] !== undefined) rows.add(k);
+    if (app.build !== undefined || app.build_detail !== undefined) rows.add('build');
+    if (app.features !== undefined) rows.add('features');
+    if (app.marks !== undefined) rows.add('marks');
+    const of = isObj(payload?.outfit) ? payload.outfit : {};
+    if (of.note != null || payload?.outfitNote != null) rows.add('outfit');
+    if (of.worn || payload?.worn) rows.add('worn');
+    if (of.carried || payload?.carried) rows.add('carried');
+    return rows;
+}
+/** A value with sorted keys and no empty parts ('' / null / [] / {}), so two copies of one look fingerprint the same. */
+function canonical(v) {
+    if (Array.isArray(v)) return v.map(canonical);
+    if (!isObj(v)) return v;
+    const out = {};
+    for (const k of Object.keys(v).sort()) {
+        const x = canonical(v[k]);
+        if (x === '' || x == null || (Array.isArray(x) && !x.length) || (isObj(x) && !Object.keys(x).length)) continue;
+        out[k] = x;
+    }
+    return out;
+}
+/** What makes a replace layer this layer (its words and its time), for a later full rewrite's fingerprint. */
+const layerSig = o => o?.contentId || `l${Math.abs(hashStr(JSON.stringify([o?.op, o?.target, o?.text ?? '', o?.where ?? '', o?.itemId ?? '', o?.markId ?? '', Number(o?.start) || 0, o?.lasts ?? null]))).toString(36)}`;
+/**
+ * LD-20 r1 blocker 2: the id of a mark or item whose op names none. Derived from the op itself (its owner, contentId, or
+ * its own words and start), never from elapsed or a counter, so the id in appearance.marks / worn is the same on every
+ * turn and in every chat, and a later full rewrite's fingerprint does not move.
+ */
+const stableId = (prefix, o) => `${prefix}${Math.abs(hashStr(`${prefix}|${o?.owner || layerSig(o)}`)).toString(36)}`;
+/** The owners a committed "end" op stops (LD-20 item 9), as of `elapsed`: an end counts from its own start on. */
+export function endedOwners(ops, elapsed = null) {
+    const out = new Map();
+    for (const o of ops ?? []) {
+        if (!o || o.off === true || o.op !== 'end' || !o.endsOwner) continue;
+        const at = Number(o.start);
+        if (Number.isFinite(elapsed) && Number.isFinite(at) && at > elapsed) continue;
+        if (!out.has(o.endsOwner) || Number(out.get(o.endsOwner).start) > at) out.set(o.endsOwner, o);
+    }
+    return out;
+}
+
+/**
+ * Current appearance from the file base plus active ops (LD-20): one walk in time order (start, then the order supplied:
+ * imported effects, then chat message and stamp order). Each replace layer (set, item op, a run of full rewrites) writes
+ * the fields it carries over what came before it; a later layer wins only where it writes. Add phrases are their own
+ * layer: every active one renders on its field, over whatever replace wrote it, whenever it came. A run of consecutive
+ * full rewrites is one model answer, cached under its texts plus the fingerprint of the replace-only appearance it is
+ * written on; adds are never in that input, so an add starting or ending never asks the model again.
+ */
+/** The answer an op carries: its `result` (a cast file's active effect), or a JSON object in `text`. */
+const ownResult = o => (isObj(o?.result) ? o.result : isObj(o?.text) ? o.text : null);
+const carriesResult = o => o?.op === 'full' && !!ownResult(o);
+/**
+ * LD-20 r1 blocker 1: an op result whose run key (resultKey, stored with it) is not a run of this walk is a cached answer
+ * for a larger run (one of its fulls has since expired or ended): offer it to supersetRun so the removal call takes just
+ * the dropped texts out. One already used as its own run's answer (its key is one of `runs`) is left alone.
+ */
+function withOpResults(caches, ops, runs) {
+    const extra = {};
+    const known = new Set((runs ?? []).map(r => r.key));
+    for (const o of ops ?? []) {
+        if (!carriesResult(o) || typeof o.resultKey !== 'string' || !readRunKey(o.resultKey) || caches?.[o.resultKey] || known.has(o.resultKey)) continue;
+        extra[o.resultKey] = ownResult(o);
+    }
+    return Object.keys(extra).length ? { ...(caches ?? {}), ...extra } : caches;
+}
+
 export function composeAppearance(base, ops, { elapsed = null, caches = {}, person = null } = {}) {
     const appearance = cloneOf(base?.appearance ?? {}) ?? {};
     const outfit = { note: base?.outfitNote ?? base?.outfit?.note ?? '', worn: listOf(base?.worn ?? base?.outfit?.worn), carried: listOf(base?.carried ?? base?.outfit?.carried) };
     const warnings = [];
     const resolved = [];
+    const ended = endedOwners(ops, elapsed);
     for (const raw of ops ?? []) {
-        if (!raw || raw.off === true) continue;
-        const op = raw.op === 'full' ? 'full' : raw.op;
-        if (!APPEARANCE_OPS.includes(op) && op !== 'full') continue;
+        if (!raw || raw.off === true || raw.op === 'end') continue;
+        if (raw.owner && ended.has(raw.owner)) continue;
+        const op = raw.op;
+        if (!APPEARANCE_OPS.includes(op)) continue;
         if (op === 'full') { resolved.push({ ...raw, op: 'full', target: 'appearance' }); continue; }
         const r = resolveTarget(raw.target, person ?? base);
         if (r.warning) warnings.push(r.warning);
         resolved.push({ ...raw, op, target: r.target });
     }
-    const active = resolved.filter(o => opActive(o, elapsed));
-    if (!active.length && !(ops ?? []).some(o => o && o.op === 'full')) {
+    // Time order. Array sort is stable, so ops that start in the same second keep the order they were supplied in.
+    const active = resolved.filter(o => opActive(o, elapsed)).sort((a, b) => (Number(a.start) || 0) - (Number(b.start) || 0));
+    if (!active.length) {
         const looks = assembleLooks(appearance.gist ?? '', []);
-        return { appearance, worn: outfit.worn, carried: outfit.carried, outfitNote: outfit.note, looks, modifiers: [], modifierRows: [], staleGist: false, fallback: false, how: 'base', needsModel: false, key: '', warnings };
+        return { appearance, worn: outfit.worn, carried: outfit.carried, outfitNote: outfit.note, looks, modifiers: [], modifierRows: [], staleGist: false, fallback: false, how: 'base', needsModel: false, key: '', warnings, runs: [], pendingRun: null, sources: {} };
     }
 
-    const fulls = active.filter(o => o.op === 'full');
-    const stages = fullStageKeys(active);
-    let key = fullSetKey(active);
+    let key = '';
     let how = 'engine';
     let needsModel = false;
-    // One layer of full rewrites: its cached (or stored) payload replaces the appearance it sits on. false: no payload yet.
-    const applyStage = (list, k) => {
-        if (!list.length) return true;
-        const hit = k && caches[k];
-        const fromOp = [...list].reverse().find(o => isObj(o.result) || isObj(o.text) || (typeof o.text === 'string' && o.text.trim().startsWith('{')));
-        const payload = hit || (fromOp && (isObj(fromOp.result) ? fromOp.result : isObj(fromOp.text) ? fromOp.text : null));
-        if (hit) how = 'reuse';
-        if (!payload) { needsModel = true; how = 'pending'; key = k; return false; }
+    let pendingRun = null;
+    const runs = [];
+    const sigs = []; // the replace layers applied so far (a later full's fingerprint)
+    const writers = {}; // row -> the owners of its latest replace writer
+    const write = (row, owners) => { if (row) writers[row] = owners; };
+    const modifiers = [];
+    let gistFullAt = -1; // index (in `active`) of the last full run that wrote the gist
+    const applyPayload = payload => {
         const app = (payload.appearance && isObj(payload.appearance)) ? payload.appearance
             : (payload.gist || payload.notes || payload.features || payload.marks) ? payload : null;
         if (app) {
             // The model never saw `at` or `gistFrom`: marks are matched back by id (an existing mark keeps its zones, a new one is `where` only),
-            // and Written from stays as it was, less any key the rewrite no longer has. Each stage restores against the appearance it sits on.
+            // and Written from stays as it was, less any key the rewrite no longer has.
             const baseMarks = appearance.marks, baseGistFrom = appearance.gistFrom;
             Object.assign(appearance, cloneOf(app));
             if (app.marks !== undefined) appearance.marks = npc.mergeFullMarks(baseMarks, app.marks);
@@ -417,85 +529,107 @@ export function composeAppearance(base, ops, { elapsed = null, caches = {}, pers
         if (payload.worn) outfit.worn = listOf(payload.worn);
         if (payload.carried) outfit.carried = listOf(payload.carried);
         if (payload.outfitNote != null) outfit.note = payload.outfitNote;
-        return true;
     };
-    // Lasting fulls rewrite the base; the temporary ones overlay that result and wait for it.
-    if (applyStage(fulls.filter(o => !isTemp(o)), stages.lasting)) applyStage(fulls.filter(isTemp), stages.temp);
-
-    // A set on appearance.notes with no text is the only remaining light-edit model path.
-    if (active.some(o => o.op === 'set' && o.target === 'appearance.notes' && !String(o.text ?? '').trim())) {
-        needsModel = true;
-        if (how !== 'reuse') how = 'pending';
-    }
-
-    const byTarget = new Map();
-    const modifiers = [];
-    const nextId = prefix => `${prefix}${Math.abs(hashStr(`${prefix}|${elapsed}|${modifiers.length}`)).toString(36)}`;
-    for (const o of active) {
-        if (o.op === 'full') continue;
+    const fingerprint = () => `f${Math.abs(hashStr(JSON.stringify(canonical({ a: appearance, o: outfit, s: sigs })))).toString(36)}`;
+    let run = [], runEnd = -1;
+    const flush = () => {
+        if (!run.length) return;
+        const fp = fingerprint();
+        const k = fullRunKey(run, fp);
+        const owners = run.map(o => o.owner).filter(Boolean);
+        let payload = null;
+        if (!pendingRun) {
+            payload = caches[k] || null;
+            if (payload) how = 'reuse';
+            // An answer an op carries (a cast file's effect) is its own answer only for the run it was written for:
+            // its resultKey must be this run's key (a combined A‖B result never stands in for B alone).
+            if (!payload) {
+                const fromOp = [...run].reverse().find(o => carriesResult(o) && o.resultKey === k);
+                payload = fromOp ? ownResult(fromOp) : null;
+            }
+        }
+        if (payload) {
+            applyPayload(payload);
+            for (const row of payloadRows(payload)) write(row, owners);
+            if (payloadRows(payload).has('looks')) gistFullAt = runEnd;
+        } else {
+            needsModel = true;
+            how = 'pending';
+            if (!pendingRun) {
+                const texts = (readRunKey(k)?.texts) ?? [];
+                pendingRun = { list: run.slice(), key: k, fingerprint: fp, texts,
+                    input: { appearance: cloneOf(appearance), worn: cloneOf(outfit.worn), carried: cloneOf(outfit.carried), outfitNote: outfit.note },
+                    superset: supersetRun(caches, texts, fp) };
+                key = k;
+            }
+        }
+        runs.push({ owners, key: k, temp: run.some(isTemp), payload: payload ? cloneOf(payload) : null });
+        for (const o of run) sigs.push(layerSig(o));
+        run = [];
+    };
+    // An empty set on appearance.notes waits for the light-edit call; do not wipe what is under it.
+    const lightNotes = o => o.op === 'set' && o.target === 'appearance.notes' && !String(o.text ?? '').trim();
+    active.forEach((o, idx) => {
         const t = o.target;
-        if (o.op === 'add' && !t.endsWith('+') && !t.endsWith('-') && !/^appearance\.marks\./.test(t) && !/^outfit\.(worn|carried)\./.test(t)) {
+        if (o.op === 'full') { run.push(o); runEnd = idx; return; }
+        if (isPhraseAdd(o)) {
+            // An add is its own layer: it never splits a run of full rewrites and is never in their input.
             modifiers.push({ target: t, text: String(o.text ?? '').trim(), start: Number(o.start) || 0, lasts: o.lasts, op: 'add', owner: o.owner, identity: o.identity, decisionRev: o.decisionRev, intent: o.intent, ...(o.imported ? { imported: true } : {}) });
-            if (!byTarget.has(t)) byTarget.set(t, { sets: [], adds: [] });
-            byTarget.get(t).adds.push(o);
-            continue;
+            return;
         }
+        flush();
         if (o.op === 'set') {
-            if (!byTarget.has(t)) byTarget.set(t, { sets: [], adds: [] });
-            byTarget.get(t).sets.push(o);
-            continue;
-        }
-        if (t === 'appearance.marks+' || (o.op === 'add' && t === 'appearance.marks')) {
+            if (!lightNotes(o)) { writeScalar(appearance, outfit, t, String(o.text ?? '').trim()); write(rowOfTarget(t), [o.owner].filter(Boolean)); }
+        } else if (t === 'appearance.marks+' || (o.op === 'add' && t === 'appearance.marks')) {
             appearance.marks = appearance.marks ?? [];
-            const id = itemId(isObj(o.text) ? o.text : { id: o.markId }, o.markId || nextId('mk_'));
+            const id = itemId(isObj(o.text) ? o.text : { id: o.markId }, o.markId || stableId('mk_', o));
             if (!appearance.marks.some(m => m.id === id)) {
                 const where = String(o.where ?? (isObj(o.text) ? (o.text.where ?? '') : '') ?? '').trim();
                 const text = isObj(o.text) ? String(o.text.text ?? '').trim() : String(o.text ?? '').trim();
                 appearance.marks.push({ id, text, ...(where ? { where } : {}) }); // plain words from the model; `at` is zones only (picked in the editor)
             }
-            continue;
-        }
-        if (o.op === 'remove' && /^appearance\.marks\./.test(t)) {
+            write('marks', [o.owner].filter(Boolean));
+        } else if (o.op === 'remove' && /^appearance\.marks\./.test(t)) {
             const id = t.slice('appearance.marks.'.length);
             appearance.marks = (appearance.marks ?? []).filter(m => m.id !== id);
-            continue;
-        }
-        if (t === 'outfit.worn+' || t === 'outfit.carried+' ) {
+            write('marks', [o.owner].filter(Boolean));
+        } else if (t === 'outfit.worn+' || t === 'outfit.carried+') {
             const list = t.startsWith('outfit.worn') ? 'worn' : 'carried';
-            const item = asItem(o.text, itemId(o.text, o.itemId || nextId('it_')));
+            const item = asItem(o.text, itemId(o.text, o.itemId || stableId('it_', o)));
             if (!outfit[list].some(x => x.id === item.id)) outfit[list].push(item);
-            continue;
-        }
-        if (o.op === 'remove' || t === 'outfit.worn-' || t === 'outfit.carried-') {
+            write(list, [o.owner].filter(Boolean));
+        } else if (o.op === 'remove' || t === 'outfit.worn-' || t === 'outfit.carried-') {
             const list = t.includes('carried') ? 'carried' : 'worn';
             const id = t.startsWith('outfit.worn.') ? t.slice('outfit.worn.'.length)
                 : t.startsWith('outfit.carried.') ? t.slice('outfit.carried.'.length)
                 : String(o.itemId ?? o.text ?? '').trim();
             if (id) outfit[list] = outfit[list].filter(x => x.id !== id && String(x.garment ?? x.text ?? '') !== id);
-            continue;
+            write(list, [o.owner].filter(Boolean));
         }
-    }
+        sigs.push(layerSig(o)); // item ops and sets are replace layers: in a later full rewrite's input
+    });
+    flush();
+    if (!key && runs.length) key = runs[runs.length - 1].key;
+    // A waiting run whose larger run's answer rides on an op (an imported effect) gets it as its superset: removal call, not rebuild.
+    if (pendingRun && !pendingRun.superset) pendingRun.superset = supersetRun(withOpResults(caches, resolved, runs), pendingRun.texts, pendingRun.fingerprint);
 
-    for (const [t, { sets, adds }] of byTarget) {
-        // Latest-wins: the last active set in start order (then insertion) is the visible text.
-        if (sets.length) {
-            const ordered = sets.slice().sort((a, b) => (Number(a.start) || 0) - (Number(b.start) || 0));
-            const latest = ordered[ordered.length - 1];
-            const text = String(latest.text ?? '').trim();
-            // An empty set on notes waits for the light-edit call; do not wipe the base.
-            if (text || t !== 'appearance.notes') writeScalar(appearance, outfit, t, text);
-        }
+    // A set on appearance.notes with no text is the only remaining light-edit model path.
+    if (active.some(lightNotes)) {
+        needsModel = true;
+        if (how !== 'reuse') how = 'pending';
     }
 
     const gistFrom = Array.isArray(appearance.gistFrom) ? appearance.gistFrom.map(String) : [];
     const lastIndex = pred => { let i = -1; active.forEach((o, idx) => { if (pred(o)) i = idx; }); return i; };
-    const isGistFromTarget = t => { const key = npc.gistKeyOfTarget(t); return !!key && gistFrom.includes(key); };
+    const isGistFromTarget = t => { const k = npc.gistKeyOfTarget(t); return !!k && gistFrom.includes(k); };
     // A lasting change: a set that does not run out, or (marks have no set) a mark added or removed for good.
     const markEdit = o => (o.op === 'add' || o.op === 'remove') && npc.gistKeyOfTarget(o.target) === 'marks';
     const lastingSet = o => (o.op === 'set' || markEdit(o)) && !(Number(o.lasts) > 0);
-    // A later lasting set on the gist itself (Rewrite gist) clears stale until another gistFrom key changes after it.
-    const lastingSetOnGistFrom = lastIndex(o => lastingSet(o) && isGistFromTarget(o.target)) > lastIndex(o => o.op === 'set' && !(Number(o.lasts) > 0) && o.target === 'appearance.gist');
-    const tempSetOnGistFrom = active.some(o => (o.op === 'set' || markEdit(o)) && Number(o.lasts) > 0 && isGistFromTarget(o.target));
+    // The gist is written last by a lasting set on it (Rewrite gist) or by a full rewrite that carried one; a set on a key
+    // it is written from that comes after that leaves it stale (lasting) or shown from the keys for now (temporary).
+    const gistWrittenAt = Math.max(gistFullAt, lastIndex(o => o.op === 'set' && !(Number(o.lasts) > 0) && o.target === 'appearance.gist'));
+    const lastingSetOnGistFrom = lastIndex(o => lastingSet(o) && isGistFromTarget(o.target)) > gistWrittenAt;
+    const tempSetOnGistFrom = active.some((o, idx) => idx > gistFullAt && (o.op === 'set' || markEdit(o)) && Number(o.lasts) > 0 && isGistFromTarget(o.target));
     const phrases = modifiers.map(m => m.text).filter(Boolean);
     const useFallback = !needsModel && (lastingSetOnGistFrom || tempSetOnGistFrom);
     const looks = useFallback ? fallbackLooks(appearance, gistFrom, phrases) : assembleLooks(appearance.gist ?? '', phrases);
@@ -503,10 +637,18 @@ export function composeAppearance(base, ops, { elapsed = null, caches = {}, pers
     const phraseOf = target => modifiers.filter(m => m.target === target).map(m => m.text);
     const notes = renderValue(appearance.notes, phraseOf('appearance.notes'));
     const outfitNote = renderValue(outfit.note, phraseOf('outfit.note'));
+    // Which changes the resolved rows show (the Cast view's sources): each row's latest replace writer, plus the adds on it.
+    const addOwners = pred => modifiers.filter(pred).map(m => m.owner).filter(Boolean);
+    const sources = {};
+    for (const [row, owners] of Object.entries(writers)) sources[row] = [...owners];
+    const gistKeys = useFallback ? gistFrom.map(k => (npc.GIST_FIELDS.includes(k) ? (k === 'notes' ? 'body' : k) : 'features')) : [];
+    sources.looks = [...new Set([...(useFallback ? gistKeys.flatMap(r => writers[r] ?? []) : (writers.looks ?? [])), ...addOwners(() => true)])];
+    sources.body = [...new Set([...(writers.body ?? []), ...addOwners(m => m.target === 'appearance.notes')])];
+    sources.outfit = [...new Set([...(writers.outfit ?? []), ...addOwners(m => m.target === 'outfit.note')])];
     return {
         appearance: { ...appearance, notes }, worn: outfit.worn, carried: outfit.carried, outfitNote,
         looks, modifiers, modifierRows: paneModifierRows(active), staleGist: lastingSetOnGistFrom, fallback: useFallback,
-        how, needsModel, key, warnings,
+        how, needsModel, key, warnings, runs, pendingRun, sources,
     };
 }
 

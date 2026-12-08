@@ -61,23 +61,25 @@ export const REVIEW_ROWS = [
 export const EDITOR_FIELDS = ['body', 'outfit', 'looks'];
 
 /**
- * The rows an appearance review should show: every row of the resolved appearance and outfit that differs between
- * how the person is now (before) and the proposal (after), read from the candidate's own before/after previews.
- * A temporary change leaves the lasting result alone, so it shows as "for now" only. With `all`, unchanged rows
- * come too (the panel hides them behind "Show unchanged").
+ * The rows an appearance review should show (LD-20): every row of the resolved appearance and outfit that differs between
+ * how the person looks now (live, without the candidate) and how they would look with it in its time position (live, with
+ * it). One row per field; a temporary change's rows say " (for now)". A change that shows nothing now because a later
+ * temporary change covers it (an imported or same-second one: rare) shows its lasting rows instead, marked `later`
+ * ("applies later"). With `all`, unchanged rows come too (the panel hides them behind "Show unchanged").
+ * `part` is the preview the in-card editor edits: the live one for a temporary change, the lasting one otherwise.
  */
 export function reviewFields(c, { all = false } = {}) {
     if (!c?.lastingPreview || !c?.livePreview) return [];
     const lb = c.lastingBefore || {}, vb = c.liveBefore || {};
-    const sameKey = c.liveKey === c.lastingKey;
-    const out = [];
+    const temp = Number(c.proposedLasts) > 0;
+    const part = temp ? 'live' : 'lasting';
     const text = (v, f) => String(f[2](v) ?? '');
     // The unresolved fallback ("(before unresolved)") is for the three text rows only, as before LD-19. The other rows
     // compare against the lasting before, and only when it is resolved: if no before resolves, they are not shown as changed.
     const textRow = row => EDITOR_FIELDS.includes(row[0]);
-    const add = (row, before, afterPreview, beforePreview, suffix) => {
-        const a = text(afterPreview, row);
-        let b = text(beforePreview, row), changed, unresolvedLabel = false;
+    const rowOf = (row, before, after, { suffix = '', later = false } = {}) => {
+        const a = text(after, row);
+        let b = text(before, row), changed, unresolvedLabel = false;
         if (textRow(row)) {
             changed = !!before?.unresolved || b !== a;
             unresolvedLabel = !!before?.unresolved;
@@ -85,18 +87,13 @@ export function reviewFields(c, { all = false } = {}) {
             b = text(lb, row);
             changed = !lb?.unresolved && b !== a;
         } else changed = b !== a;
-        if (!changed && !all) return;
-        out.push({ field: row[0], part: afterPreview === c.livePreview ? 'live' : 'lasting', label: `${row[1]}${suffix}${unresolvedLabel ? ' (before unresolved)' : ''}`, before: b, after: a, changed });
+        return { field: row[0], part, label: `${row[1]}${suffix}${unresolvedLabel ? ' (before unresolved)' : ''}`, before: b, after: a, changed, ...(later ? { later: true } : {}) };
     };
-    const changedIn = (before, after) => REVIEW_ROWS.some(f => textRow(f)
-        ? (!!before?.unresolved || text(before, f) !== text(after, f))
-        : (!before?.unresolved && text(before, f) !== text(after, f)) || (before?.unresolved && !lb?.unresolved && text(lb, f) !== text(after, f)));
-    const lastingChanges = changedIn(lb, c.lastingPreview);
-    const liveChanges = !sameKey && changedIn(vb, c.livePreview);
-    const lastSuffix = liveChanges ? ' (lasting)' : '';
-    if (lastingChanges || (all && !liveChanges)) for (const f of REVIEW_ROWS) add(f, lb, c.lastingPreview, lb, lastSuffix);
-    if (liveChanges) for (const f of REVIEW_ROWS) add(f, vb, c.livePreview, vb, ' (for now)');
-    return out;
+    const live = REVIEW_ROWS.map(f => rowOf(f, vb, c.livePreview, { suffix: temp ? ' (for now)' : '' }));
+    if (live.some(r => r.changed)) return all ? live : live.filter(r => r.changed);
+    const later = temp ? [] : REVIEW_ROWS.map(f => rowOf(f, lb, c.lastingPreview, { suffix: ' (applies later)', later: true }));
+    if (later.some(r => r.changed)) return all ? later : later.filter(r => r.changed);
+    return all ? live : [];
 }
 
 export function contentIdOf(committed, start, lasts) {
@@ -109,6 +106,7 @@ export function contentIdOf(committed, start, lasts) {
         text: c.text || '',
         where: c.where || '',
         field: c.field || '',
+        ...(c.endsOwner ? { endsOwner: c.endsOwner } : {}),
         ...(c.op === 'full' || appearanceScope(c.scope) === 'heavy' ? { scope: 'full' } : {}),
         start: Number.isFinite(start) ? start : 0,
         lasts: lasts ?? null,
@@ -132,7 +130,7 @@ export function ownerToOp(s) {
     const start = s.start;
     const meta = { lasts, start, off: s.off, owner: s.owner, identity: s.identity, decisionRev: s.decisionRev, intent: c.intent ?? s.intent ?? '', ...(s.imported ? { imported: true } : {}) };
     if (c.op || s.op) {
-        return { op: c.op || s.op, target: c.target || s.target, text: c.text ?? s.text ?? '', where: c.where ?? s.where ?? '', result: c.result ?? s.result, itemId: c.itemId ?? s.itemId, markId: c.markId ?? s.markId, ...meta };
+        return { op: c.op || s.op, target: c.target || s.target, text: c.text ?? s.text ?? '', where: c.where ?? s.where ?? '', result: c.result ?? s.result, resultKey: c.resultKey ?? s.resultKey, itemId: c.itemId ?? s.itemId, markId: c.markId ?? s.markId, ...(c.endsOwner ? { endsOwner: c.endsOwner } : {}), ...meta };
     }
     if (c.kind === 'baseline' || s.kind === 'baseline') {
         const field = c.field || s.field || 'body';
@@ -168,6 +166,7 @@ function packView(composed, key) {
         how: composed.how, looksHow: composed.fallback ? 'fallback' : (composed.how === 'pending' ? 'pending' : composed.how),
         unresolved: !!composed.needsModel, needsModel: !!composed.needsModel, key: key || composed.key || '',
         staleGist: !!composed.staleGist, fallback: !!composed.fallback, modifiers: composed.modifiers ?? [], modifierRows: composed.modifierRows ?? [], warnings: composed.warnings ?? [],
+        sources: composed.sources ?? {}, // LD-20 item 5: row -> the owners that wrote what it shows
     };
 }
 
@@ -194,7 +193,7 @@ export function importedOwners(chat, id) {
     const list = readBaselineMap(chat)[id]?.effects;
     if (!Array.isArray(list)) return [];
     return list.map((e, i) => {
-        const committed = { kind: 'appearance', op: e.op, target: e.target, text: e.text ?? '', where: e.where ?? '', intent: e.intent ?? '', ...(e.result ? { result: e.result } : {}), ...(e.itemId ? { itemId: e.itemId } : {}), ...(e.markId ? { markId: e.markId } : {}) };
+        const committed = { kind: 'appearance', op: e.op, target: e.target, text: e.text ?? '', where: e.where ?? '', intent: e.intent ?? '', ...(e.result ? { result: e.result } : {}), ...(e.resultKey ? { resultKey: e.resultKey } : {}), ...(e.itemId ? { itemId: e.itemId } : {}), ...(e.markId ? { markId: e.markId } : {}) };
         return { type: 'npc_appearance', v: 2, id, owner: `imp:${id}:${i}`, imported: true, swipe: 0, kind: 'appearance', op: e.op, target: e.target, off: false, decisionRev: 1, start: 0, lasts: e.remaining,
             identity: { npc: id, domain: 'appearance', imported: true, index: i }, committed, contentId: contentIdOf(committed, 0, e.remaining) };
     });
@@ -275,11 +274,28 @@ export function findCompose(records, key) {
 
 const expired = (op, elapsed) => op.lasts > 0 && Number.isFinite(op.start) && Number.isFinite(elapsed) && elapsed >= op.start + op.lasts * 60;
 
-/** Committed, on, and not expired. Order is the order supplied (message, then stamp). */
+/**
+ * LD-20 item 9: the owners an approved (or End now) end stops as of `elapsed`: owner id -> the end stamp. An end counts from
+ * its own start on, so replay before it still sees the effect; turning the end off or undoing it brings the effect back.
+ */
+export function endsOf(stamps, elapsed) {
+    const out = new Map();
+    for (const s of stamps ?? []) {
+        if (!isOwnerStamp(s) || !s.committed || s.off === true || s.committed.op !== 'end' || !s.committed.endsOwner) continue;
+        if (Number.isFinite(elapsed) && Number.isFinite(s.start) && s.start > elapsed) continue;
+        const had = out.get(s.committed.endsOwner);
+        if (!had || Number(had.start) > Number(s.start)) out.set(s.committed.endsOwner, s);
+    }
+    return out;
+}
+
+/** Committed, on, not expired and not ended (item 9). Order is the order supplied (message, then stamp). An end itself is never an op. */
 export function liveOps(stamps, elapsed) {
     const out = [];
+    const ended = endsOf(stamps, elapsed);
     for (const s of stamps ?? []) {
         if (!isOwnerStamp(s) || !s.committed || s.off === true) continue;
+        if (s.committed.op === 'end' || ended.has(s.owner)) continue;
         const lasts = s.lasts ?? null;
         const start = s.start;
         if (expired({ lasts, start }, elapsed)) continue;
@@ -325,7 +341,7 @@ export function previewOps(ordered, candidate, ownerId, start, elapsed = null) {
     const lasts = candidate?.proposedLasts ?? null;
     const committed = candidate?.kind === 'baseline'
         ? { kind: 'baseline', field: candidate.field, text: candidate.text ?? '', op: 'set', target: candidate.target || (candidate.field === 'outfit' ? 'outfit.note' : 'appearance.notes') }
-        : { kind: 'appearance', op: candidate?.op || 'set', target: candidate?.target || 'appearance.notes', text: candidate?.text ?? '', where: candidate?.where ?? '', intent: candidate?.intent ?? '', result: candidate?.result, scope: appearanceScope(candidate?.scope) };
+        : { kind: 'appearance', op: candidate?.op || 'set', target: candidate?.target || 'appearance.notes', text: candidate?.text ?? '', where: candidate?.where ?? '', intent: candidate?.intent ?? '', result: candidate?.result, scope: appearanceScope(candidate?.scope), ...(candidate?.endsOwner ? { endsOwner: candidate.endsOwner } : {}) };
     const ghost = {
         type: candidate?.kind === 'baseline' ? 'npc_baseline' : 'npc_appearance',
         identity: { owner: ownerId },

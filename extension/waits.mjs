@@ -16,9 +16,9 @@ import { currentLocation, ensurePrompts, getStoredLocation } from './doors.mjs';
 import { renderAllExits } from './footer.mjs';
 import { FLAG_KEY, WAITCARD_KEY, WAIT_KEY, activeWorld, broadcastMapState, ctx, hooks, isOn, openCarriers, settings } from './index.js';
 import { lastUserIndex, partyText } from './movement.mjs';
-import { PLACE_EXPIRED_KIND, drawDiff, expiryView, roomExpiryKeys, textExpiryKey, failedFor, isPlaceExpiry, liveDiff, openForms, patchesOn, previewOps, refreshChangeStatus, swipeOf } from './patches.mjs';
-import { APPEAR_KEY, REMEMBER_KEY, abandonStuckAppearance, appearJobs, applyFacts, castPack, exportNpc, npcBefore, npcClock, personExpiriesIn, personExpiryTurn, prefetchRemember } from './scene.mjs';
-import { NPC_EXPIRED_KIND, changeLabel } from './npcexpiry.mjs';
+import { drawDiff, expiryView, roomExpiryKeys, textExpiryKey, failedFor, isPlaceExpiry, liveDiff, openForms, patchesOn, previewOps, refreshChangeStatus, swipeOf } from './patches.mjs';
+import { APPEAR_KEY, REMEMBER_KEY, abandonStuckAppearance, appearJobs, applyFacts, canEndEffect, castPack, effectEndedAt, exportNpc, npcBefore, npcClock, personExpiriesIn, personExpiryTurn, prefetchRemember } from './scene.mjs';
+import { changeLabel, noticePeople, noticePlaces } from './npcexpiry.mjs';
 import { EDITOR_FIELDS, reviewFields } from './replay.mjs';
 import { placeExpiryTurn } from './placerevert.mjs';
 import { busyLines, onCallChange, onWorkChange, workingOn } from './work.mjs';
@@ -246,7 +246,7 @@ function personCardEl(msg, s, who) {
     const failedJob = !asking && s.candidate?.phase === 'failed' ? appearJobs(msg).find(j => j.owner && j.owner === s.identity?.owner && j.status === 'failed') : null;
     const c = s.candidate, phase = asking ? 'working' : c?.phase || 'working';
     const rows = phase === 'review' && c.lastingPreview && c.livePreview ? reviewFields(c) : [];
-    const scoped = !!c && c.kind !== 'baseline' && s.kind !== 'baseline';
+    const scoped = !!c && c.kind !== 'baseline' && s.kind !== 'baseline' && c.op !== 'end'; // an early end (LD-20) has no light/full switch
     const editing = !!editLib()?.editorOpen(key);
     // The editor edits exactly the panel's changed rows (a body-only change edits only Body); Approve edited keeps this text.
     // Only the text rows Approve edited can write (Notes, Outfit note, Looks) get a box; the other rows are shown, not edited.
@@ -346,8 +346,13 @@ function personKeptEl(msg, id, s, who) {
         const keys = tag === 'outfit' ? ['outfit'] : tag === 'looks' ? ['looks'] : (tag === 'notes' || tag === 'body') ? ['body'] : ['body', 'outfit'];
         fields = keys.map(f => ({ key: f, label: label(f), value: at?.[f] ?? '', cls: 'worldscrawl_npc_text', data: { part: s.lasts > 0 ? 'live' : 'lasting', field: f } }));
     }
-    const text = s.off ? `Character change turned off: ${stampSummary(s, who, { nameOf: placeName })}` : `Character changed here: ${stampSummary(s, who, { nameOf: placeName })}`;
-    return drawCard(C.personKept({ key, state: s.off ? 'off' : 'kept', text, editing, field: C.personField(base ? [s.committed?.field] : s.committed?.fields, s.committed?.target || s.target), intent: s.committed?.intent ?? '', hasIntent: !base, fields }), 'person', ticketFor('person', { msg, s, who }));
+    // LD-20 item 9: an end stamp is its own line (Undo only); a temporary change still in force offers End now, one ended early says where.
+    const ch = ctx().chat ?? [];
+    const endStamp = s.committed?.op === 'end';
+    const endedAt = !endStamp && !base && s.lasts > 0 ? effectEndedAt(ch, s.owner) : null;
+    const canEnd = !endStamp && !base && !s.off && s.lasts > 0 && !endedAt && canEndEffect(ch, s.id, s.owner);
+    const text = endStamp ? `${who}: ended "${s.committed?.intent || 'a temporary change'}" here` : s.off ? `Character change turned off: ${stampSummary(s, who, { nameOf: placeName })}` : `Character changed here: ${stampSummary(s, who, { nameOf: placeName })}`;
+    return drawCard(C.personKept({ key, state: s.off ? 'off' : 'kept', text, editing, endStamp, endedAt, canEnd, field: C.personField(base ? [s.committed?.field] : s.committed?.fields, s.committed?.target || s.target), intent: s.committed?.intent ?? '', hasIntent: !base, fields }), 'person', ticketFor('person', { msg, s, who }));
 }
 
 /**
@@ -380,7 +385,7 @@ function proposalOf(msg, job) {
     return (msg?.extra?.[NPC_KEY] ?? []).find(s => s && (s.owner === job.owner || s.identity?.owner === job.owner) && s.candidate && !s.off && (s.swipe ?? 0) === swipeOf(msg)) ?? null;
 }
 /** The place expiry notice items (timed text changes) on a notice. */
-const placeItems = m => (m?.extra?.worldscrawl_notice_kind === PLACE_EXPIRED_KIND ? (m.extra.worldscrawl_notice_places ?? []).filter(it => it?.id) : []);
+const placeItems = m => noticePlaces(m).filter(it => it?.id); // a place-only or a combined notice (LD-20 item 7)
 /**
  * The place expiry cards of the whole chat, by the collapse rule (C.groupExpiries): timed text changes that wrote the
  * same text on one notice share a card, and so does everything one change ran out at the same time, across notices:
@@ -412,7 +417,7 @@ const covers = (p, job) => (job.domain === 'place' ? (p.targets ?? []).includes(
 /** The expiry notice right after message h that names the job's person or place text, or -1. */
 function coveringNotice(ch, h, job) {
     for (let i = h + 1; i < ch.length && isNotice(ch[i]); i++) {
-        const items = job.domain === 'place' ? placeItems(ch[i]) : ch[i].extra.worldscrawl_notice_kind === NPC_EXPIRED_KIND ? (ch[i].extra.worldscrawl_notice_people ?? []) : [];
+        const items = job.domain === 'place' ? placeItems(ch[i]) : noticePeople(ch[i]);
         if (items.some(p => covers(p, job))) return i;
     }
     return -1;
@@ -590,7 +595,7 @@ export function renderPatchCards() {
         const resolved = Object.entries(msg.extra?.[DECIDED_KEY] ?? {}).filter(([nid, d]) => (d?.swipe ?? 0) === swipeOf(msg) && (!nid.startsWith('flag_') || d.action === 'discard') && !(rememberCard && remember.nid === nid));
         const appearPending = jobsOf(msg).some(j => shownJob(j) && !elsewhere(ch, id, j));
         // The collapse rule (C.groupExpiries): one card per rebuild, a person's changes by person, place changes by the text they wrote.
-        const expired = msg.extra?.worldscrawl_notice_kind === NPC_EXPIRED_KIND ? C.groupExpiries((msg.extra.worldscrawl_notice_people ?? []).filter(p => p?.kind === 'appearance' && p.id), p => [p.id]) : [];
+        const expired = noticePeople(msg).length ? C.groupExpiries(noticePeople(msg).filter(p => p?.kind === 'appearance' && p.id), p => [p.id]) : [];
         const placeGone = (placePlan.get(id) ?? []).map(g => placeCardView(ch, id, g)).filter(Boolean);
         if ((!f || (f.swipe ?? 0) !== swipeOf(msg)) && !kept.length && !waitCard && !rememberCard && !npcStamps.length && !foundNotes.length && !resolved.length && !appearPending && !npcWarns.length && !placeWarn && !expired.length && !placeGone.length) continue;
         const card = document.createElement('div');

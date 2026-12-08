@@ -6,7 +6,7 @@ import { npc, render as P } from './shared.mjs';
 import { capFirst, knows, shownName } from './names.mjs';
 import { durationWords } from './words.mjs';
 import { APPEARANCE_FIELDS, alreadyShown, appearanceFieldsChanged, appearanceIntent, judgeAppearance, junkAppearanceIntent, noopAppearance, readAppearanceAnswer, sameAppearanceBase, classifyAppearanceReply, featureText, renderValue, firstClause, suggestGistFrom } from './npceffects.mjs';
-import { REVIEW_ROWS, composeRecords, importedOwners, isOwnerStamp, pinBaseline, projectAppearance, readBaselineMap, reviewFields, targetLabel } from './replay.mjs';
+import { REVIEW_ROWS, composeRecords, endsOf, importedOwners, isOwnerStamp, pinBaseline, projectAppearance, readBaselineMap, reviewFields, targetLabel } from './replay.mjs';
 export { APPEARANCE_FIELDS, alreadyShown, appearanceFieldsChanged, appearanceIntent, judgeAppearance, junkAppearanceIntent, noopAppearance, readAppearanceAnswer, sameAppearanceBase, classifyAppearanceReply, featureText, renderValue, firstClause, suggestGistFrom };
 
 const { APPEARANCE_MAX, CAPS, DISPOSITIONS, MEMORY_CAP, NPC_ID, NOWHERE, exportRecord, authorRecord, readRecordFields, scheduleLine, areaPick, blockSpan, blockStartOf, isMight, isNowhere, isObj, matchEnum, mightKey, nameIn, normName, npcTokenIds, parseHm, pickFromTable, readMightEntry, resolveNear, resolveSchedulePlace, str, wanderChain } = npc;
@@ -462,6 +462,8 @@ function targetRow(target) {
 export function reviewSummary(c, who, rows) {
     const lasts = lastsMinutes(c?.proposedLasts);
     const tail = lasts ? ` (for ${lastsText(lasts)})` : '';
+    // LD-20 item 9: an early end names the change it stops.
+    if (c?.op === 'end') return [`${who}: "${c.intent || 'a temporary change'}" ends now`];
     const changed = (rows ?? []).filter(r => r.changed !== false);
     if (!changed.length) return [];
     const labels = changedLabels(changed);
@@ -659,7 +661,8 @@ export function framesOf(chat, index, cast = [], clock = null, { pin = true } = 
             const view = projectAppearance({ pinned, appearance: pinned.appearance ?? n.appearance, worn: pinned.worn ?? n.worn, carried: pinned.carried ?? n.carried, outfitNote: pinned.outfitNote ?? n.outfit, body: n.body, looks: n.castLooks ?? n.looks }, owners, records, Number.isFinite(el) ? el : null);
             n.pinned = view.pinned;
             n.lasting = view.lasting;
-            const alive = s => s.committed && s.off !== true && !(s.lasts > 0 && Number.isFinite(el) && Number.isFinite(s.start) && el >= s.start + s.lasts * 60);
+            const ended = endsOf(owners, Number.isFinite(el) ? el : null); // LD-20 item 9: a change ended early is not in force from its end on
+            const alive = s => s.committed && s.off !== true && s.committed.op !== 'end' && !ended.has(s.owner) && !(s.lasts > 0 && Number.isFinite(el) && Number.isFinite(s.start) && el >= s.start + s.lasts * 60);
             n.lastingOps = owners.filter(s => alive(s) && !(s.lasts > 0));
             n.liveOps = owners.filter(alive);
             n.base = { looks: n.castLooks ?? '', body: view.pinned.body, outfit: view.pinned.outfit, appearance: view.pinned.appearance };
@@ -673,6 +676,7 @@ export function framesOf(chat, index, cast = [], clock = null, { pin = true } = 
             n.fallback = !!view.live.fallback;
             n.modifiers = view.live.modifiers ?? [];
             n.modifierRows = view.live.modifierRows ?? [];
+            n.sources = view.live.sources ?? {};
             n.appearanceHow = view.live.unresolved ? 'pending' : (view.live.how || 'base');
             n.appearanceKey = view.live.key;
             n.looksHow = view.live.looksHow;
@@ -915,7 +919,8 @@ function publicNpc(n) {
         manner: n.manner ?? '', speech: n.speech ?? '', says: n.says ?? '', wants: n.wants ?? '', looks: n.looks ?? '', body: n.body ?? '', outfit: n.outfit ?? '',
         appearance: clone(n.appearance ?? {}), worn: cloneList(n.worn), carried: cloneList(n.carried),
         pinned: n.pinned ? { ...n.pinned } : null,
-        importedEffects: (n.liveOps ?? []).filter(o => o.imported).map(o => ({ op: o.committed?.op, target: o.committed?.target, text: o.committed?.text, intent: o.committed?.intent || '', lasts: o.lasts, start: o.start })),
+        sources: clone(n.sources ?? {}),
+        importedEffects: (n.liveOps ?? []).filter(o => o.imported).map(o => ({ owner: o.owner, op: o.committed?.op, target: o.committed?.target, text: o.committed?.text, intent: o.committed?.intent || '', lasts: o.lasts, start: o.start })),
         lasting: n.lasting ? { ...n.lasting } : null,
         base: { ...(n.base ?? { looks: n.looks ?? '', body: n.body ?? '', outfit: n.outfit ?? '' }) },
         effects: (n.effects ?? []).map(e => ({ ...e, fields: (e.fields ?? []).slice(), text: e.text ? { ...e.text } : undefined })),
@@ -978,6 +983,9 @@ export function npcPlayState(chat, cast, env) {
     try { declined = declinesInScene(chat, end, i => env.playerAt(i)); } catch { /* no position */ }
     const stamps = new Map();
     const attempts = new Map();
+    // LD-20 item 9: changes ended early (owner -> the end's message): the inspector shows them as over.
+    const endedAt = new Map();
+    chat.forEach((msg, i) => { for (const s of liveNpcStamps(msg, msg.swipe_id ?? null)) if (s?.committed?.op === 'end' && s.committed.endsOwner && !endedAt.has(s.committed.endsOwner)) endedAt.set(s.committed.endsOwner, i); });
     chat.forEach((msg, i) => {
         const swipe = msg.swipe_id ?? null;
         const list = msg?.extra?.[NPC_KEY];
@@ -1006,7 +1014,7 @@ export function npcPlayState(chat, cast, env) {
             else if (s.type === 'npc_memory') extra.note = typeof s.note === 'string' ? s.note : '';
             else if (s.type === 'npc_disposition') { extra.value = s.value ?? ''; extra.reason = typeof s.reason === 'string' ? s.reason : ''; }
             else if (s.type === 'npc_schedule') extra.count = Array.isArray(s.schedule) ? s.schedule.length : 0;
-            stamps.get(s.id).push({ msg: i, type: s.type, off: s.off === true, pending: s.pending === true || !!(s.candidate && !s.committed), where: s.where, place: s.place, owner: s.owner || s.identity?.owner || '', identity: s.identity || null, decisionRev: s.decisionRev ?? 1, summary: stampSummary(s, last.get(s.id)?.name ?? s.record?.name ?? s.id, { nameOf: env?.names }), ...extra, ...(s.type === 'npc_appearance' || s.type === 'npc_baseline' ? { expiry: expiryOf(s, i, end, env) } : {}), index, sig: stampSig(s) }); // name-ok: inspector
+            stamps.get(s.id).push({ msg: i, type: s.type, off: s.off === true, pending: s.pending === true || !!(s.candidate && !s.committed), where: s.where, place: s.place, owner: s.owner || s.identity?.owner || '', identity: s.identity || null, decisionRev: s.decisionRev ?? 1, summary: stampSummary(s, last.get(s.id)?.name ?? s.record?.name ?? s.id, { nameOf: env?.names }), ...extra, ...(s.type === 'npc_appearance' || s.type === 'npc_baseline' ? { expiry: endedAt.has(s.owner) ? { ...expiryOf(s, i, end, env), over: true, ended: endedAt.get(s.owner) } : expiryOf(s, i, end, env) } : {}), index, sig: stampSig(s) }); // name-ok: inspector
         }
         const found = msg?.extra?.[FOUND_KEY];
         if (Array.isArray(found)) for (const f of found) {
@@ -1378,10 +1386,12 @@ export function targetIndex(p, cap = 60) {
     const marks = (p?.appearance?.marks ?? []).map(m => firstClause(m.text) || m.id).filter(Boolean);
     if (marks.length) bits.push(`marks: ${clip(marks.join(', '))}`);
     const nameOf = x => String(x?.garment ?? '').replace(/_/g, ' ') || String(x?.text ?? '').trim();
+    // LD-20 item 1: usable keys only. The outfit note is where clothing condition goes; the item lists are labelled as lists.
+    bits.push(P('npc.tracker_target_note'));
     const worn = (p?.worn ?? []).map(nameOf).filter(Boolean);
-    if (worn.length) bits.push(`worn: ${clip(worn.join(', '))}`);
+    if (worn.length) bits.push(`worn items: ${clip(worn.join(', '))}`);
     const carried = (p?.carried ?? []).map(nameOf).filter(Boolean);
-    if (carried.length) bits.push(`carried: ${clip(carried.join(', '))}`);
+    if (carried.length) bits.push(`carried items: ${clip(carried.join(', '))}`);
     return bits.join('; ');
 }
 /** The feature key a look names, by key name or the feature's default `at`. Zone words come in M3a. */
@@ -1745,6 +1755,7 @@ export function stampSummary(s, name = '', { nameOf = null } = {}) {
     if (s.type === 'npc_appear') return `${who} is here`;
     if (s.type === 'npc_appearance' || s.type === 'npc_baseline') {
         if (s.candidate && !s.committed) return `${who}: appearance proposal`;
+        if (s.committed?.op === 'end') return `${who}: "${s.committed.intent || 'a temporary change'}" ended here`; // LD-20 item 9
         const intent = s.committed?.intent || s.committed?.text || s.intent || 'appearance';
         const lasts = Number.isFinite(s.lasts) ? s.lasts : lastsMinutes(s.lasts);
         return `${who}: appearance — ${intent}${lasts ? ` (for ${lastsText(lasts)})` : ''}`;

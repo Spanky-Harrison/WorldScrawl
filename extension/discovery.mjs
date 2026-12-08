@@ -16,11 +16,11 @@ import { FLAG_KEY, PATCH_KEY, WAIT_KEY, WAITCARD_KEY, broadcastMapState, ctx, is
 import { roomOptions } from './looking.mjs';
 import { matchKey, optionLines, stamp } from './movement.mjs';
 import { FLAG_TAG, mapCtx, openEditor, openForms, previewOps, swipeOf } from './patches.mjs';
-import { APPEAR_KEY, REMEMBER_KEY, alongScopeOf, resolveAt, addNpcStamp, applyFacts, applyFound, castPack, ensureAppearanceRebuilds, freshPersonExpiries, personExpiryTurn, invalidateAppearance, learnName, learnSaidNames, leftBehind, listedPeople, maybeSuggest, npcClock, npcEnv, refreshLivePlaces, requestLore, toolNpcStamp } from './scene.mjs';
-import { decideNpc, epochOf, fillCandidate, findStamp, makeOwner } from './owners.mjs';
+import { APPEAR_KEY, REMEMBER_KEY, alongScopeOf, resolveAt, addNpcStamp, applyFacts, applyFound, castPack, ensureAppearanceRebuilds, freshPersonExpiries, personExpiryTurn, invalidateAppearance, learnName, learnSaidNames, leftBehind, listedPeople, maybeSuggest, npcClock, npcEnv, refreshLivePlaces, requestLore, toolNpcStamp, withEffectRefs } from './scene.mjs';
+import { decideNpc, epochOf, fillCandidate, findStamp, makeOwner, personOps } from './owners.mjs';
 import { appearanceScope, fieldUnchanged, junkAppearanceIntent, normalizeAppearanceItem, resolveTarget } from './npceffects.mjs';
-import { messageKey, pinBaseline, readBaselineMap, reviewFields } from './replay.mjs';
-import { trackerExpiryLines } from './npcexpiry.mjs';
+import { liveOps, messageKey, pinBaseline, readBaselineMap, reviewFields } from './replay.mjs';
+import { effectWhat, trackerExpiryLines } from './npcexpiry.mjs';
 import { findPerson, handleOf, maskForModel, shownName } from './names.mjs';
 import { REWRITE_NOT_JUDGED, judgeRewrite } from './arearewrite.mjs';
 import { withWait } from './work.mjs';
@@ -290,7 +290,7 @@ export function mergeFieldItems(a, b) {
     const text = op === 'add' ? [a.text, b.text].map(x => String(x ?? '').trim()).filter(Boolean).join(', ') : String((b.text || a.text) ?? '').trim();
     return {
         ...a, ...b,
-        op, target: b.target || a.target,
+        op, target: op === 'full' ? 'appearance' : (b.target || a.target), // a full wins, and remakes the whole appearance (LD-20 item 3)
         text, intent: [...new Set(intents)].join('; '),
         lasts,
         where: b.where || a.where || '',
@@ -537,10 +537,13 @@ function waitClockOverride(chat, id, msg, wait) {
     return { said: null, from: '' };
 }
 /** Feed a tracker answer into the place rewrite and the person apply. No third apply path. */
-export async function applyTrackerResult(id, parsed, { present = null, behind = null } = {}) {
+export async function applyTrackerResult(id, parsed, { present = null, behind = null, refs = null } = {}) {
     const c = ctx(), msg = c.chat?.[id];
     if (!msg) return;
     const gated = gateTracker(parsed, { places: settings().flagTags !== false, people: settings().flagNpcs !== false });
+    // LD-20 item 9: end items go their own way (a ref into the list the prompt was built with, RISK 3).
+    const endItems = gated.people.filter(p => p.action === 'end');
+    gated.people = gated.people.filter(p => p.action !== 'end');
     gated.people = guardLeftBehind(id, gated.people, behind ?? leftBehind(c.chat, id, null));
     gated.people = guardOwners(id, gated.people, present);
     const { stamps, found, names, dropped: noEnd } = trackerPayloads(gated.people);
@@ -548,6 +551,10 @@ export async function applyTrackerResult(id, parsed, { present = null, behind = 
     if (stamps.length) await applyPersonStamps(id, stamps);
     if (found.length) await applyFound(msg, found, TRACKER_SOURCE); // found first: someone found here can then learn their name
     if (names.length) await applyLearnedNames(id, names, TRACKER_SOURCE);
+    if (endItems.length) {
+        const mark = msg.extra?.[TRACKED_KEY];
+        await applyEndItems(id, endItems, refs ?? (mark && (mark.swipe ?? 0) === swipeOf(msg) ? mark.refs : null) ?? {});
+    }
     const existing = msg.extra?.[FLAG_KEY];
     const taggedPlace = existing && (existing.swipe ?? 0) === swipeOf(msg) && existing.source !== TRACKER_SOURCE;
     const dropped = placeDropReason(c.chat, id, gated.place);
@@ -563,6 +570,40 @@ export async function applyTrackerResult(id, parsed, { present = null, behind = 
     }
     syncSwipeExtra(msg);
     renderPatchCards();
+}
+/**
+ * LD-20 item 9: the tracker's "end" items. Each names a ref ([e1]) from the list the prompt was built with (`refs`, RISK 3);
+ * the ref is read from that map only, never renumbered against what is in force now. A ref not on the list warns; one whose
+ * change is gone, off, expired or already ended by now is dropped with an Activity note. Each one left is a review card
+ * ("… ends now"): its own owner (op end), filled like any other card (a model call only when a full rewrite's input changed).
+ */
+async function applyEndItems(id, items, refs) {
+    const c = ctx(), chat = c.chat ?? [], msg = chat[id];
+    if (!msg || !items?.length) return;
+    const elapsed = npcClock(chat, id).elapsed;
+    const made = [];
+    for (const it of items) {
+        const ref = String(it.effect ?? '').trim().replace(/^\[|\]$/g, '').toLowerCase();
+        const hit = ref ? refs?.[ref] : null;
+        if (!hit) { noteNpcWarning(id, `Warning: an end item did not land: "${it.effect ?? ''}" is not one of the temporary changes listed for ${it.id || 'them'}.`, TRACKER_SOURCE); continue; }
+        const target = liveOps(personOps(chat, hit.npc), elapsed).find(s => s.owner === hit.owner && Number(s.lasts) > 0);
+        if (!target) { noteCall(id, { kind: 'tracker end', status: 'skipped', reason: `end: effect ${ref} is no longer active` }); continue; }
+        if (made.some(o => o.endsOwner === hit.owner)) continue;
+        const owner = makeOwner({ id: hit.npc, op: 'end', target: target.committed?.target || 'appearance', intent: effectWhat(target.committed, target.intent), why: String(it.why ?? '').trim(),
+            start: Number.isFinite(elapsed) ? elapsed : 0, chatId: c.chatId ?? c.getCurrentChatId?.() ?? '', message: messageKey(msg), swipe: swipeOf(msg), source: TRACKER_SOURCE });
+        owner.endsOwner = hit.owner;
+        owner.candidate.endsOwner = hit.owner;
+        owner.candidate.epoch = epochOf(msg);
+        addNpcStamp(msg, owner);
+        made.push(owner);
+    }
+    if (!made.length) return;
+    syncSwipeExtra(msg);
+    for (const o of made) {
+        const live = npcAt(chat, id, castPack()?.npcs ?? [], o.id, i => npcClock(chat, i));
+        await fillCandidate(chat, o.identity, { baseline: readBaselineMap(chat)[o.id] ?? live?.pinned, name: live?.name || o.id, elapsed }).catch(e => { console.warn('[WorldScrawl] end fill', e); return null; }); // name-ok: masked in the owners prompt builder
+    }
+    syncSwipeExtra(msg);
 }
 const trackerRuns = new Map(); // reply message -> its running tracker read
 /** The next turn waits this long at most for the last reply's tracker (ms). An object so tests can shorten it. */
@@ -612,7 +653,7 @@ async function trackReply(id, { attempt: first = 1, noTimeout = false } = {}) {
     if (first > 1) dropTrackerMarks(msg); // a Retry is a clean re-read: whatever the failed read left half applied goes, so nothing lands twice
     const swipe = swipeOf(msg), story = msg.mes ?? '';
     let status = null; // what the marker ends on (null: skipped or stale, nothing shown for this read)
-    let personChanged = false, tries = first, unreadable = false, timedOut = false, cancelled = false, reason = '';
+    let personChanged = false, tries = first, unreadable = false, timedOut = false, cancelled = false, reason = '', effectRefs = null;
     try {
         await ensurePrompts();
         let loc = null;
@@ -626,7 +667,8 @@ async function trackReply(id, { attempt: first = 1, noTimeout = false } = {}) {
         renderPatchCards();
         const weather = placeWeatherNow(loc)?.line ?? '';
         const date = gameDateAt(id, chat); // the reply's own clock: a later [wait] has not happened yet for this exchange
-        const people = listedPeople(chat, id, loc);
+        const { rows: people, refs } = withEffectRefs(chat, id, listedPeople(chat, id, loc)); // LD-20 item 9: refs fixed now (RISK 3)
+        effectRefs = refs;
         let present = null;
         try { present = presentAt(chat, id, castPack()?.npcs ?? [], npcEnv(chat, loc)); } catch { present = null; }
         const engineLines = trackerExpiryLines(freshPersonExpiries(chat, id));
@@ -650,7 +692,7 @@ async function trackReply(id, { attempt: first = 1, noTimeout = false } = {}) {
         const n = (parsed.place ? 1 : 0) + parsed.people.length + (parsed.wait ? 1 : 0);
         noteCall(id, { kind: 'tracker', status: 'ok', reason: n ? `${n} change${n === 1 ? '' : 's'}` : 'nothing changed' });
         const before = (msg.extra?.[NPC_KEY] ?? []).length;
-        await applyTrackerResult(id, parsed, { present, behind });
+        await applyTrackerResult(id, parsed, { present, behind, refs });
         personChanged = (msg.extra?.[NPC_KEY] ?? []).length !== before; // a person stamp landed: the Cast pane needs the new state
         if (trackerGen(msg) === genNo && swipeOf(msg) === swipe) status = hasTrackerCard(msg) ? 'carded' : 'tracked';
     } catch (e) {
@@ -661,7 +703,7 @@ async function trackReply(id, { attempt: first = 1, noTimeout = false } = {}) {
         else { reason = e?.message || String(e); noteCall(id, { kind: 'tracker', status: 'failed', reason }); }
         if (trackerGen(msg) === genNo && swipeOf(msg) === swipe) status = 'failed';
     } finally {
-        markTracked(msg, genNo, status, { tries, unreadable, timedOut, cancelled, reason });
+        markTracked(msg, genNo, status, { tries, unreadable, timedOut, cancelled, reason, refs: effectRefs });
         if (status) { syncSwipeExtra(msg); try { await ctx().saveChat?.(); } catch (e) { console.warn('[WorldScrawl] save', e?.message || e); } }
         renderPatchCards();
         // The footer's "Named NPCs present" reads the same stamps: redraw this reply's footer (and any after it) too.

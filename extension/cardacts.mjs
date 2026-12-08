@@ -18,8 +18,8 @@ import { TRACKED_KEY, trackFailure, trackMark, trackerKey } from './tracker.mjs'
 import { retryPlaceRebuild } from './placerevert.mjs';
 import { isPlaceExpiryNotice, keepExpiryEdit, keptForGood, openEditor, openForms, saveKeptEdit, toggleFromCard } from './patches.mjs';
 import { getStoredLocation } from './doors.mjs';
-import { REMEMBER_KEY, appearJobs, applyFacts, castPack, npcClock, npcEnv, refreshLivePlaces, discardRemember, editExpiryRevert, editKeptAppearance, keepRemember, rememberWith, retryAppearance, retryRemember, cancelRemember, settleNpc } from './scene.mjs';
-import { NPC_EXPIRED_KIND } from './npcexpiry.mjs';
+import { REMEMBER_KEY, appearJobs, applyFacts, castPack, npcClock, npcEnv, refreshLivePlaces, discardRemember, editExpiryRevert, editKeptAppearance, endEffectNow, undoEffectEnd, keepRemember, rememberWith, retryAppearance, retryRemember, cancelRemember, settleNpc } from './scene.mjs';
+import { isPersonExpiryNotice } from './npcexpiry.mjs';
 import { npc as Npc } from './shared.mjs';
 import { retrySchedule, scheduleErrors, scheduleWarnings, scheduleWith } from './schedulepick.mjs';
 
@@ -89,7 +89,7 @@ const TICKETS = {
         const hostMsg = host != null ? ctx().chat?.[host] : null;
         const failing = () => !list.length || (ctx().chat?.[host] === hostMsg && list.some(f => appearJobs(hostMsg).some(j => j.id === f.id && j.key === f.key && j.status === 'failed')));
         return { type: 'expiry', id, msg, key, kind, person, got, host, job, jobs: list, cancels,
-            still: kind === 'person' ? () => here() && msg.extra?.worldscrawl_notice_kind === NPC_EXPIRED_KIND && failing() : () => here() && isPlaceExpiryNotice(msg) && failing() };
+            still: kind === 'person' ? () => here() && isPersonExpiryNotice(msg) && failing() : () => here() && isPlaceExpiryNotice(msg) && failing() };
     },
 };
 /** The ticket for a card of `type`, taken as it is drawn. */
@@ -182,6 +182,9 @@ const person = {
         await personDone(t.msg, true);
         return res;
     }),
+    // LD-20 item 9: End now stops a temporary change at the latest message; Undo end takes that end back.
+    end: t => once(`npc-end:${t.identity?.owner}`, () => endEffectNow(chat(), t.identity)),
+    unend: t => once(`npc-unend:${t.identity?.owner}`, () => undoEffectEnd(chat(), t.identity)),
     off: t => once(`npc-off:${t.identity?.owner}`, () => settleNpc(chat(), t.identity, t.rev, 'off', {})),
     on: t => once(`npc-on:${t.identity?.owner}`, () => settleNpc(chat(), t.identity, t.rev, 'on', {})),
     undo: t => once(`npc-undo:${t.identity?.owner}`, () => { E()?.closeCardEditor(t.key); return settleNpc(chat(), t.identity, t.rev, 'undo', {}); }),
