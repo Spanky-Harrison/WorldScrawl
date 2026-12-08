@@ -432,6 +432,12 @@ function canonical(v) {
 }
 /** What makes a replace layer this layer (its words and its time), for a later full rewrite's fingerprint. */
 const layerSig = o => o?.contentId || `l${Math.abs(hashStr(JSON.stringify([o?.op, o?.target, o?.text ?? '', o?.where ?? '', o?.itemId ?? '', o?.markId ?? '', Number(o?.start) || 0, o?.lasts ?? null]))).toString(36)}`;
+/**
+ * LD-20 r1 blocker 2: the id of a mark or item whose op names none. Derived from the op itself (its owner, contentId, or
+ * its own words and start), never from elapsed or a counter, so the id in appearance.marks / worn is the same on every
+ * turn and in every chat, and a later full rewrite's fingerprint does not move.
+ */
+const stableId = (prefix, o) => `${prefix}${Math.abs(hashStr(`${prefix}|${o?.owner || layerSig(o)}`)).toString(36)}`;
 /** The owners a committed "end" op stops (LD-20 item 9), as of `elapsed`: an end counts from its own start on. */
 export function endedOwners(ops, elapsed = null) {
     const out = new Map();
@@ -452,6 +458,24 @@ export function endedOwners(ops, elapsed = null) {
  * full rewrites is one model answer, cached under its texts plus the fingerprint of the replace-only appearance it is
  * written on; adds are never in that input, so an add starting or ending never asks the model again.
  */
+/** The answer an op carries: its `result` (a cast file's active effect), or a JSON object in `text`. */
+const ownResult = o => (isObj(o?.result) ? o.result : isObj(o?.text) ? o.text : null);
+const carriesResult = o => o?.op === 'full' && !!ownResult(o);
+/**
+ * LD-20 r1 blocker 1: an op result whose run key (resultKey, stored with it) is not a run of this walk is a cached answer
+ * for a larger run (one of its fulls has since expired or ended): offer it to supersetRun so the removal call takes just
+ * the dropped texts out. One already used as its own run's answer (its key is one of `runs`) is left alone.
+ */
+function withOpResults(caches, ops, runs) {
+    const extra = {};
+    const known = new Set((runs ?? []).map(r => r.key));
+    for (const o of ops ?? []) {
+        if (!carriesResult(o) || typeof o.resultKey !== 'string' || !readRunKey(o.resultKey) || caches?.[o.resultKey] || known.has(o.resultKey)) continue;
+        extra[o.resultKey] = ownResult(o);
+    }
+    return Object.keys(extra).length ? { ...(caches ?? {}), ...extra } : caches;
+}
+
 export function composeAppearance(base, ops, { elapsed = null, caches = {}, person = null } = {}) {
     const appearance = cloneOf(base?.appearance ?? {}) ?? {};
     const outfit = { note: base?.outfitNote ?? base?.outfit?.note ?? '', worn: listOf(base?.worn ?? base?.outfit?.worn), carried: listOf(base?.carried ?? base?.outfit?.carried) };
@@ -484,7 +508,6 @@ export function composeAppearance(base, ops, { elapsed = null, caches = {}, pers
     const writers = {}; // row -> the owners of its latest replace writer
     const write = (row, owners) => { if (row) writers[row] = owners; };
     const modifiers = [];
-    const nextId = prefix => `${prefix}${Math.abs(hashStr(`${prefix}|${elapsed}|${modifiers.length}|${sigs.length}`)).toString(36)}`;
     let gistFullAt = -1; // index (in `active`) of the last full run that wrote the gist
     const applyPayload = payload => {
         const app = (payload.appearance && isObj(payload.appearance)) ? payload.appearance
@@ -518,10 +541,11 @@ export function composeAppearance(base, ops, { elapsed = null, caches = {}, pers
         if (!pendingRun) {
             payload = caches[k] || null;
             if (payload) how = 'reuse';
-            // An answer the op carries (a cast file's effect, or an approved card's result) is its own answer on the pinned base only.
-            if (!payload && !sigs.length) {
-                const fromOp = [...run].reverse().find(o => isObj(o.result) || isObj(o.text) || (typeof o.text === 'string' && o.text.trim().startsWith('{')));
-                payload = fromOp ? (isObj(fromOp.result) ? fromOp.result : isObj(fromOp.text) ? fromOp.text : null) : null;
+            // An answer an op carries (a cast file's effect) is its own answer only for the run it was written for:
+            // its resultKey must be this run's key (a combined A‖B result never stands in for B alone).
+            if (!payload) {
+                const fromOp = [...run].reverse().find(o => carriesResult(o) && o.resultKey === k);
+                payload = fromOp ? ownResult(fromOp) : null;
             }
         }
         if (payload) {
@@ -558,7 +582,7 @@ export function composeAppearance(base, ops, { elapsed = null, caches = {}, pers
             if (!lightNotes(o)) { writeScalar(appearance, outfit, t, String(o.text ?? '').trim()); write(rowOfTarget(t), [o.owner].filter(Boolean)); }
         } else if (t === 'appearance.marks+' || (o.op === 'add' && t === 'appearance.marks')) {
             appearance.marks = appearance.marks ?? [];
-            const id = itemId(isObj(o.text) ? o.text : { id: o.markId }, o.markId || nextId('mk_'));
+            const id = itemId(isObj(o.text) ? o.text : { id: o.markId }, o.markId || stableId('mk_', o));
             if (!appearance.marks.some(m => m.id === id)) {
                 const where = String(o.where ?? (isObj(o.text) ? (o.text.where ?? '') : '') ?? '').trim();
                 const text = isObj(o.text) ? String(o.text.text ?? '').trim() : String(o.text ?? '').trim();
@@ -571,7 +595,7 @@ export function composeAppearance(base, ops, { elapsed = null, caches = {}, pers
             write('marks', [o.owner].filter(Boolean));
         } else if (t === 'outfit.worn+' || t === 'outfit.carried+') {
             const list = t.startsWith('outfit.worn') ? 'worn' : 'carried';
-            const item = asItem(o.text, itemId(o.text, o.itemId || nextId('it_')));
+            const item = asItem(o.text, itemId(o.text, o.itemId || stableId('it_', o)));
             if (!outfit[list].some(x => x.id === item.id)) outfit[list].push(item);
             write(list, [o.owner].filter(Boolean));
         } else if (o.op === 'remove' || t === 'outfit.worn-' || t === 'outfit.carried-') {
@@ -586,6 +610,8 @@ export function composeAppearance(base, ops, { elapsed = null, caches = {}, pers
     });
     flush();
     if (!key && runs.length) key = runs[runs.length - 1].key;
+    // A waiting run whose larger run's answer rides on an op (an imported effect) gets it as its superset: removal call, not rebuild.
+    if (pendingRun && !pendingRun.superset) pendingRun.superset = supersetRun(withOpResults(caches, resolved, runs), pendingRun.texts, pendingRun.fingerprint);
 
     // A set on appearance.notes with no text is the only remaining light-edit model path.
     if (active.some(lightNotes)) {

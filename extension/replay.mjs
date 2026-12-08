@@ -130,7 +130,7 @@ export function ownerToOp(s) {
     const start = s.start;
     const meta = { lasts, start, off: s.off, owner: s.owner, identity: s.identity, decisionRev: s.decisionRev, intent: c.intent ?? s.intent ?? '', ...(s.imported ? { imported: true } : {}) };
     if (c.op || s.op) {
-        return { op: c.op || s.op, target: c.target || s.target, text: c.text ?? s.text ?? '', where: c.where ?? s.where ?? '', result: c.result ?? s.result, itemId: c.itemId ?? s.itemId, markId: c.markId ?? s.markId, ...(c.endsOwner ? { endsOwner: c.endsOwner } : {}), ...meta };
+        return { op: c.op || s.op, target: c.target || s.target, text: c.text ?? s.text ?? '', where: c.where ?? s.where ?? '', result: c.result ?? s.result, resultKey: c.resultKey ?? s.resultKey, itemId: c.itemId ?? s.itemId, markId: c.markId ?? s.markId, ...(c.endsOwner ? { endsOwner: c.endsOwner } : {}), ...meta };
     }
     if (c.kind === 'baseline' || s.kind === 'baseline') {
         const field = c.field || s.field || 'body';
@@ -193,7 +193,7 @@ export function importedOwners(chat, id) {
     const list = readBaselineMap(chat)[id]?.effects;
     if (!Array.isArray(list)) return [];
     return list.map((e, i) => {
-        const committed = { kind: 'appearance', op: e.op, target: e.target, text: e.text ?? '', where: e.where ?? '', intent: e.intent ?? '', ...(e.result ? { result: e.result } : {}), ...(e.itemId ? { itemId: e.itemId } : {}), ...(e.markId ? { markId: e.markId } : {}) };
+        const committed = { kind: 'appearance', op: e.op, target: e.target, text: e.text ?? '', where: e.where ?? '', intent: e.intent ?? '', ...(e.result ? { result: e.result } : {}), ...(e.resultKey ? { resultKey: e.resultKey } : {}), ...(e.itemId ? { itemId: e.itemId } : {}), ...(e.markId ? { markId: e.markId } : {}) };
         return { type: 'npc_appearance', v: 2, id, owner: `imp:${id}:${i}`, imported: true, swipe: 0, kind: 'appearance', op: e.op, target: e.target, off: false, decisionRev: 1, start: 0, lasts: e.remaining,
             identity: { npc: id, domain: 'appearance', imported: true, index: i }, committed, contentId: contentIdOf(committed, 0, e.remaining) };
     });

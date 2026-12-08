@@ -700,12 +700,13 @@ export function activeEffects(chat, npc, elapsed) {
     const temps = live.filter(x => Number(x.o.lasts) > 0);
     if (!temps.length) return { ok: true, effects: [] };
     const tempFulls = temps.filter(x => x.op.op === 'full');
-    let payload = null, lastFull = null;
+    let payload = null, lastFull = null, runKey = '';
     if (tempFulls.length) {
         // LD-20: the last run of full rewrites with a temporary one in it; its answer is stored on its last full.
         const composed = composeAppearance(appearanceBaseOf(readBaselineMap(chat)[npc] ?? {}), live.map(x => x.op), { elapsed, caches: cachesOf(composeRecords(chat)) });
         const run = [...(composed.runs ?? [])].reverse().find(r => r.temp);
         payload = run?.payload ?? null;
+        runKey = run?.key ?? '';
         if (!payload) return { ok: false, error: 'A temporary rewrite is still being written. Export again once it is done.' };
         lastFull = [...tempFulls].reverse().find(x => run.owners.includes(x.o.owner)) ?? tempFulls[tempFulls.length - 1];
     }
@@ -718,7 +719,8 @@ export function activeEffects(chat, npc, elapsed) {
             ...(op.where ? { where: op.where } : {}), ...(op.intent ? { intent: op.intent } : {}),
             ...(op.itemId ? { itemId: op.itemId } : {}), ...(op.markId ? { markId: op.markId } : {}),
             lasts: o.lasts, remaining,
-            ...(x === lastFull ? { result: JSON.parse(JSON.stringify(payload)) } : {}),
+            // LD-20 r1 blocker 1: resultKey is the key of the run this answer was written for, so a fresh chat uses it only for that run.
+            ...(x === lastFull ? { result: JSON.parse(JSON.stringify(payload)), resultKey: runKey } : {}),
         };
     });
     return { ok: true, effects };
