@@ -208,28 +208,11 @@ export const validFeatureKey = k => /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/.test(k) &&
 const singular = w => w.replace(/ies$/, 'y').replace(/(ch|sh|ss|x|z)es$/, '$1').replace(/([^s])s$/, '$1');
 /** The form two names are compared in: underscores, hyphens and spaces gone, last word singular ("Dorsal-Fins" → "dorsalfin"). */
 export const nameForm = raw => singular(featureKeyOf(raw)).replace(/_/g, '');
-/** One edit apart: a letter changed, added or dropped, or two neighbouring letters swapped. */
-function oneEdit(a, b) {
-    if (a === b) return false;
-    if (Math.abs(a.length - b.length) > 1) return false;
-    if (a.length === b.length) {
-        const diff = [];
-        for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) diff.push(i);
-        if (diff.length === 1) return true;
-        return diff.length === 2 && diff[1] === diff[0] + 1 && a[diff[0]] === b[diff[1]] && a[diff[1]] === b[diff[0]];
-    }
-    const [s, l] = a.length < b.length ? [a, b] : [b, a];
-    let i = 0;
-    while (i < s.length && s[i] === l[i]) i++;
-    return s.slice(i) === l.slice(i + 1);
-}
-const isSwap = (a, b) => a.length === b.length && oneEdit(a, b) && [...a].sort().join('') === [...b].sort().join('');
 /**
- * The existing feature key a name means (LD-21 near-duplicate rule), or {ambiguous: [keys]}, or null.
+ * The existing feature key a name means (LD-21 near-duplicate rule), or null. When in doubt the name is a new feature
+ * (no typo matching; explicit synonym lists are a later task).
  * 1. The same key, ignoring case. 2. The same name form: case, underscores, hyphens and spaces ignored, and the last word
- * singular ("Tails", "tail", "TAIL" and "dorsal-fins" / "dorsal_fin" are one name). 3. A typo: one letter changed, added or
- * dropped when both forms are 5 or more letters ("brests" → "breasts"), or two neighbouring letters swapped when both are 4 or
- * more ("hiar" → "hair"). Rules 1 and 2 win over 3; two different typo matches are ambiguous.
+ * singular ("Tails", "tail", "TAIL" and "dorsal-fins" / "dorsal_fin" are one name).
  */
 export function existingFeatureKey(raw, features) {
     const keys = Object.keys(features ?? {});
@@ -238,14 +221,7 @@ export function existingFeatureKey(raw, features) {
     if (exact) return exact;
     const f = nameForm(raw);
     if (!f) return null;
-    const same = keys.find(k => nameForm(k) === f);
-    if (same) return same;
-    const close = keys.filter(k => {
-        const g = nameForm(k);
-        return (f.length >= 5 && g.length >= 5 && oneEdit(f, g)) || (f.length >= 4 && g.length >= 4 && isSwap(f, g));
-    });
-    if (close.length === 1) return close[0];
-    return close.length > 1 ? { ambiguous: close } : null;
+    return keys.find(k => nameForm(k) === f) ?? null;
 }
 /** Names a new feature may not take: the cast record's reserved feature names and every other appearance or outfit field word. */
 const FIELD_WORDS = new Set([...(npc.RESERVED_FEATURE_KEYS ?? []), 'features', 'feature', 'appearance', 'outfit', 'worn', 'carried', 'looks', 'body', 'summary', 'note',
@@ -300,7 +276,6 @@ export function resolveTarget(raw, person, { op = '', stored = false } = {}) {
     const asFeature = (name, shown) => {
         const had = existingFeatureKey(name, features);
         if (typeof had === 'string') return { target: `appearance.features.${had}` };
-        if (had?.ambiguous) return fellBack(shown, `close to ${had.ambiguous.join(' and ')}`);
         if (op === 'remove') return fellBack(shown, 'no such feature to remove');
         const key = featureKeyOf(name);
         if (!key) return fellBack(shown, 'no feature name');
