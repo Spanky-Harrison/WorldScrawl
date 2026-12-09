@@ -74,7 +74,7 @@ test('reserved and field names, invalid keys and the feature limit fall back to 
     assert.equal(cap.target, 'appearance.notes');
     assert.equal(cap.warning, 'unknown target "fins" (already 12 features, the limit); fell back to appearance.notes');
     assert.equal(resolveTarget('part3', twelve, { op: 'add' }).target, 'appearance.features.part3', 'an existing key at the limit still lands');
-    assert.deepEqual(resolveTarget('appearance.features.fins', twelve, { op: 'set', stored: true }), { target: 'appearance.features.fins', newFeature: true }, 'a stored target is not counted again');
+    assert.deepEqual(resolveTarget('appearance.features.fins', twelve, { op: 'set', stored: true }), { target: 'appearance.features.fins' }, 'a stored target is not counted again (Ast r1: kept as it is, nothing is new on replay)');
 });
 
 test('unknown appearance.* / outfit.* paths fall back to notes; aliases and every known path keep working', () => {
@@ -231,4 +231,42 @@ test('the tracker prompt: one body part is set/add on that part\'s key, never fu
     assert.match(p, /Targets: [^\n]*hair: [^\n]*; or a new body part by name \(tail, fins\)\./);
     H.ext.setPrompts(H.PROMPTS);
     assert.match(targetIndex({ appearance: H.HESK.appearance }), /; or a new body part by name \(tail, fins\)$/);
+});
+
+// ------------------------------------------------------------------ Ast r1 blocker: a stored target is replayed as it was resolved
+/** Hesk's live appearance and the replay's target warnings, with cast-file activeEffects `fx` carried into a fresh chat. */
+async function carried(features, fx) {
+    const had = H.HESK.appearance.features;
+    H.HESK.appearance.features = { ...had, ...features };
+    try {
+        const { c } = H.inn(() => '{}', { effects: fx });
+        const i = H.after(c, 1);
+        const p = H.view(c, i);
+        const replay = await import('../../extension/replay.mjs');
+        const v = replay.projectAppearance({ pinned: p.pinned }, [...replay.importedOwners(c.chat, p.id)], [], H.elapsedAt(c, i));
+        return { features: p.appearance?.features ?? {}, warnings: v.live.warnings ?? [] };
+    } finally { H.HESK.appearance.features = had; }
+}
+
+test('Ast r1 blocker: a stored remove of a feature an earlier change in the same walk created keeps its target (no "no such feature" warning)', async () => {
+    const r = await carried({}, [
+        { op: 'set', target: 'fins', text: 'blue fins', intent: 'grew fins', remaining: 600 },
+        { op: 'remove', target: 'appearance.features.fins', text: 'fins', intent: 'cut fins', remaining: 600 },
+    ]);
+    assert.deepEqual(r.warnings, [], 'no fallback warning on replay');
+    assert.equal(r.features.fins, 'blue fins');
+    // The composer has never taken a feature off on remove (master is the same): the fins stay.
+});
+
+test('Ast r1 blocker: a stored set on a key that is a near-duplicate of a base key is replayed on its own key, not retargeted', async () => {
+    const r = await carried({ tail: 'a stub of a tail' }, [
+        { op: 'set', target: 'appearance.features.tails', text: 'two long tails', intent: 'grew two tails', remaining: 600 },
+    ]);
+    assert.equal(r.features.tails, 'two long tails', JSON.stringify(r.features));
+    assert.equal(r.features.tail, 'a stub of a tail');
+    assert.deepEqual(r.warnings, []);
+    // A stored canonical path with a reserved-looking or invalid key is not accepted as-is.
+    assert.equal(resolveTarget('appearance.features.9lives', {}, { op: 'set', stored: true }).target, 'appearance.notes');
+    // At creation (not stored) the checks still apply.
+    assert.match(resolveTarget('appearance.features.fins', {}, { op: 'remove' }).warning, /no such feature to remove/);
 });
