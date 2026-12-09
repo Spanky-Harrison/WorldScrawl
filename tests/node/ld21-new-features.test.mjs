@@ -37,26 +37,20 @@ test('a new body part: plain and prefixed names become a new feature; the key is
     assert.match(rm.warning, /^unknown target "fins" \(no such feature to remove\); fell back to appearance\.notes$/);
 });
 
-test('near-duplicates map to the existing key: plural/singular, case, underscore/hyphen/space, and one typo', () => {
+test('near-duplicates map to the existing key: plural/singular and case/underscore/hyphen/space only; anything else is a new feature', () => {
     const near = { tails: 'tail', TAIL: 'tail', 'Left Arm': 'left_arm', 'left-arm': 'left_arm', LEFT_ARM: 'left_arm', leftarm: 'left_arm', 'left arms': 'left_arm',
-        breast: 'breasts', brests: 'breasts', breasst: 'breasts', hiar: 'hair', 'features.tails': 'tail', 'appearance.features.Eye': 'eyes', 'appearance.tail': 'tail' };
+        breast: 'breasts', 'features.tails': 'tail', 'appearance.features.Eye': 'eyes', 'appearance.tail': 'tail' };
     for (const [name, key] of Object.entries(near)) {
         assert.deepEqual(resolveTarget(name, P, { op: 'add' }), { target: `appearance.features.${key}` }, name);
     }
-    // Short names need an exact name form or a swap: "tale" and "nails" are not "tail", "ears" is not "eyes".
-    assert.equal(resolveTarget('tale', P, { op: 'add' }).target, 'appearance.features.tale');
-    assert.equal(resolveTarget('ears', P, { op: 'add' }).target, 'appearance.features.ears');
-    assert.equal(resolveTarget('nails', P, { op: 'add' }).target, 'appearance.features.nails', '"nail" is one letter from "tail", but 4 letters need a swap');
-    // Two typo matches: ambiguous, notes with a warning naming both.
-    const two = resolveTarget('mouth', { appearance: { features: { mouths: 'x', youth: 'y', south: 'z' } } }, { op: 'add' });
-    assert.equal(two.target, 'appearance.features.mouths', 'the plural rule wins over typos');
-    const amb = resolveTarget('cheet', { appearance: { features: { chest: 'x', cheek: 'y' } } }, { op: 'add' });
-    assert.equal(amb.target, 'appearance.notes');
-    assert.match(amb.warning, /^unknown target "cheet" \(close to chest and cheek\); fell back to appearance\.notes$/);
+    // No typo matching (Knarfy): a misspelling or a one-letter difference is a new feature.
+    for (const name of ['brests', 'breasst', 'hiar', 'tale', 'nails', 'ears', 'cheet']) {
+        assert.deepEqual(resolveTarget(name, P, { op: 'add' }), { target: `appearance.features.${name}`, newFeature: true }, name);
+    }
+    assert.deepEqual(resolveTarget('chest', { appearance: { features: { crest: 'red crest' } } }, { op: 'add' }), { target: 'appearance.features.chest', newFeature: true }, '"chest" with "crest" is a new feature');
     assert.equal(existingFeatureKey('Tails', P.appearance.features), 'tail');
     assert.equal(existingFeatureKey('wings', P.appearance.features), null);
 });
-
 test('reserved and field names, invalid keys and the feature limit fall back to notes with a warning naming why', () => {
     const cases = {
         'features.height': '"height" is a reserved name', 'features.notes': '"notes" is a reserved name', 'features.gistFrom': '"gistfrom" is a reserved name',
@@ -267,6 +261,8 @@ test('Ast r1 blocker: a stored set on a key that is a near-duplicate of a base k
     assert.deepEqual(r.warnings, []);
     // A stored canonical path with a reserved-looking or invalid key is not accepted as-is.
     assert.equal(resolveTarget('appearance.features.9lives', {}, { op: 'set', stored: true }).target, 'appearance.notes');
+    const long = `appearance.features.${'a'.repeat(41)}`;
+    assert.equal(resolveTarget(long, {}, { op: 'set', stored: true }).target, 'appearance.notes', 'a stored key over 40 characters is not a valid key');
     // At creation (not stored) the checks still apply.
     assert.match(resolveTarget('appearance.features.fins', {}, { op: 'remove' }).warning, /no such feature to remove/);
 });
