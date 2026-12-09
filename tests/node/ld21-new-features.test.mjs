@@ -252,6 +252,14 @@ test('Ast r1 blocker: a stored remove of a feature an earlier change in the same
     // The composer has never taken a feature off on remove (master is the same): the fins stay.
 });
 
+test('a stored plain body-part name at the 12-feature limit is still the new feature (the limit is checked only when the change is made)', async () => {
+    const nine = Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`part${i}`, 'x'])); // hair, face, eyes + 9 = 12
+    const r = await carried(nine, [{ op: 'set', target: 'fins', text: 'blue fins', intent: 'grew fins', remaining: 600 }]);
+    assert.equal(Object.keys(r.features).length, 13, JSON.stringify(Object.keys(r.features)));
+    assert.equal(r.features.fins, 'blue fins');
+    assert.deepEqual(r.warnings, []);
+});
+
 test('Ast r1 blocker: a stored set on a key that is a near-duplicate of a base key is replayed on its own key, not retargeted', async () => {
     const r = await carried({ tail: 'a stub of a tail' }, [
         { op: 'set', target: 'appearance.features.tails', text: 'two long tails', intent: 'grew two tails', remaining: 600 },
