@@ -288,6 +288,11 @@ export function resolveTarget(raw, person, { op = '', stored = false } = {}) {
     const input = String(raw ?? '').trim();
     if (!input) return { target: NOTES, warning: `missing target; fell back to ${NOTES}` };
     if (op === 'full') return { target: 'appearance' };
+    // Ast r1 blocker: a stored target was resolved when the change was made. A canonical feature path is kept as it is, even
+    // when the person the walk replays on (the pinned base) does not have that feature yet (an earlier op in the same walk
+    // made it): no near-duplicate or typo matching, no remove-existence check, no feature limit.
+    const canon = stored ? /^appearance\.features\.([a-z][a-z0-9]*(?:_[a-z0-9]+)*)$/.exec(input) : null;
+    if (canon && validFeatureKey(canon[1])) return { target: input };
     const lower = input.toLowerCase();
     const alias = TARGET_ALIAS[input] || TARGET_ALIAS[lower];
     if (alias) return { target: alias };
