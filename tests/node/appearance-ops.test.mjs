@@ -31,14 +31,16 @@ const set = (target, text, start, lasts) => at(start, { op: 'set', target, text,
 /** The key the composer asks the model under for these ops (LD-20: the full run plus its input fingerprint). */
 const pendingKey = (ops, at = 30) => composeAppearance(HESK, ops, { elapsed: at, person: HESK }).key;
 
-test('resolveTarget: a known feature name, aliases, and an unknown name falls back to notes with a warning', () => {
+test('resolveTarget: a known feature name, aliases, a new body part (LD-21), and an unknown field falls back to notes with a warning', () => {
     assert.deepEqual(resolveTarget('hair', HESK), { target: 'appearance.features.hair' });
     assert.deepEqual(resolveTarget('features.hair', HESK), { target: 'appearance.features.hair' });
     assert.equal(resolveTarget('notes').target, 'appearance.notes');
     assert.equal(resolveTarget('gist').target, 'appearance.gist');
-    const miss = resolveTarget('fins', HESK);
+    // LD-21: a body part she does not have is a new feature, not a notes fallback.
+    assert.deepEqual(resolveTarget('fins', HESK, { op: 'add' }), { target: 'appearance.features.fins', newFeature: true });
+    const miss = resolveTarget('appearance.fins', HESK, { op: 'add' });
     assert.equal(miss.target, 'appearance.notes');
-    assert.match(miss.warning, /unknown target "fins"/);
+    assert.match(miss.warning, /unknown target "appearance\.fins" \(not a known field\); fell back to appearance\.notes/);
     const empty = resolveTarget('');
     assert.equal(empty.target, 'appearance.notes');
     assert.match(empty.warning, /missing target/);
