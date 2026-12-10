@@ -321,9 +321,11 @@ async function applyPersonStamps(id, stamped) {
             scope: s.op === 'full' ? 'full' : (s.scope || 'light'),
         });
         owner.candidate.epoch = epochOf(msg);
+        if (resolved.synonym) owner.candidate.synonym = resolved.synonym; // LD-22: for the card only
         addNpcStamp(msg, owner);
         applied.push(owner);
         toFill.push({ owner, pin, name: cur?.name || s.id });
+        return owner;
     };
     for (const s0 of stamped) {
         const warnFrom = s0.source === TRACKER_SOURCE ? TRACKER_SOURCE : '';
@@ -357,7 +359,8 @@ async function applyPersonStamps(id, stamped) {
                     else noteCall(id, { kind: 'npc_appearance', status: 'skipped', reason: 'appearance did not change' });
                     continue;
                 }
-                const one = withIntent({ ...s, op, target: resolved.target, text });
+                // LD-22: a synonym redirect ("bust" → breasts) rides on the item so the card can say so.
+                const one = withIntent({ ...s, op, target: resolved.target, text, ...(resolved.synonym ? { synonym: resolved.synonym } : {}) });
                 const k = `${t}|${resolved.target}`;
                 const had = fieldItems.get(k);
                 fieldItems.set(k, had ? { ...had, s: mergeFieldItems(had.s, one) } : { s: one, cur });
@@ -388,7 +391,11 @@ async function applyPersonStamps(id, stamped) {
         }
         applied.push(addNpcStamp(msg, stamp)); // the stored row: claimResult reads what the fold did with this very object
     }
-    for (const { s, cur } of fieldItems.values()) appearanceOwner(s, cur);
+    for (const { s, cur } of fieldItems.values()) {
+        // LD-22: a synonym redirect from the tracker path, where the person was the one with this message's new features counted.
+        const owner = appearanceOwner(s, cur);
+        if (s.synonym && owner?.candidate) owner.candidate.synonym = s.synonym;
+    }
     const seen = new Set();
     for (const s of applied) {
         if (s.pending === true || seen.has(s.id)) continue;

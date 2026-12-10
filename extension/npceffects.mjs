@@ -223,6 +223,26 @@ export function existingFeatureKey(raw, features) {
     if (!f) return null;
     return keys.find(k => nameForm(k) === f) ?? null;
 }
+/**
+ * LD-22: rule 3, the explicit synonym list (plugin/shared/feature-synonyms.mjs, sure shots only). Runs after rules 1 and 2.
+ * The name and each group word are compared in the same name form. It maps only onto a key the person already has:
+ * - null: the name is in no group, or the person has no key from its group (the name is then a new feature under its own key);
+ * - {key}: the person has exactly one key from the group;
+ * - {keys}: the person has two or more keys from the group (don't guess).
+ */
+export function synonymFeatureKey(raw, features) {
+    const f = nameForm(raw);
+    if (!f) return null;
+    const groups = Array.isArray(npc.FEATURE_SYNONYM_GROUPS) ? npc.FEATURE_SYNONYM_GROUPS : [];
+    const group = groups.find(g => Array.isArray(g) && g.some(w => nameForm(w) === f));
+    if (!group) return null;
+    const forms = new Set(group.map(nameForm));
+    const keys = Object.keys(features ?? {}).filter(k => forms.has(nameForm(k)));
+    if (!keys.length) return null;
+    return keys.length === 1 ? { key: keys[0] } : { keys };
+}
+/** The words of a body-part name as the card shows them ("features.Belly-Button" → "belly button"). */
+const shownWords = raw => String(raw ?? '').trim().replace(/^(?:appearance\.)?features\./i, '').replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
 /** Names a new feature may not take: the cast record's reserved feature names and every other appearance or outfit field word. */
 const FIELD_WORDS = new Set([...(npc.RESERVED_FEATURE_KEYS ?? []), 'features', 'feature', 'appearance', 'outfit', 'worn', 'carried', 'looks', 'body', 'summary', 'note',
     'clothes', 'clothing', 'wearing', 'item', 'items', 'mark', 'kind', 'pronouns', 'name', 'role'].map(nameForm));
@@ -259,6 +279,9 @@ const markNamed = (raw, person) => { const k = String(raw ?? '').trim(); return 
  *   not a valid key, or the person already has CAPS.features features; those fall back to appearance.notes with a warning
  *   naming why, as does an unknown appearance.* / outfit.* path. `stored`: the target was resolved when the change was made
  *   (the composer replaying it), so the feature limit is not counted again.
+ * - LD-22: after rules 1 and 2, a sure-shot synonym (synonymFeatureKey) of exactly one key the person has is that key, and the
+ *   result says so ({synonym: {from, to}}, for the card). Two or more keys of the group: notes with a warning. Stored replays
+ *   do not run rule 3.
  */
 export function resolveTarget(raw, person, { op = '', stored = false } = {}) {
     const input = String(raw ?? '').trim();
@@ -266,16 +289,29 @@ export function resolveTarget(raw, person, { op = '', stored = false } = {}) {
     if (op === 'full') return { target: 'appearance' };
     // Ast r1 blocker: a stored target was resolved when the change was made. A canonical feature path is kept as it is, even
     // when the person the walk replays on (the pinned base) does not have that feature yet (an earlier op in the same walk
-    // made it): no near-duplicate matching, no remove-existence check, no feature limit.
+    // made it): no near-duplicate or synonym matching, no remove-existence check, no feature limit.
     const canon = stored ? /^appearance\.features\.([a-z][a-z0-9]*(?:_[a-z0-9]+)*)$/.exec(input) : null;
     if (canon && validFeatureKey(canon[1])) return { target: input };
     const lower = input.toLowerCase();
     const alias = TARGET_ALIAS[input] || TARGET_ALIAS[lower];
     if (alias) return { target: alias };
     const features = person?.appearance?.features ?? {};
+    // LD-22 rule 3: a sure-shot synonym of a key the person has. Not on a stored replay (the target was resolved when the
+    // change was made). {hit} the one key; {ambiguous} two or more keys of the group; null none.
+    const synonym = name => {
+        if (stored) return null;
+        const syn = synonymFeatureKey(name, features);
+        if (!syn) return null;
+        if (syn.keys) return { ambiguous: fellBack(input, `"${shownWords(name)}" is a synonym of more than one of their features: ${syn.keys.join(', ')}`) };
+        const from = shownWords(name), to = shownWords(syn.key);
+        return { hit: { target: `appearance.features.${syn.key}`, ...(from !== to ? { synonym: { from, to } } : {}) } };
+    };
     const asFeature = (name, shown) => {
         const had = existingFeatureKey(name, features);
         if (typeof had === 'string') return { target: `appearance.features.${had}` };
+        const syn = synonym(name);
+        if (syn?.hit) return syn.hit;
+        if (syn?.ambiguous) return syn.ambiguous;
         if (op === 'remove') return fellBack(shown, 'no such feature to remove');
         const key = featureKeyOf(name);
         if (!key) return fellBack(shown, 'no feature name');
@@ -298,6 +334,9 @@ export function resolveTarget(raw, person, { op = '', stored = false } = {}) {
             if (sub && sub.startsWith('appearance.')) return { target: sub };
             const had = existingFeatureKey(rest, features);
             if (typeof had === 'string') return { target: `appearance.features.${had}` };
+            const syn = synonym(rest);
+            if (syn?.hit) return syn.hit;
+            if (syn?.ambiguous) return syn.ambiguous;
             return fellBack(input, 'not a known field');
         }
         if (OUTFIT_PATHS.has(rest) || /^(worn|carried)\.[^.]+$/.test(rest)) return { target: `outfit.${rest}` };

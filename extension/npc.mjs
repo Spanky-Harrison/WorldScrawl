@@ -467,6 +467,11 @@ export function isNewFeature(c) {
     const has = (f, key) => Object.prototype.hasOwnProperty.call(f, key) && !!featureText(f[key]);
     return !has(before, k) && has(after, k);
 }
+/** LD-22: " (bust → breasts)" when a sure-shot synonym sent the change to the person's existing key; '' otherwise. */
+export function synonymNote(c) {
+    const from = String(c?.synonym?.from ?? '').trim(), to = String(c?.synonym?.to ?? '').trim();
+    return from && to && from !== to ? ` (${from} → ${to})` : '';
+}
 /**
  * The summary bullets for a person's pending appearance change, naming what changed ("Hesk: Looks rewritten (for 1h)").
  * One line per resolved row the approve would change (Notes, Outfit note, Looks, Age, Size, Height, Build, Gait, Features,
@@ -487,7 +492,7 @@ export function reviewSummary(c, who, rows) {
         const rest = labels.filter(l => l !== ownLabel);
         // LD-21: a feature the person did not have before this change is named as new ("Hesk: Fins (new feature) (for 30m)").
         if (isNewFeature(c)) return [`${who}: ${targetLabel(c.target)} (new feature)${tail}`, ...rest.map(l => `${who}: ${l} changed${tail}`)];
-        return [`${who}: ${targetWords(c.target)} changed${tail}`, ...rest.map(l => `${who}: ${l} changed${tail}`)];
+        return [`${who}: ${targetWords(c.target)} changed${synonymNote(c)}${tail}`, ...rest.map(l => `${who}: ${l} changed${tail}`)];
     }
     return labels.map(l => `${who}: ${l} rewritten${tail}`);
 }
