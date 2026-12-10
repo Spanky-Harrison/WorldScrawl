@@ -81,7 +81,7 @@ async function bracketTarget(loc, b, opts) {
     const pick = pickKey(opts);
     return (await askValid('bracket target', bracketTargetPrompt(loc, b, opts), a => (/^none\b/i.test(String(a).trim()) ? false : pick(a)))) || null; // 'none': no retries
 }
-/** "she's" / "he's" / "they're" from a person's pronouns ("she/her" -> "she"); "they" when none or unknown. */
+/** "she's" / "he's" / "they're" from a person's pronouns ("she/her" -> "she's"); "they're" when none or unknown. */
 const subjectIs = p => { const w = String(p?.pronouns ?? '').toLowerCase().split(/[\s/,]+/)[0]; return w === 'she' ? "she's" : w === 'he' ? "he's" : "they're"; };
 /** Activity-log words for a [lore] on a person who is not here: "lore on the landlady waiting until she's here". */
 export const waitingWords = p => `lore on ${shownName(p)} waiting until ${subjectIs(p)} here`;
