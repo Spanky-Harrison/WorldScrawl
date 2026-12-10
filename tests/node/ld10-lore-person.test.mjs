@@ -32,21 +32,21 @@ const GUARD_A = person({ id: 'guard_dora', name: 'Dora', unknownAs: 'the guard',
 const GUARD_B = person({ id: 'guard_pell', name: 'Pell', unknownAs: 'the guard', schedule: [{ place: TAVERN, activity: 'watching', from: '00:00', to: '23:59', importance: 'high' }] });
 
 const servers = new Map();
-function serverFor(more) {
-    const key = more.map(m => m.id).join(',');
+function serverFor(more, hesk = HESK) {
+    const key = [more.map(m => m.id).join(','), hesk === HESK ? '' : 'away'].join('|');
     if (servers.has(key)) return servers.get(key);
     const d = tmpPath();
     copytree(path.dirname(RIVERTON), d);
-    write(path.join(d, 'riverton', 'cast', 'hesk.json'), JSON.stringify(HESK));
+    write(path.join(d, 'riverton', 'cast', 'hesk.json'), JSON.stringify(hesk));
     for (const m of more) write(path.join(d, 'riverton', 'cast', `${m.id}.json`), JSON.stringify(m));
     const sv = clientDir(d);
     servers.set(key, sv);
     return sv;
 }
 let n = 0;
-function boot(more = [TAM]) {
+function boot(more = [TAM], hesk = HESK) {
     exitsCache.clear();
-    const server = serverFor(more);
+    const server = serverFor(more, hesk);
     globalThis.BroadcastChannel = undefined;
     globalThis.document = { querySelector: () => null, querySelectorAll: () => [], getElementById: () => null, createElement: () => ({ style: {}, append() {}, appendChild() {} }), body: {}, documentElement: {} };
     globalThis.fetch = async (url, opts = {}) => {
@@ -183,4 +183,38 @@ test('LD-10 a name that is both a place with lore and a person: the place wins (
     assert.equal(p.aborted, 0);
     assert.deepEqual(p.lore, [{ place: 'the riverman', level: '', source: 'bracket' }]);
     assert.match(p.facts, /Also true: [^\n]*Ferried smugglers/);
+});
+
+// Hesk away in the morning (asleep in her room), behind the bar from 16:00. The chat starts at 08:00.
+const HESK_AWAY = { ...HESK, schedule: [
+    { activity: 'asleep', where: 'her own room', near: 'riverton:drowned_rat', from: '00:00', to: '16:00' },
+    { place: TAVERN, activity: 'pouring drinks', from: '16:00', to: '23:59', importance: 'high' },
+] };
+const loreActivity = async (msg, at) => (await import('../../extension/activity.mjs')).messageActivity(msg, at).filter(e => e.kind === 'lore').map(e => [e.label, e.text].filter(Boolean).join(': '));
+
+test('LD-10 absent person: [lore] Hesk is accepted, the Activity log says it waits until she is here, nothing is fed while she is away, her facts are fed once she is here', async () => {
+    const { c, rec } = boot([TAM], HESK_AWAY);
+    const at = say(c, '[lore] Hesk');
+    assert.equal(await intercept(c), 0, 'accepted: the narrator replies');
+    assert.equal(c.chat[at].is_system === true, false, 'not hidden');
+    assert.deepEqual(loreOf(c), [{ place: 'Hesk', level: '', source: 'bracket' }]);
+    assert.deepEqual(await loreActivity(c.chat[at], at), ['lore requested ([lore]): Hesk', "lore on the landlady waiting until she's here"]);
+    reply(c, 'Old Tam snores in the corner.');
+    say(c, 'I look around.');
+    await intercept(c);
+    assert.doesNotMatch(await facts(rec), TOPICAL, 'away: nothing fed');
+    // Later that day she is behind the bar.
+    say(c, '[wait] until 18:00');
+    await intercept(c);
+    reply(c, 'The hours pass. The landlady comes down and takes her place behind the bar.');
+    say(c, 'I look around.');
+    await intercept(c);
+    assert.match(await facts(rec), TOPICAL, 'here: her non-core facts are fed');
+});
+
+test('LD-10 present person: no "waiting until she is here" line', async () => {
+    const { c } = boot();
+    const at = say(c, '[lore] Hesk');
+    await intercept(c);
+    assert.deepEqual(await loreActivity(c.chat[at], at), ['lore requested ([lore]): Hesk']);
 });
