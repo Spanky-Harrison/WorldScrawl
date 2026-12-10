@@ -9,7 +9,7 @@ import { CHANGE_KEY, ctx, toolsOn } from './index.js';
 import { doorOptions, exitTargetLabel, lookOptions, narrativeDoor, narrativeLook, whichDoorText } from './looking.mjs';
 import { ELSEWHERE, STAY, alreadyText, displayName, engineMove, engineTravel, keyFor, namedInText, optionLines, partyText, pickKey, sameName, sameWord, stamp, stuckAttempt, travelCandidates, words } from './movement.mjs';
 import { revealsDestination } from './shared.mjs';
-import { castPack, learnNameOn, loreChain, offerRemember, renderTokens, requestLore, runFind } from './scene.mjs';
+import { castPack, learnNameOn, loreChain, lorePersonFor, offerRemember, renderTokens, requestLore, runFind } from './scene.mjs';
 import { planWait, stampWait } from './waits.mjs';
 
 // ---- Bracket commands: "I [move] north", "I [look] out the window". One verb table for bracket verbs and slash
@@ -80,6 +80,9 @@ async function bracketTarget(loc, b, opts) {
     const pick = pickKey(opts);
     return (await askValid('bracket target', bracketTargetPrompt(loc, b, opts), a => (/^none\b/i.test(String(a).trim()) ? false : pick(a)))) || null; // 'none': no retries
 }
+/** The target of a [lore] as the player typed it, leading "the" included (parseBracket drops leading filler words). */
+export const loreAskedText = b => String(b?.raw ?? '').replace(/^\[[^\]]*\]\s*/, '').trim() || String(b?.target ?? '').trim();
+
 /** An outright failure: always a command (the message is stamped with the error and hidden, no reply). */
 const failed = (loc, note) => ({ kind: 'bracket_failed', loc, note, command: true });
 /** Handle one bracket verb on the player's message. Returns a parseIntent-style result. */
@@ -104,6 +107,21 @@ export async function bracketIntent(msg, b) {
     }
     if (b.verb === 'lore') {
         const hits = requestLore(msg, loc, b.target ?? '', 'bracket');
+        if (!hits.length && (b.target ?? '').trim()) {
+            // LD-10: no place lore by that name. A person (name, alias or how they are known) keeps the request, stamped
+            // with the words as typed, so their non-core facts are fed (askedLoreNames) like a narrator lore flag naming them.
+            const asked = loreAskedText(b);
+            const who = lorePersonFor(msg, asked);
+            if (who.person) {
+                const list = msg.extra[LORE_KEY] ?? [];
+                if (list.length) list[list.length - 1].place = who.asked || asked;
+                return { kind: 'lore', loc };
+            }
+            if (who.tie?.length) {
+                msg.extra[LORE_KEY] = (msg.extra[LORE_KEY] ?? []).slice(0, -1);
+                return failed(loc, `[${b.word}] ${asked}: ${who.which}`);
+            }
+        }
         if (!hits.length) {
             msg.extra[LORE_KEY] = (msg.extra[LORE_KEY] ?? []).slice(0, -1);
             const known = [...loreChain(loc).map(c => c.name), ...(castPack()?.elsewhere ?? []).filter(s => s.lore && !s.shadowed).map(s => s.name)]; // name-ok: place names
