@@ -272,7 +272,12 @@ function lorePersonFor(msg, text) {
     // `asked` is what the request is stamped with: the words as typed when the feed-time match (npcTiers) reads them as this
     // person, else the name she is shown as (e.g. "landlady" -> "the landlady"), so the request reaches her.
     const asked = r.person && loreAskedNamesPerson(text, r.person) ? String(text ?? '').trim() : r.person ? shownName(r.person) : '';
-    return { person: r.person, tie: r.tie ?? [], which: r.tie?.length ? whichOne(r.scope, r.tie) : '', asked };
+    // `here`: is she with the player at this message? If not, the request waits for the scene until she turns up (the Activity log says so).
+    let here = false;
+    if (r.person) {
+        try { here = presentAt(chat, at, castPack()?.npcs ?? [], npcEnv(chat, null)).some(p => p.id === r.person.id); } catch { here = false; }
+    }
+    return { person: r.person, tie: r.tie ?? [], which: r.tie?.length ? whichOne(r.scope, r.tie) : '', asked, here };
 }
 
 /**
