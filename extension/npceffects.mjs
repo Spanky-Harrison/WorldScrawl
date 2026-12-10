@@ -210,7 +210,7 @@ const singular = w => w.replace(/ies$/, 'y').replace(/(ch|sh|ss|x|z)es$/, '$1').
 export const nameForm = raw => singular(featureKeyOf(raw)).replace(/_/g, '');
 /**
  * The existing feature key a name means (LD-21 near-duplicate rule), or null. When in doubt the name is a new feature
- * (no typo matching; explicit synonym lists are a later task).
+ * (no typo matching; LD-22 adds rule 3, the explicit sure-shot synonym list, after these two).
  * 1. The same key, ignoring case. 2. The same name form: case, underscores, hyphens and spaces ignored, and the last word
  * singular ("Tails", "tail", "TAIL" and "dorsal-fins" / "dorsal_fin" are one name).
  */

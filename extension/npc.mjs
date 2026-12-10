@@ -491,7 +491,7 @@ export function reviewSummary(c, who, rows) {
         const ownLabel = FIELD_WORDS[own];
         const rest = labels.filter(l => l !== ownLabel);
         // LD-21: a feature the person did not have before this change is named as new ("Hesk: Fins (new feature) (for 30m)").
-        if (isNewFeature(c)) return [`${who}: ${targetLabel(c.target)} (new feature)${tail}`, ...rest.map(l => `${who}: ${l} changed${tail}`)];
+        if (isNewFeature(c)) return [`${who}: ${targetLabel(c.target)} (new feature)${synonymNote(c)}${tail}`, ...rest.map(l => `${who}: ${l} changed${tail}`)];
         return [`${who}: ${targetWords(c.target)} changed${synonymNote(c)}${tail}`, ...rest.map(l => `${who}: ${l} changed${tail}`)];
     }
     return labels.map(l => `${who}: ${l} rewritten${tail}`);
