@@ -454,6 +454,20 @@ function targetRow(target) {
     return REVIEW_ROWS.some(([key]) => key === k) ? k : '';
 }
 /**
+ * LD-21: a change on a feature key that the person's appearance does not have before it and has after it (the live view for a
+ * temporary change, the lasting one otherwise): the tracker named a body part that becomes a new feature.
+ */
+export function isNewFeature(c) {
+    const t = String(c?.target ?? '');
+    if (!t.startsWith('appearance.features.')) return false;
+    const k = t.slice('appearance.features.'.length);
+    const temp = Number(c?.proposedLasts) > 0;
+    const before = (temp ? c?.liveBefore : c?.lastingBefore)?.appearance?.features ?? {};
+    const after = (temp ? c?.livePreview : c?.lastingPreview)?.appearance?.features ?? {};
+    const has = (f, key) => Object.prototype.hasOwnProperty.call(f, key) && !!featureText(f[key]);
+    return !has(before, k) && has(after, k);
+}
+/**
  * The summary bullets for a person's pending appearance change, naming what changed ("Hesk: Looks rewritten (for 1h)").
  * One line per resolved row the approve would change (Notes, Outfit note, Looks, Age, Size, Height, Build, Gait, Features,
  * Marks, Worn, Carried). A full rewrite says "rewritten". Any other op says "changed": it names its own target first
@@ -471,6 +485,8 @@ export function reviewSummary(c, who, rows) {
         const own = targetRow(c.target);
         const ownLabel = FIELD_WORDS[own];
         const rest = labels.filter(l => l !== ownLabel);
+        // LD-21: a feature the person did not have before this change is named as new ("Hesk: Fins (new feature) (for 30m)").
+        if (isNewFeature(c)) return [`${who}: ${targetLabel(c.target)} (new feature)${tail}`, ...rest.map(l => `${who}: ${l} changed${tail}`)];
         return [`${who}: ${targetWords(c.target)} changed${tail}`, ...rest.map(l => `${who}: ${l} changed${tail}`)];
     }
     return labels.map(l => `${who}: ${l} rewritten${tail}`);
@@ -1392,6 +1408,7 @@ export function targetIndex(p, cap = 60) {
     if (worn.length) bits.push(`worn items: ${clip(worn.join(', '))}`);
     const carried = (p?.carried ?? []).map(nameOf).filter(Boolean);
     if (carried.length) bits.push(`carried items: ${clip(carried.join(', '))}`);
+    bits.push(P('npc.tracker_target_new')); // LD-21: a body part they do not have yet becomes a new feature
     return bits.join('; ');
 }
 /** The feature key a look names, by key name or the feature's default `at`. Zone words come in M3a. */
