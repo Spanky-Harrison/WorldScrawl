@@ -2,6 +2,7 @@
 import { durationWords } from './words.mjs';
 import { render as P } from './shared.mjs';
 import { LORE_KEY } from './npc.mjs';
+import { shownName } from './names.mjs';
 import { askValid, narrativeDig } from './dig.mjs';
 import { barHere, barrierOf, changesOf, currentLocation, doorCandidates, doorChange, ensurePrompts, isBarredNow, isOpenNow, sightOf, soundOf } from './doors.mjs';
 import { exitsText } from './footer.mjs';
@@ -80,6 +81,11 @@ async function bracketTarget(loc, b, opts) {
     const pick = pickKey(opts);
     return (await askValid('bracket target', bracketTargetPrompt(loc, b, opts), a => (/^none\b/i.test(String(a).trim()) ? false : pick(a)))) || null; // 'none': no retries
 }
+/** "she's" / "he's" / "they're" from a person's pronouns ("she/her" -> "she"); "they" when none or unknown. */
+const subjectIs = p => { const w = String(p?.pronouns ?? '').toLowerCase().split(/[\s/,]+/)[0]; return w === 'she' ? "she's" : w === 'he' ? "he's" : "they're"; };
+/** Activity-log words for a [lore] on a person who is not here: "lore on the landlady waiting until she's here". */
+export const waitingWords = p => `lore on ${shownName(p)} waiting until ${subjectIs(p)} here`;
+
 /** The target of a [lore] as the player typed it, leading "the" included (parseBracket drops leading filler words). */
 export const loreAskedText = b => String(b?.raw ?? '').replace(/^\[[^\]]*\]\s*/, '').trim() || String(b?.target ?? '').trim();
 
@@ -114,7 +120,10 @@ export async function bracketIntent(msg, b) {
             const who = lorePersonFor(msg, asked);
             if (who.person) {
                 const list = msg.extra[LORE_KEY] ?? [];
-                if (list.length) list[list.length - 1].place = who.asked || asked;
+                if (list.length) {
+                    list[list.length - 1].place = who.asked || asked;
+                    if (!who.here) list[list.length - 1].waiting = waitingWords(who.person);
+                }
                 return { kind: 'lore', loc };
             }
             if (who.tie?.length) {
