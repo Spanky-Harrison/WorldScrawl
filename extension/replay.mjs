@@ -2,6 +2,8 @@
 // The lasting result is one ordered replay of committed lasting operations. The live result adds
 // surviving temporary owners. Composition keys are those inputs, never the decision counter.
 import { appearanceScope, composeAppearance, resolveTarget } from './npceffects.mjs';
+import { outfit as O } from './shared.mjs';
+import { outfitData } from './outfitdata.mjs';
 
 export const BASELINE_KEY = 'worldscrawl_npc_baseline';
 export const COMPOSE_KEY = 'worldscrawl_compose';
@@ -38,7 +40,8 @@ export function targetLabel(target) {
 
 /** Where a mark is, for reading: its zone ids (a model-written mark has plain words in `where` instead). Same as the Cast resolved view. */
 const markWhere = m => (Array.isArray(m?.at) && m.at.length ? m.at.join(', ') : String(m?.where ?? ''));
-const itemText = x => [x.color, x.material, x.garment ?? x.text].filter(Boolean).join(' ') + (x.note ? ` (${x.note})` : '') + (x.where ? ` ${x.where}` : '');
+// M3a: a worn item with its state ("now torn open; hood up"), as the Cast pane writes it.
+const itemText = x => (O?.itemLabel ? O.itemLabel(x) : [x.color, x.material, x.garment ?? x.text].filter(Boolean).join(' '));
 /**
  * The rows a person review card diffs, in the Cast resolved view's order: [row key, label, text of a preview].
  * The preview is a packed composed result ({body, outfit, looks, appearance, worn, carried}).

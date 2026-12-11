@@ -4,6 +4,7 @@
 import { BUILDS, CAPS, GIST_FIELDS, NPC_ID, RESERVED_FEATURE_KEYS, SIZES, authorRecord, exportRecord, gistKeyOfTarget, isNowhere, mightTable, normName, parseHm, parseMightOption, renameGistKey, suggestGistFrom, windowsOverlap } from '../shared/npc.mjs';
 export { suggestGistFrom, renameGistKey };
 import * as C from '../shared/cards.mjs';
+import { itemLabel } from '../shared/outfit.mjs';
 export const DISPOSITIONS = ['hostile', 'unfriendly', 'indifferent', 'friendly', 'helpful'];
 export const IMPORTANCE = ['low', 'normal', 'high'];
 const HM = /^(\d{1,2}):(\d{2})$/;
@@ -536,7 +537,8 @@ function appearanceRows(rec, play) {
 const dispText = d => (!d?.value || d.value === 'unknown' ? 'unknown' : `${d.value}${d.reason ? ` (${d.reason})` : ''}`);
 // The plain appearance rows (no per-key stamp source of their own): [key, label].
 const PLAIN_ROWS = [['age', 'Age'], ['size', 'Size'], ['height', 'Height'], ['build', 'Build'], ['gait', 'Gait'], ['features', 'Features'], ['marks', 'Marks'], ['worn', 'Worn'], ['carried', 'Carried']];
-const itemText = x => [x.color, x.material, x.garment ?? x.text].filter(Boolean).join(' ') + (x.note ? ` (${x.note})` : '') + (x.where ? ` ${x.where}` : '');
+// M3a: a worn item with its state ("now torn open; hood up").
+const itemText = x => itemLabel(x);
 /** The plain rows' text for a person or a cast record: {age, size, height, build, gait, features, marks, worn, carried}. */
 function plainValues(src) {
     const a = src?.appearance ?? {};
@@ -821,6 +823,8 @@ export function whyRows(play, placeName = a => a) {
     rows.push(['Knows the player', relText(play.rel?.player)]);
     rows.push(['Memory', w.memory?.length ? w.memory.join('; ') : '(none)']);
     if (w.declined) rows.push(['Scene', 'a "no" to remembering them was said in this scene']);
+    // M3a: clothes the tracker named that this world's catalog does not have (the outfit action dropped them).
+    if (w.droppedGarments?.length) rows.push(['Dropped clothes', w.droppedGarments.map(d => `"${d.name}"${d.op ? ` (${d.op})` : ''}, message #${d.msg}`).join('; ')]);
     return rows;
 }
 

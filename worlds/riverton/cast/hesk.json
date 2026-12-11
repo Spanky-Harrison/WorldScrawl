@@ -61,7 +61,8 @@
         "color": "black",
         "material": "wool",
         "bare": [
-          "forearms"
+          "forearm_l",
+          "forearm_r"
         ],
         "note": "sleeves rolled to the elbow"
       },

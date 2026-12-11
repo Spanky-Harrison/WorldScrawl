@@ -39,6 +39,8 @@ export function makeOwner({ type = 'npc_appearance', kind = 'appearance', id, op
         resolvedText = resolvedText || layer?.body || layer?.outfit || '';
     }
     if (!resolvedTarget) resolvedTarget = field === 'outfit' ? 'outfit.note' : field === 'looks' ? 'appearance.gist' : 'appearance.notes';
+    // Clothes are on or off: a worn-item change never has a duration, whatever asked for one (the tracker, an edit, a caller).
+    if (/^outfit\.worn/.test(String(resolvedTarget))) lasts = null;
     const owner = `o_${hash(`${id}|${resolvedOp}|${resolvedTarget}|${intent}|${start}|${Math.random()}`)}`;
     return {
         type, kind, id, owner, intent, source, swipe, op: resolvedOp, target: resolvedTarget, text: resolvedText, where,
@@ -592,7 +594,8 @@ async function askFull(name, baseline, timeout, ops = [], records = [], cancelKe
         return { ok: true, appearance: classified.answer, outfit: classified.outfit };
     };
     // No zone ids (marks[].at) and no gistFrom: the model never sees them.
-    const shown = from => JSON.stringify({ appearance: npcShared.promptAppearance(from.appearance ?? {}), worn: from.worn, carried: from.carried, outfitNote: from.outfitNote }, null, 2);
+    // M3a: nor a worn item's zones (bare, cover) or layout data.
+    const shown = from => JSON.stringify({ appearance: npcShared.promptAppearance(from.appearance ?? {}), worn: npcShared.promptWorn(from.worn), carried: from.carried, outfitNote: from.outfitNote }, null, 2);
     const sup = run.superset;
     const nl = String.fromCharCode(10);
     let asked;

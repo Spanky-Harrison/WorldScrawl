@@ -1,4 +1,5 @@
 import { appearanceScope, normalizeAppearanceItem } from './npceffects.mjs';
+import { configureOutfit, garmentList } from './outfitdata.mjs';
 // Moved out of index.js unchanged (see docs/CODEMAP.md).
 import { messageActivity } from './activity.mjs';
 import { noticeIdOf, newNoticeId, decisionOf, markDecided, unmarkDecided, once } from './notices.mjs';
@@ -168,6 +169,8 @@ function castPack() {
     const base = baseCastPack();
     return base && livePlaces && livePlaces.key === liveKey() ? livePlaces.pack : base;
 }
+// M3a: the garment catalog and the anatomy come with the world's cast pack (the server's /worlds answer).
+configureOutfit(() => { const p = castPack(); return p ? { catalog: p.catalog ?? null, anatomy: p.anatomy ?? null } : null; });
 // The name portal reads the chat (handle salt) and the map's place names through these.
 configureNames({ reveal: () => revealNamesOn(), salt: () => ctx().getCurrentChatId?.() ?? ctx().chatId ?? '', places: () => castPack()?.names ?? [], people: () => peopleNow() });
 function chatRelocate(chat) {
@@ -772,7 +775,7 @@ async function askRememberTry(id, name, { kind, hint, keep, noTimeout, out }) {
     let got = null;
     for (let t = 0; t < 2 && !got; t++) {
         let raw = null, cause = '';
-        try { raw = await gen(kind, { prompt, systemPrompt: P('npc.remember_system', { reply: baseReply('json'), fact_rules: P('npc.fact_rules'), memory_rules: P('npc.memory_rules') }), responseLength: REMEMBER_LENGTH }, { at: id, shown: 'card', retry: t > 0, timeout: noTimeout ? 0 : callTimeoutMs(), cancelKey: nid ? rememberKey(nid) : null }); } catch (e) {
+        try { raw = await gen(kind, { prompt, systemPrompt: P('npc.remember_system', { reply: baseReply('json'), fact_rules: P('npc.fact_rules'), memory_rules: P('npc.memory_rules'), garments: garmentList() }), responseLength: REMEMBER_LENGTH }, { at: id, shown: 'card', retry: t > 0, timeout: noTimeout ? 0 : callTimeoutMs(), cancelKey: nid ? rememberKey(nid) : null }); } catch (e) {
             cause = rememberFailure(null, e);
             if (e?.code === 'timeout' || e?.code === 'cancelled') {
                 markLast(id, kind, 'failed', `no usable person: ${cause}`);
@@ -781,6 +784,7 @@ async function askRememberTry(id, name, { kind, hint, keep, noTimeout, out }) {
             }
         }
         if (!cause) { try { got = readRememberAnswer(parseJsonAnswer(raw)); } catch { got = null; } if (!got) cause = rememberFailure(raw); }
+        if (got?.droppedWearing?.length) noteCall(id, { kind: 'npc_outfit', status: 'skipped', reason: `Remember: not garments in this world's catalog, dropped: ${got.droppedWearing.map(n => `"${n}"`).join(', ')}` });
         if (!got) {
             const began = String(raw ?? '').replace(/```(?:json)?/gi, '').replace(/\s+/g, ' ').trim().slice(0, 80);
             markLast(id, kind, 'failed', `no usable person: ${cause}${began && !/^not JSON/.test(cause) ? ` — answer began "${began}"` : ''}`); // R8: the Activity note says why
@@ -1058,6 +1062,11 @@ function toolNpcStamp(args = {}) {
     if (action === 'follow') return { type: 'npc_follow', id, who: PLAYER };
     if (action === 'stay') return { type: 'npc_stay', id };
     if (action === 'came_along') return { type: 'npc_along', id };
+    if (action === 'outfit' && args.item != null) {
+        // M3a: the outfit action (catalog garments only). Read against the person when it is applied (discovery).
+        const outfit = Object.fromEntries(['op', 'item', 'color', 'material', 'text', 'uncovers', 'transparency', 'tightness', 'toggle', 'on', 'intent'].filter(k => args[k] != null && args[k] !== '').map(k => [k, typeof args[k] === 'boolean' ? args[k] : String(args[k])]));
+        return { type: 'npc_appearance', id, outfit, op: String(args.op ?? '').toLowerCase(), intent: String(args.intent ?? '').trim(), scope: 'light', why: String(args.why ?? '').trim() || SCOPE_NOT_GIVEN }; // no lasts: clothes are on or off
+    }
     if (action === 'appearance' || action === 'outfit') {
         // Keep an empty intent: the reply handler rejects it when nothing changed, instead of dropping it.
         const n = normalizeAppearanceItem({ ...args, action });
@@ -1345,6 +1354,7 @@ async function editExpiryRevert(at, id, text = {}) {
     if (!res?.ok) { drop(); syncSwipeExtra(msg); await c.saveChat?.(); }
     return res ?? { ok: false, error: 'not saved' };
 }
+
 
 /** How a person looked just before a temporary change ran out (the clock held at `ends` - 1 s): the expiry card's "before". */
 function npcBefore(chat, at, id, ends) {

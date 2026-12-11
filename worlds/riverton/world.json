@@ -2,6 +2,7 @@
   "name": "Riverton",
   "start_region": "riverton",
   "living": false,
+  "catalog_packs": ["core"],
   "weather_regions": {
     "riverside": { "climate": "temperate" }
   },

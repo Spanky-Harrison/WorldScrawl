@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { NPC_ID, NPC_TOKEN, exportRecord, freeId, nameIn, npcTokenIds } from './shared/npc.mjs';
 import { nearIndexFrom, validateRecord } from './npc.mjs';
+import { loadCatalog } from './catalog.mjs';
 import { isDir, isFile, isObj, loadJson } from './world.mjs';
 
 export function castFiles(root) {
@@ -67,6 +68,7 @@ export function loadCast(root, world = null) {
     const npcs = [];
     const seen = new Set();
     const { addresses, names } = worldPlaces(world);
+    const catalog = loadCatalog(root).data; // garment ids resolve against the packs world.json names (M3a)
     let files = [];
     try { files = castFiles(root); } catch (e) { return { npcs, problems: [`cast: ${e.message}`], names }; }
     for (const file of files) {
@@ -74,7 +76,7 @@ export function loadCast(root, world = null) {
         let raw;
         try { raw = loadJson(file); } catch (e) { problems.push(e.message); continue; }
         if (!isObj(raw)) { problems.push(`${base}: not an object`); continue; }
-        const rec = validateRecord(raw, { file: base, places: addresses, nearIndex: world ? nearIndexFrom(world) : null });
+        const rec = validateRecord(raw, { file: base, places: addresses, nearIndex: world ? nearIndexFrom(world) : null, catalog });
         rec.file = base;
         rec.raw = raw;
         if (rec.id && seen.has(rec.id)) {
@@ -126,7 +128,7 @@ export function writeCastNpc(root, npc, { update = false } = {}) {
     const updated = !!(update && existing);
     if (!updated && taken.has(id)) id = freeId(id, taken);
     const out = { ...record, id };
-    const checked = validateRecord(out, { file: `${id}.json`, places: null });
+    const checked = validateRecord(out, { file: `${id}.json`, places: null, catalog: loadCatalog(root).data });
     if (!checked.ok) throw new Error(checked.problems.join('; ') || 'the NPC record is not valid');
     const file = updated ? existing : path.join(dir, `${id}.json`);
     fs.writeFileSync(file, JSON.stringify(out, null, 2) + '\n');
@@ -221,7 +223,7 @@ export function saveCastNpc(root, raw, { original = null, originalFile = null, p
     if (original && !oldFile) throw new Error(`no cast file for ${original}`);
     const ownBase = oldFile ? path.basename(oldFile, '.json') : null;
     if (record.id !== original && taken.has(record.id) && record.id !== ownBase) throw new Error(`id ${record.id} is already taken`);
-    const checked = validateRecord(record, { file: `${record.id}.json`, places, nearIndex });
+    const checked = validateRecord(record, { file: `${record.id}.json`, places, nearIndex, catalog: loadCatalog(root).data });
     // Only real errors block a save; warnings (an overlap, a single-word off-map name, a place not on the map yet) do not.
     const warnings = new Set(checked.warnings ?? []);
     const problems = checked.problems.filter(p => !warnings.has(p));
