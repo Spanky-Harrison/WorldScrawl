@@ -308,7 +308,7 @@ async function applyPersonStamps(id, stamped) {
     const warn = (text, source = '') => noteNpcWarning(id, text, source);
     const fieldItems = new Map(); // 4-G: "person|field" -> the merged tracker appearance item for that field
     const newFeatures = new Map(); // LD-21: person -> the new feature keys proposed on this message
-    const appearanceOwner = (s0, cur) => {
+    const appearanceOwner = (s0, cur, synonym = null) => {
         const s = normalizeAppearanceItem(s0);
         const pin = readBaselineMap(c.chat)[s.id] || pinBaseline(c.chat, s.id, { appearance: cur?.appearance, worn: cur?.worn, carried: cur?.carried, outfitNote: cur?.outfit, body: cur?.body, looks: cur?.looks });
         const resolved = resolveTarget(s.target, cur, { op: s.op });
@@ -321,11 +321,12 @@ async function applyPersonStamps(id, stamped) {
             scope: s.op === 'full' ? 'full' : (s.scope || 'light'),
         });
         owner.candidate.epoch = epochOf(msg);
-        if (resolved.synonym) owner.candidate.synonym = resolved.synonym; // LD-22: for the card only
+        // LD-22: a synonym redirect ("bust" → breasts), for the card only. The tracker path resolved the target earlier (with
+        // this message's new features counted) and passes it in; another source is resolved just above.
+        if (synonym ?? resolved.synonym) owner.candidate.synonym = synonym ?? resolved.synonym;
         addNpcStamp(msg, owner);
         applied.push(owner);
         toFill.push({ owner, pin, name: cur?.name || s.id });
-        return owner;
     };
     for (const s0 of stamped) {
         const warnFrom = s0.source === TRACKER_SOURCE ? TRACKER_SOURCE : '';
@@ -391,11 +392,7 @@ async function applyPersonStamps(id, stamped) {
         }
         applied.push(addNpcStamp(msg, stamp)); // the stored row: claimResult reads what the fold did with this very object
     }
-    for (const { s, cur } of fieldItems.values()) {
-        // LD-22: a synonym redirect from the tracker path, where the person was the one with this message's new features counted.
-        const owner = appearanceOwner(s, cur);
-        if (s.synonym && owner?.candidate) owner.candidate.synonym = s.synonym;
-    }
+    for (const { s, cur } of fieldItems.values()) appearanceOwner(s, cur, s.synonym ?? null);
     const seen = new Set();
     for (const s of applied) {
         if (s.pending === true || seen.has(s.id)) continue;
