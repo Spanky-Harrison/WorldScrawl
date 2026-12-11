@@ -260,6 +260,7 @@ function readPerson(p) {
         // `on` is a boolean (a toggle set up or down); kept as one, "true"/"false" read, anything else left out (the toggle flips).
         const on = typeof p.on === 'boolean' ? p.on : String(p.on ?? '').trim().toLowerCase() === 'true' ? true : String(p.on ?? '').trim().toLowerCase() === 'false' ? false : null;
         if (on !== null) item.on = on;
+        delete item.lasts; // clothes are on or off: no duration on an outfit action, even when the model sends one
     }
     // dramatic: a sharp, clear cause; the attitude jumps to value instead of moving one step (disposition only).
     if (action === 'disposition' && (p.dramatic === true || String(p.dramatic ?? '').trim().toLowerCase() === 'true')) item.dramatic = true;

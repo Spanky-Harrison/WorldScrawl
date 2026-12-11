@@ -825,7 +825,6 @@ export function whyRows(play, placeName = a => a) {
     if (w.declined) rows.push(['Scene', 'a "no" to remembering them was said in this scene']);
     // M3a: clothes the tracker named that this world's catalog does not have (the outfit action dropped them).
     if (w.droppedGarments?.length) rows.push(['Dropped clothes', w.droppedGarments.map(d => `"${d.name}"${d.op ? ` (${d.op})` : ''}, message #${d.msg}`).join('; ')]);
-    if (play.outfitHeld?.length) rows.push(['Kept off', play.outfitHeld.map(h => `${itemLabel(h.item)} (the ${h.by} is in its place)`).join('; ')]);
     return rows;
 }
 

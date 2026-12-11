@@ -1,5 +1,5 @@
 // M3a: the tracker's outfit action, read into one appearance item for the M2 composer (no model call, no fuzzy match).
-//   {op: add | remove | change | toggle, item, color, material, text, uncovers, transparency, tightness, toggle, lasts}
+//   {op: add | remove | change | toggle, item, color, material, text, uncovers, transparency, tightness, toggle}; no duration (clothes are on or off)
 // add puts a catalog garment on (outfit.worn+, the item as an object); remove takes a worn item off (outfit.worn.<id>);
 // change and toggle are the item's state (outfit.worn.<id> with an object text the composer merges onto the item).
 // The model only names catalog garments: a name the catalog does not have is dropped (the caller logs it, and the
