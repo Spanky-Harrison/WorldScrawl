@@ -694,7 +694,6 @@ export function framesOf(chat, index, cast = [], clock = null, { pin = true } = 
             if (view.live.appearance) n.appearance = view.live.appearance;
             if (view.live.worn) n.worn = view.live.worn;
             if (view.live.carried) n.carried = view.live.carried;
-            n.outfitHeld = view.live.held ?? [];
             n.staleGist = !!view.live.staleGist;
             n.fallback = !!view.live.fallback;
             n.modifiers = view.live.modifiers ?? [];
@@ -941,7 +940,6 @@ function publicNpc(n) {
         id: n.id, name: n.name, pronouns: n.pronouns ?? '', npcKind: n.npcKind ?? '', role: n.role ?? '', gist: n.gist ?? '', // name-ok: the record, not prompt text
         manner: n.manner ?? '', speech: n.speech ?? '', says: n.says ?? '', wants: n.wants ?? '', looks: n.looks ?? '', body: n.body ?? '', outfit: n.outfit ?? '',
         appearance: clone(n.appearance ?? {}), worn: cloneList(n.worn), carried: cloneList(n.carried), ...(n.dressAs ? { dressAs: n.dressAs } : {}),
-        outfitHeld: cloneList(n.outfitHeld),
         pinned: n.pinned ? { ...n.pinned } : null,
         sources: clone(n.sources ?? {}),
         importedEffects: (n.liveOps ?? []).filter(o => o.imported).map(o => ({ owner: o.owner, op: o.committed?.op, target: o.committed?.target, text: o.committed?.text, intent: o.committed?.intent || '', lasts: o.lasts, start: o.start })),

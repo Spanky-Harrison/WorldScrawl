@@ -170,7 +170,6 @@ function packView(composed, key) {
         unresolved: !!composed.needsModel, needsModel: !!composed.needsModel, key: key || composed.key || '',
         staleGist: !!composed.staleGist, fallback: !!composed.fallback, modifiers: composed.modifiers ?? [], modifierRows: composed.modifierRows ?? [], warnings: composed.warnings ?? [],
         sources: composed.sources ?? {}, // LD-20 item 5: row -> the owners that wrote what it shows
-        held: [],
     };
 }
 
@@ -327,55 +326,17 @@ export function explicitResult(baseline, ops) {
 /**
  * Project one person. Displayed looks/notes/outfit are the live composed result. `lasting` is the export text.
  */
-export function projectAppearance(person, owners0, records, elapsed) {
+export function projectAppearance(person, owners, records, elapsed) {
     const baseline = appearanceBaseOf(person.pinned ?? person, person.body, person.outfit);
-    // M3a expiry clash: a worn item whose temporary removal ran out stays off (for good) when it would come back into a
-    // layer something put on since holds. The expiry card offers "Put it back".
-    const held = heldRemoves(baseline, owners0, records, elapsed, person);
-    const owners = held.length ? owners0.map(s => (held.some(h => h.owner === s.owner) ? { ...s, lasts: null, heldFrom: s.lasts } : s)) : owners0;
     const ops = liveOps(owners, elapsed);
     const lastingOps = ops.filter(o => !(o.lasts > 0));
     const lasting = resultFor(baseline, lastingOps, records, elapsed, person);
     const live = resultFor(baseline, ops, records, elapsed, person);
-    if (held.length) live.held = held;
     return {
         pinned: baseline,
         lasting,
         live,
     };
-}
-
-const WORN_ID = /^outfit\.worn\.([^.]+)$/;
-/**
- * M3a: the temporary worn-item removals that ran out by `elapsed` but stay in force: the item would come back into a layer
- * (on a zone) that an item put on during the removal now holds. [{owner, itemId, by (the item in the way), item (as it was)}].
- * Without the catalog nothing is laid out, so nothing is held.
- */
-export function heldRemoves(baseline, owners, records, elapsed, person) {
-    const d = outfitData();
-    if (!d.catalog || !O?.layoutOutfit || !Number.isFinite(elapsed)) return [];
-    const ended = endsOf(owners, elapsed);
-    const ranOut = (owners ?? []).filter(s => isOwnerStamp(s) && s.committed && s.off !== true && !ended.has(s.owner) && s.committed.op === 'remove'
-        && WORN_ID.test(String(s.committed.target ?? '')) && expired(s, elapsed));
-    const out = [];
-    for (const r of ranOut) {
-        const itemId = WORN_ID.exec(r.committed.target)[1];
-        const end = r.start + r.lasts * 60;
-        const without = resultFor(baseline, liveOps(owners.filter(s => s.owner !== r.owner), elapsed), records, elapsed, person);
-        const item = (without.worn ?? []).find(x => x.id === itemId);
-        if (!item) continue;
-        // Put on during the removal: after it starts, or in the same second when it comes after it in the order (one reply
-        // that takes the cloak off and then puts a tabard on); one listed before it (the tabard first) does not count.
-        const at = (owners ?? []).indexOf(r);
-        const putOn = new Set((owners ?? []).filter((s, k) => isOwnerStamp(s) && s.committed && s.off !== true && !ended.has(s.owner)
-            && s.committed.target === 'outfit.worn+' && (Number(s.start) > Number(r.start) || (Number(s.start) === Number(r.start) && k > at)) && Number(s.start) <= end)
-            .map(s => (s.committed.text && typeof s.committed.text === 'object' ? String(s.committed.text.id ?? '') : '') || s.committed.itemId).filter(Boolean));
-        if (!putOn.size) continue;
-        const layout = O.layoutOutfit(without.worn, { catalog: d.catalog, anatomy: d.anatomy, kind: person?.npcKind || 'human' });
-        const clash = layout.clashes.find(c => (c.a === itemId && putOn.has(c.b)) || (c.b === itemId && putOn.has(c.a)));
-        if (clash) out.push({ owner: r.owner, itemId, by: clash.a === itemId ? clash.b : clash.a, item });
-    }
-    return out;
 }
 
 /** A candidate standing in its owner's replay position. Not a committed stamp. */

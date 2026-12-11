@@ -1064,9 +1064,8 @@ function toolNpcStamp(args = {}) {
     if (action === 'came_along') return { type: 'npc_along', id };
     if (action === 'outfit' && args.item != null) {
         // M3a: the outfit action (catalog garments only). Read against the person when it is applied (discovery).
-        const lasts = lastsMinutes(args.lasts);
         const outfit = Object.fromEntries(['op', 'item', 'color', 'material', 'text', 'uncovers', 'transparency', 'tightness', 'toggle', 'on', 'intent'].filter(k => args[k] != null && args[k] !== '').map(k => [k, typeof args[k] === 'boolean' ? args[k] : String(args[k])]));
-        return { type: 'npc_appearance', id, outfit, op: String(args.op ?? '').toLowerCase(), intent: String(args.intent ?? '').trim(), scope: 'light', why: String(args.why ?? '').trim() || SCOPE_NOT_GIVEN, ...(lasts ? { lasts } : {}) };
+        return { type: 'npc_appearance', id, outfit, op: String(args.op ?? '').toLowerCase(), intent: String(args.intent ?? '').trim(), scope: 'light', why: String(args.why ?? '').trim() || SCOPE_NOT_GIVEN }; // no lasts: clothes are on or off
     }
     if (action === 'appearance' || action === 'outfit') {
         // Keep an empty intent: the reply handler rejects it when nothing changed, instead of dropping it.
@@ -1356,35 +1355,6 @@ async function editExpiryRevert(at, id, text = {}) {
     return res ?? { ok: false, error: 'not saved' };
 }
 
-/**
- * M3a, Put it back: the worn items an expiry notice kept off (heldRemoves: something put on since holds their place) go
- * back on, as they were, for good from the notice's game time on. One committed owner per item (no review card: the player
- * pressed the button), undone with its own Undo.
- */
-async function putBackHeld(at, id, owners = []) {
-    const c = ctx(), chat = c.chat ?? [], msg = chat[at];
-    if (!isPersonExpiryNotice(msg)) return { ok: false, error: 'That notice is gone.' };
-    const elapsed = npcClock(chat, at).elapsed;
-    if (!Number.isFinite(elapsed)) return { ok: false, error: 'The game clock is not available yet. Try again once it has loaded.' };
-    const live = npcAt(chat, at, castPack()?.npcs ?? [], id, i => npcClock(chat, i));
-    const held = (live?.outfitHeld ?? []).filter(h => owners.includes(h.owner));
-    if (!held.length) return { ok: false, error: 'Nothing is being kept off any more.' };
-    const added = [];
-    for (const h of held) {
-        const name = [h.item.color, h.item.garment ? String(h.item.garment).replace(/_/g, ' ') : h.item.text].filter(Boolean).join(' ');
-        const o = makeOwner({ id, op: 'add', target: 'outfit.worn+', text: h.item, intent: `put the ${name} back on`, lasts: null, start: elapsed,
-            chatId: c.chatId ?? c.getCurrentChatId?.() ?? '', message: messageKey(msg), swipe: swipeOf(msg), source: 'put_back', why: 'put back by you' });
-        o.committed = { kind: 'appearance', op: 'add', target: 'outfit.worn+', text: h.item, where: '', intent: o.intent };
-        o.candidate = null;
-        o.by = 'player';
-        o.contentId = contentIdOf(o.committed, elapsed, null);
-        addNpcStamp(msg, o);
-        added.push(o.owner);
-    }
-    syncSwipeExtra(msg);
-    try { await c.saveChat?.(); await applyFacts(); renderPatchCards(); broadcastMapState(); } catch (e) { console.warn('[WorldScrawl] put back refresh', e?.message || e); }
-    return { ok: true, owners: added };
-}
 
 /** How a person looked just before a temporary change ran out (the clock held at `ends` - 1 s): the expiry card's "before". */
 function npcBefore(chat, at, id, ends) {
@@ -1688,4 +1658,4 @@ async function splitIntoFeatures({ name = '', notes = '', features = {}, timeout
     return { ok: true, features: asked.features, notes: asked.notes ?? '' };
 }
 
-export { putBackHeld, postExpiryNotices, endEffectNow, undoEffectEnd, effectEndedAt, canEndEffect, endOwner, endsFor, cancelRemember, REMEMBER_KEY, APPEAR_KEY, runFind, alongScopeOf, personScope, resolveAt, whichOne, rememberStory, personExpiryTurn, rememberWith, editExpiryRevert, editKeptAppearance, npcBefore, freshPersonExpiries, personExpiriesIn, setRelOn, addNpcStamp, applyFacts, applyFound, castPack, discardRemember, exportNpc, keepRemember, learnName, learnNameOn, learnSaidNames, loreChain, mapActivity, mapInspect, mapNpcs, lorePersonFor, matchStubLore, maybeSuggest, npcChatEdit, npcClock, npcEnv, offerRemember, prefetchRemember, prepareNpcs, requestLore, retryRemember, toolNpcStamp, ensureAppearanceRebuilds, retryAppearance, appearJobs, decideNpc, fillCandidate, makeOwner, recompose, settleNpc, rewriteStaleGist, splitIntoFeatures };
+export { postExpiryNotices, endEffectNow, undoEffectEnd, effectEndedAt, canEndEffect, endOwner, endsFor, cancelRemember, REMEMBER_KEY, APPEAR_KEY, runFind, alongScopeOf, personScope, resolveAt, whichOne, rememberStory, personExpiryTurn, rememberWith, editExpiryRevert, editKeptAppearance, npcBefore, freshPersonExpiries, personExpiriesIn, setRelOn, addNpcStamp, applyFacts, applyFound, castPack, discardRemember, exportNpc, keepRemember, learnName, learnNameOn, learnSaidNames, loreChain, mapActivity, mapInspect, mapNpcs, lorePersonFor, matchStubLore, maybeSuggest, npcChatEdit, npcClock, npcEnv, offerRemember, prefetchRemember, prepareNpcs, requestLore, retryRemember, toolNpcStamp, ensureAppearanceRebuilds, retryAppearance, appearJobs, decideNpc, fillCandidate, makeOwner, recompose, settleNpc, rewriteStaleGist, splitIntoFeatures };

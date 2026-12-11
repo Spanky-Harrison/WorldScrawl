@@ -39,6 +39,8 @@ export function makeOwner({ type = 'npc_appearance', kind = 'appearance', id, op
         resolvedText = resolvedText || layer?.body || layer?.outfit || '';
     }
     if (!resolvedTarget) resolvedTarget = field === 'outfit' ? 'outfit.note' : field === 'looks' ? 'appearance.gist' : 'appearance.notes';
+    // Clothes are on or off: a worn-item change never has a duration, whatever asked for one (the tracker, an edit, a caller).
+    if (/^outfit\.worn/.test(String(resolvedTarget))) lasts = null;
     const owner = `o_${hash(`${id}|${resolvedOp}|${resolvedTarget}|${intent}|${start}|${Math.random()}`)}`;
     return {
         type, kind, id, owner, intent, source, swipe, op: resolvedOp, target: resolvedTarget, text: resolvedText, where,
