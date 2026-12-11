@@ -37,8 +37,12 @@ the scene: while it lasts, that person's non-core facts are fed under People her
 - Several people match equally: refused with `[lore] <target>: Which one? ...`, listing them with where they are. No reply.
 - Nobody and no place: refused as before, `[lore] <target>: lore on file: <places with lore>.` No reply.
 - A person who is not present is still a match. The request is kept for the scene and feeds her facts if she turns up.
-  The Activity log then shows an extra line under the lore request, "lore on <shown name> waiting until she's here" (her
-  pronoun from her card; "they're" when none).
+  The Activity log then shows an extra line under the lore request, "lore on <shown name> waiting until she's here this
+  scene" (her pronoun from her card; "they're" when none).
+- A scene is the stretch of the chat while the player stays in the same room (`sceneStartOf`). Person lore is read only from
+  the current scene (`askedLoreNames`), so moving to another room drops every person lore request, held or not. Coming back
+  to the room later does not bring it back: the scene starts again after the player last left it. Waiting in the same room
+  does not change the scene.
 - A `[ws_flag: ...]` tag the player types on their own line is not read (tags are read from narrator replies only). It stays
   in the message and gets the visible "unreadable tag" marker.
 
