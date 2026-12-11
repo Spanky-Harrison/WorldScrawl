@@ -351,17 +351,22 @@
         check('with the tabard removed the tattoo is hinted through the lace dress, live', st3.marks.join() === 'hinted' && st3.state === 'hint', JSON.stringify(st3));
         await cw.locator('.castform .cast-save').click();
         await cw.locator('.cast-review .cast-confirm').click();
-        await cw.waitForTimeout(1200);
+        await cw.waitForFunction(() => /Saved cast\/|Not saved/.test(document.querySelector('.castpanel .cast-msg')?.textContent ?? ''), null, { timeout: 15000 }).catch(() => {});
+        await cw.waitForTimeout(300);
+        const oMsg = await cw.evaluate(() => document.querySelector('.castpanel .cast-msg')?.textContent ?? '');
+        const oFile = /Saved cast\/(\S+?\.json)/.exec(oMsg)?.[1] ?? '';
         const oCast = await (await stFetch(`/cast?world=${encodeURIComponent(exportWorld || '')}`)).json();
-        const oCopy = oCast.npcs?.find(n => n.id === 'hesk-2');
-        const oWorn = oCopy?.outfit?.worn ?? [];
+        const oCopy = oCast.npcs?.find(n => n.file === oFile);
+        const oWorn = oCopy?.raw?.outfit?.worn ?? []; // the file as written (the folded record keeps them as `worn`)
         check('saving writes the structured items: the dress bare elbow_l + forearms and translucent, the grey wool cloak with its hood up, no tabard, no duration',
             JSON.stringify(oWorn[1]) === JSON.stringify({ id: 'dress', garment: 'peasant_dress', color: 'black', material: 'wool', bare: ['elbow_l', 'forearm_l', 'forearm_r'], note: 'sleeves rolled to the elbow', transparency: 'translucent' })
-            && JSON.stringify(oWorn[4]) === JSON.stringify({ id: 'cloak', garment: 'cloak', color: 'grey', material: 'wool', toggled: ['hood'] }) && oWorn.length === 5 && oWorn.every(x => !('lasts' in x)), JSON.stringify(oWorn));
-        await cw.evaluate(() => wsCast.selectId('hesk-2', 'resolved')); await cw.waitForTimeout(200);
-        await cw.locator('.cast-del').click();
-        await cw.locator('.cast-delyes').click();
-        await cw.waitForTimeout(600);
+            && JSON.stringify(oWorn[4]) === JSON.stringify({ id: 'cloak', garment: 'cloak', color: 'grey', material: 'wool', toggled: ['hood'] }) && oWorn.length === 5 && oWorn.every(x => !('lasts' in x)), JSON.stringify([oMsg, oCast.npcs?.map(n => `${n.id}:${n.file}`), oWorn]));
+        if (oCopy) {
+            await cw.evaluate(id => wsCast.selectId(id, 'resolved'), oCopy.id); await cw.waitForTimeout(200);
+            await cw.locator('.cast-del').click();
+            await cw.locator('.cast-delyes').click();
+            await cw.waitForTimeout(600);
+        }
         check('the outfit editor raised no page errors', uiErrors.length === uiErrs0, JSON.stringify(uiErrors.slice(uiErrs0)));
     }
     await cw.screenshot({ path: '/tmp/ws-e2e-cast.png' });
