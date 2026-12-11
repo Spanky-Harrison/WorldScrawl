@@ -83,8 +83,8 @@ async function bracketTarget(loc, b, opts) {
 }
 /** "she's" / "he's" / "they're" from a person's pronouns ("she/her" -> "she's"); "they're" when none or unknown. */
 const subjectIs = p => { const w = String(p?.pronouns ?? '').toLowerCase().split(/[\s/,]+/)[0]; return w === 'she' ? "she's" : w === 'he' ? "he's" : "they're"; };
-/** Activity-log words for a [lore] on a person who is not here: "lore on the landlady waiting until she's here". */
-export const waitingWords = p => `lore on ${shownName(p)} waiting until ${subjectIs(p)} here`;
+/** Activity-log words for a [lore] on a person who is not here: "lore on the landlady waiting until she's here this scene". */
+export const waitingWords = p => `lore on ${shownName(p)} waiting until ${subjectIs(p)} here this scene`;
 
 /** The target of a [lore] as the player typed it, leading "the" included (parseBracket drops leading filler words). */
 export const loreAskedText = b => String(b?.raw ?? '').replace(/^\[[^\]]*\]\s*/, '').trim() || String(b?.target ?? '').trim();
