@@ -7,7 +7,7 @@
     Object.assign(exD('drowned_rat', 'common_room', 'out'), { barrier: {} }); Object.assign(exD('streets', 'square', 'in'), { barrier: {} });
     Object.assign(exD('temple', 'nave', 'south'), { barrier: {} }); Object.assign(exD('streets', 'square', 'east'), { barrier: {}, stays_open: false });
     fsD.writeFileSync(rp, JSON.stringify(rj, null, 2));
-    fsD.writeFileSync(E2E_TMP + '/ws-worlds/doorsworld/world.json', JSON.stringify({ name: 'Doors World', start_region: 'riverton', living: false, weather_regions: { riverside: { climate: 'temperate' } } }));
+    fsD.writeFileSync(E2E_TMP + '/ws-worlds/doorsworld/world.json', JSON.stringify({ name: 'Doors World', start_region: 'riverton', living: false, catalog_packs: ['core'], weather_regions: { riverside: { climate: 'temperate' } } }));
     await (await stFetch('/worlds')).json(); // rescan
     await page.evaluate(() => { SillyTavern.getContext().extensionSettings.worldscrawl.world = 'doorsworld'; });
     await sw(true, true);

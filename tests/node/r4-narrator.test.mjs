@@ -41,6 +41,8 @@ const SAMPLE = {
     facts: 'runs the inn', secrets: 'owes money', relationships: 'Bo: her cousin',
     // v2 (LD-7 M1): identity pieces.
     pronouns: 'she', kind: 'half-orc', gist: 'a stern widow who runs the inn alone', features: 'hair: copper braids', says: '"Mind the step."',
+    // LD-7 M3a: the marks anyone can see.
+    marks: 'a thin white scar through her left eyebrow',
 };
 const fillFor = (def, party) => Object.fromEntries((def.placeholders ?? []).map(ph => {
     assert.ok(ph.name in SAMPLE, `${def.id}: add a sample value for {{${ph.name}}} to the R4 grammar table`);

@@ -191,7 +191,7 @@
     const pdCast = await (await stFetch(`/cast?world=${encodeURIComponent(exportWorld || '')}`)).json();
     const pdMarks = pdCast.npcs?.find(n => n.id === 'hesk-2')?.appearance?.marks;
     check('saving writes the mark as a list of plain zones (body order), and the Cast list reads it back with no warnings',
-        JSON.stringify(pdMarks?.[0]?.at) === JSON.stringify(['eye_l', 'neck_front', 'neck_back', 'hand_l', 'hand_r', 'finger_l', 'finger_r']) && !(pdCast.npcs?.find(n => n.id === 'hesk-2')?.warnings ?? []).length, JSON.stringify(pdMarks));
+        JSON.stringify(pdMarks?.[0]?.at) === JSON.stringify(['eye_l', 'neck_front', 'neck_back', 'hand_l', 'hand_r', 'finger_l', 'finger_r']) && !(pdCast.npcs?.find(n => n.id === 'hesk-2')?.warnings ?? []).length, JSON.stringify([pdMarks, pdCast.npcs?.find(n => n.id === 'hesk-2')?.warnings]));
     await cw.locator('.cast-del').click();
     await cw.locator('.cast-delyes').click();
     await cw.waitForTimeout(600);
