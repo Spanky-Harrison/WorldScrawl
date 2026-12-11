@@ -855,7 +855,9 @@ export function wornWarnings(worn, { catalog = null, anatomy = null, kind = 'hum
     const errors = [], warnings = [];
     if (!catalog || !Array.isArray(worn)) return { errors, warnings };
     const items = worn.filter(x => isObj(x) && (typeof x.garment === 'string' || typeof x.text === 'string'));
-    checkWorn(items, { file: '', fail: m => errors.push(m.replace(/^: /, '')), warn: m => warnings.push(m.replace(/^: /, '')), catalog, anatomy, kind, looks: String(looks ?? '') });
+    // "outfit.worn[1]: …" reads "Item 2: …" and "outfit.worn: …" loses its path: the editor shows these beside the rows
+    const plain = m => { const t = m.replace(/^: /, '').replace(/^outfit\.worn\[(\d+)\]/, (_, n) => `Item ${Number(n) + 1}`).replace(/^outfit\.worn: /, '').replace(/^appearance\.gist names/, 'The Looks line names'); return t.charAt(0).toUpperCase() + t.slice(1); };
+    checkWorn(items, { file: '', fail: m => errors.push(plain(m)), warn: m => warnings.push(plain(m)), catalog, anatomy, kind, looks: String(looks ?? '') });
     return { errors, warnings };
 }
 function checkWorn(worn, { file, fail, warn, catalog, anatomy, kind, looks }) {
