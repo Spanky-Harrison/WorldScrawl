@@ -11,12 +11,15 @@ import { BUILDS, SIZES } from '../shared/npc.mjs';
 import { GIST_FIELDS, renameGistKey, suggestGistFrom } from '../shared/npc.mjs';
 import { anatomyFor, describeZones } from '../shared/zones.mjs';
 import { paperDoll } from './paperdoll.mjs';
+import { LAYER_LABEL, TIGHTNESS, TRANSPARENCY, colorWords, coverableZones, dropOn, garmentOf, layerChoice, layerGroups, materialWords, moveInLayer, outfitPicture, rowKind, rowLayout, rowNotes, searchGarments, setRest, setRowBare, setRowGarment, setRowLayer, setRowToggle, stackLine } from './wornrows.mjs';
 import { unconfirmedKey, permanentProblem, liveSchedule, mightText, placeResolver, mightOptionsShown, toggleRowKind, formWarnings, MIGHT_HELP, IMPORTANCE_HELP, OFFMAP_HELP } from './castdata.mjs';
 import { castRows, filterRows, formFromRecord, recordFromForm, formProblems, slugFor, playSummary, stampRows, DISPOSITIONS, IMPORTANCE, recordChanges, chatStamps, chatStampLines, whyRows, activeFounds, permanentSchedule, cardAppearance, resolvedCard, editSeed, authoringChanges } from './castdata.mjs';
 import { pickField, pickList, pathOf } from './picker.mjs';
 import { stampCard } from './castdata.mjs';
 import { renderCard, cardButton, noticeRow } from './card.mjs';
 import { openCardEditor, closeCardEditor, editorOpen, editorValues } from './cardedit.mjs';
+
+const s = v => (typeof v === 'string' ? v.trim() : '');
 
 export function castPanel(doc, io) {
     const $ = (tag, attrs = {}, ...kids) => { const e = doc.createElement(tag); for (const [k, v] of Object.entries(attrs)) { if (k === 'class') e.className = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (v !== false && v !== null && v !== undefined) e.setAttribute(k, v === true ? '' : v); } e.append(...kids.flat().filter(x => x !== null && x !== undefined && x !== false)); return e; };
@@ -493,6 +496,178 @@ export function castPanel(doc, io) {
             });
             return $('div', { class: 'cf-row cf-split', 'data-field': 'split' }, $('label', { class: 'pf-label' }, 'Split'), $('div', {}, $('div', { class: 'muted' }, 'Turn prose notes into feature keys. The model suggests; Approve writes them into this form, not the file, until you save.'), btn, preview));
         };
+        // ---- M3a: worn items as structured rows (garment from the world's catalog, colour, material, layer, toggles, bare zones,
+        // overrides), grouped by layer with the top item first; ▲▼ or a drag inside a layer writes `above`. Clothes are on or off.
+        const wctx = () => ({ catalog: data?.catalog ?? null, anatomy: data?.anatomy ?? null, kind: s(f.kind) || 'human' });
+        const formAppearance = () => recordFromForm({ ...f, schedule: [] }).appearance ?? {};
+        let outfitDraw = () => {};
+        let wornNoteEls = new Map();
+        const wornBox = $('div', { class: 'cf-rows cf-worn' });
+        const listId = `cf-dl-${Math.random().toString(36).slice(2, 8)}`;
+        const colorList = $('datalist', { id: `${listId}-color`, class: 'cf-colorlist' });
+        const materialList = $('datalist', { id: `${listId}-material`, class: 'cf-materiallist' });
+        let dragFrom = null;
+        function drawWorn() {
+            const ctx = wctx(), cat = ctx.catalog;
+            colorList.replaceChildren(...colorWords(cat).map(w => $('option', { value: w })));
+            materialList.replaceChildren(...materialWords(cat).map(w => $('option', { value: w })));
+            const rows = (f.worn ??= []);
+            const layout = rowLayout(rows, ctx);
+            const groups = layerGroups(rows, ctx);
+            wornNoteEls = new Map();
+            const again = () => { drawWorn(); check(); };
+            const rowEl = (i, group) => {
+                const r = rows[i];
+                const kind = rowKind(r, cat);
+                const g = garmentOf(r, cat);
+                const pos = group.layer ? group.rows.indexOf(i) : -1;
+                // the garment picker: a search box filtering the world's garments, and the list itself
+                const gq = $('input', { type: 'search', class: 'pf-input cf-worn-gsearch', placeholder: 'Find a garment…', title: 'Search the garments in this world\'s catalog packs by name or alias' });
+                const gsel = $('select', { class: 'pf-input cf-worn-garment', title: 'The garment, from this world\'s catalog packs' });
+                const fillGarments = () => {
+                    const found = searchGarments(cat, gq.value);
+                    const cur = s(r.garment);
+                    const opts = [$('option', { value: '' }, kind === 'text' && s(r.text) ? '(plain text item)' : '(pick a garment)')];
+                    if (kind === 'unknown') opts.push($('option', { value: cur }, `${cur} (not in this world's catalog)`));
+                    if (g && !found.some(o => o.id === cur)) opts.push($('option', { value: cur }, `${s(g.name) || cur}`));
+                    for (const o of found) opts.push($('option', { value: o.id }, o.aliases.length ? `${o.name} (${o.aliases.slice(0, 2).join(', ')})` : o.name));
+                    gsel.replaceChildren(...opts);
+                    gsel.value = kind === 'catalog' || kind === 'unknown' ? cur : '';
+                };
+                fillGarments();
+                gq.addEventListener('input', fillGarments);
+                gsel.addEventListener('change', () => { if (gsel.value && cat?.garments?.[gsel.value]) { setRowGarment(r, gsel.value, cat, ctx.anatomy, ctx.kind); again(); } });
+                const textIn = (k, ph, extra = {}) => { const i2 = $('input', { type: 'text', class: `pf-input cf-worn-${k}`, placeholder: ph, ...extra }); i2.value = r[k] ?? ''; i2.addEventListener('input', () => { r[k] = i2.value; check(); }); return i2; };
+                const garmentCell = $('div', { class: 'cf-worn-gcell' }, gq, gsel,
+                    kind === 'text' && s(r.text) ? $('span', { class: 'muted cf-worn-textonly' }, `“${s(r.text)}” (pick the garment it is)`) : null,
+                    kind === 'inline' ? $('span', { class: 'muted cf-worn-inline' }, `made for this person: ${s(r.text) || s(r.rest?.id) || 'inline garment'}`) : null);
+                // layer: fixed for armour (occupies) and one-layer garments, else a select limited to the garment's `layers`
+                const lc = layerChoice(r, cat);
+                const it = layout.items[i];
+                let layerCell = null;
+                if (lc.fixed?.length) layerCell = $('span', { class: 'cf-worn-layerfixed muted', title: lc.fixed.length > 1 ? 'This garment holds all of these layers at once' : 'This garment takes only this layer' }, `${lc.fixed.length > 1 ? 'Layers' : 'Layer'}: ${lc.fixed.map(l => LAYER_LABEL[l]).join(' + ')}`);
+                else if (lc.options.length) {
+                    const ls = $('select', { class: 'pf-input cf-worn-layer', title: 'Which of the layers this garment allows it is worn on' },
+                        $('option', { value: '' }, `Auto (${LAYER_LABEL[it?.layers?.[0]] ?? '—'})`), ...lc.options.map(l => $('option', { value: l }, LAYER_LABEL[l])));
+                    ls.value = lc.value;
+                    ls.addEventListener('change', () => { setRowLayer(r, ls.value, cat); again(); });
+                    layerCell = ls;
+                }
+                const toggles = g && g.toggles && typeof g.toggles === 'object' ? Object.keys(g.toggles) : [];
+                const toggleCells = toggles.map(t => {
+                    const cb = $('input', { type: 'checkbox', class: 'cf-worn-toggle', 'data-toggle': t });
+                    cb.checked = (r.rest?.toggled ?? []).includes(t);
+                    cb.addEventListener('change', () => { setRowToggle(r, t, cb.checked, cat); again(); });
+                    return $('label', { class: 'cf-check cf-worn-togglelabel' }, cb, ` ${t.replace(/_/g, ' ')} up`);
+                });
+                // bare: zones this wearing leaves uncovered, picked on the paper doll from the zones the garment covers
+                let bareCell = null;
+                const coverable = coverableZones(r, cat, ctx.anatomy, ctx.kind);
+                if (coverable.length) {
+                    const an = anatomyFor(ctx.anatomy, ctx.kind);
+                    const btn = $('button', { type: 'button', class: 'crumb cf-worn-bare', title: 'Zones this wearing leaves uncovered (rolled sleeves, an open collar). Only zones the garment covers can be picked.' });
+                    const holder = $('div', { class: 'cf-worn-baredoll' });
+                    holder.hidden = true;
+                    const label = () => { btn.textContent = `Bare: ${describeZones(an, r.rest?.bare ?? [], 'none')} ▾`; };
+                    btn.addEventListener('click', () => {
+                        if (!an) return;
+                        if (holder.hidden) {
+                            const doll = paperDoll(doc, { anatomy: an, value: r.rest?.bare ?? [], only: coverable, empty: 'None', onChange: zs => { setRowBare(r, zs, cat, ctx.anatomy, ctx.kind); label(); check(); } });
+                            holder.replaceChildren(doll.el); holder.hidden = false;
+                        } else { holder.hidden = true; holder.replaceChildren(); }
+                    });
+                    label();
+                    bareCell = $('div', { class: 'cf-worn-barecell' }, btn, holder);
+                }
+                // overrides, tucked away: transparency, tightness, where, the id
+                const ov = (k, opts, blank) => {
+                    const e = $('select', { class: `pf-input cf-worn-${k}` }, $('option', { value: '' }, blank), ...opts.map(o => $('option', { value: o }, o.replace(/_/g, '-'))));
+                    e.value = s(r.rest?.[k]);
+                    e.addEventListener('change', () => { setRest(r, k, e.value); again(); });
+                    return $('label', { class: 'cf-worn-ov' }, `${k[0].toUpperCase()}${k.slice(1)} `, e);
+                };
+                const more = kind === 'catalog' || kind === 'inline' ? $('details', { class: 'cf-worn-more' }, $('summary', {}, 'More'),
+                    ov('transparency', TRANSPARENCY, '(from the material)'), ov('tightness', TIGHTNESS, '(from the garment)'),
+                    $('label', { class: 'cf-worn-ov' }, 'Where ', textIn('where', 'at her waist')),
+                    s(r.rest?.id) ? $('span', { class: 'muted cf-worn-id' }, ` id: ${r.rest.id}`) : null) : null;
+                const up = $('button', { type: 'button', class: 'pf-x cf-worn-up', title: 'Put it over the item above it in this layer' }, '▲');
+                const down = $('button', { type: 'button', class: 'pf-x cf-worn-down', title: 'Put the item under it on top' }, '▼');
+                up.disabled = !(pos > 0); down.disabled = !(pos >= 0 && pos < group.rows.length - 1);
+                up.addEventListener('click', () => { if (moveInLayer(rows, i, -1, wctx())) again(); });
+                down.addEventListener('click', () => { if (moveInLayer(rows, i, 1, wctx())) again(); });
+                const x = $('button', { type: 'button', class: 'pf-x cf-worn-x', title: 'Remove', onclick: () => {
+                    const gone = s(rows[i]?.rest?.id);
+                    rows.splice(i, 1);
+                    if (gone) for (const o of rows) if (s(o.rest?.above) === gone) setRest(o, 'above', '');
+                    again();
+                } }, '✕');
+                const warn = $('div', { class: 'cf-worn-warn muted' });
+                wornNoteEls.set(i, warn);
+                // only the grip drags (the row's text boxes stay selectable); any row of the same layer takes the drop
+                const grip = group.layer ? $('span', { class: 'cf-worn-grip', draggable: 'true', title: 'Drag onto another item in this layer to choose which sits on top' }, '⠿') : null;
+                const el = $('div', { class: 'cf-item cf-wornrow', 'data-i': i, 'data-layer': group.layer || '' },
+                    $('div', { class: 'cf-worn-line' }, grip,
+                        garmentCell, textIn('color', 'color', { list: colorList.id }), textIn('material', 'material', { list: materialList.id }), up, down, x),
+                    $('div', { class: 'cf-worn-line' }, layerCell, ...toggleCells, bareCell, textIn('note', 'note (sleeves rolled to the elbow)'), more),
+                    warn, err(`worn.${i}.garment`));
+                if (group.layer) {
+                    grip.addEventListener('dragstart', ev => { dragFrom = i; try { ev.dataTransfer?.setData('text/plain', String(i)); ev.dataTransfer.effectAllowed = 'move'; } catch { /* fine */ } });
+                    grip.addEventListener('dragend', () => { dragFrom = null; });
+                    el.addEventListener('dragover', ev => { if (dragFrom !== null && dragFrom !== i && rows[dragFrom] && group.rows.includes(dragFrom)) ev.preventDefault?.(); });
+                    el.addEventListener('drop', ev => { ev.preventDefault?.(); const from = dragFrom; dragFrom = null; if (from !== null && dropOn(rows, from, i, wctx())) again(); });
+                }
+                return el;
+            };
+            wornBox.replaceChildren(colorList, materialList,
+                ...groups.flatMap(gr => [$('div', { class: 'cf-worn-layerhead muted', 'data-layer': gr.layer }, gr.layer ? `${gr.label}${gr.also.length ? ` (also ${gr.also.map(l => LAYER_LABEL[l].toLowerCase()).join(', ')})` : ''}` : gr.label), ...gr.rows.map(i => rowEl(i, gr))]),
+                !cat ? $('div', { class: 'muted' }, 'The garment catalog did not load; reload the cast.') : null,
+                $('button', { type: 'button', class: 'crumb cf-addworn', onclick: () => { rows.push({ garment: '', text: '', color: '', material: '', note: '', where: '', rest: {} }); again(); } }, 'Add worn item'));
+        }
+        /** The paper doll's stack view: each zone painted covered / shows through / bare / clash; a click lists what is stacked there. */
+        const outfitViewRow = () => {
+            const box = $('div', { class: 'cf-outfitview' });
+            box.hidden = true;
+            const readout = $('div', { class: 'cf-zonestack' });
+            let doll = null, pic = null;
+            const open = $('button', { type: 'button', class: 'crumb cf-outfitview-btn', title: 'Show the paper doll with what the worn items cover' }, 'Show on the paper doll ▾');
+            open.addEventListener('click', () => {
+                box.hidden = !box.hidden;
+                open.textContent = box.hidden ? 'Show on the paper doll ▾' : 'Hide the paper doll ▴';
+                if (box.hidden) { doll = null; box.replaceChildren(); } else outfitDraw();
+            });
+            const paintReadout = () => {
+                const z = doll?.selected();
+                if (!z || !pic) { readout.replaceChildren($('div', { class: 'muted' }, 'Click a zone to see its stack, skin to drape, and which marks show.')); return; }
+                const st = pic.stack(z);
+                const SKIN = { full: 'skin shows', hint: 'skin shows through, as a hint', none: 'skin hidden' };
+                readout.replaceChildren(
+                    $('b', { class: 'cf-stackzone', 'data-zone': z }, st.label), ' ', $('span', { class: 'muted cf-stackstate', 'data-state': st.state }, `(${SKIN[st.skin] ?? st.skin})`),
+                    st.items.length ? $('ol', { class: 'cf-stackitems', title: 'Skin first, drape last' }, ...st.items.map(e => $('li', { class: 'cf-stackitem', 'data-row': e.row, 'data-layer': e.layer, 'data-mode': e.mode }, stackLine(e))))
+                        : $('div', { class: 'muted cf-stacknone' }, 'Nothing worn here.'),
+                    ...st.bared.map(b => $('div', { class: 'cf-stackbare', 'data-row': b.row }, `Left bare by the ${b.name}`)),
+                    ...st.marks.map(m => $('div', { class: 'cf-stackmark', 'data-shows': m.shows, 'data-id': m.id }, `Mark: ${m.text} — ${m.shows}`)),
+                    ...st.features.map(x => $('div', { class: 'cf-stackfeature', 'data-shows': x.shows }, `Feature: ${x.key} — ${x.shows}`)),
+                    ...st.clashes.map(c => $('div', { class: 'cf-stackclash cf-warn' }, c.strict ? `⚠ ${c.a} and ${c.b} share the ${c.layer} layer here, and one allows nothing else (strict)` : `⚠ ${c.a} and ${c.b} both take the ${c.layer} layer here; the one covering more goes on top`)));
+            };
+            outfitDraw = () => {
+                const ctx = wctx();
+                const notes = rowNotes(f.worn ?? [], ctx);
+                for (const [i, el] of wornNoteEls) el.textContent = (notes[i] ?? []).map(t => `⚠ ${t}`).join(' ');
+                if (box.hidden) return;
+                const an = ctx.anatomy ? anatomyFor(ctx.anatomy, ctx.kind) : null;
+                if (!an) { box.replaceChildren($('div', { class: 'muted' }, 'The body-zone list did not load; reload the cast.')); return; }
+                pic = outfitPicture(f.worn ?? [], { ...ctx, appearance: formAppearance() });
+                if (!doll) {
+                    doll = paperDoll(doc, { anatomy: an, inspect: { stateOf: z => pic?.states[z] ?? '', titleOf: z => pic?.title(z) ?? '', onPick: () => paintReadout() } });
+                    box.replaceChildren(doll.el, readout);
+                }
+                doll.refresh();
+                paintReadout();
+            };
+            return $('div', { class: 'cf-row', 'data-field': 'outfitview' }, $('label', { class: 'pf-label' }, 'On the body'),
+                $('div', {}, $('div', { class: 'muted' }, 'What the worn items cover, computed the same way as for the narrator. Covered zones hide marks; a zone that shows through gives only a hint.'), open, box));
+        };
+        drawWorn();
         const labelled = (key, label, box) => $('div', { class: 'cf-row', 'data-field': key }, $('label', { class: 'pf-label' }, label, badge(key)), box);
         form.append(section('identity', 'Identity', 'Always fed while they are here: the name the player knows them by, pronouns, kind (when not human), role and who they are.'),
             fieldRow('name', 'Name', text('name')), fieldRow('id', 'Id', idIn, 'The cast file name. Lowercase, like old-tam.'),
@@ -515,7 +690,8 @@ export function castPanel(doc, io) {
             labelled('marks', 'Marks', rowList('marks', [{ k: 'at', kind: 'zones', label: 'Where', empty: 'anywhere', title: 'Pick where on the body on the paper doll (left and right are separate zones)' }, { k: 'text', ph: 'a thin white scar' }], { id: '', at: [], text: '' }, 'Add mark')),
             fieldRow('body', 'Notes', text('body', { area: true, ph: 'Anything physical no other field covers: a missing arm, a hunched back, a burn' })),
             splitFeaturesRow(),
-            labelled('worn', 'Worn', rowList('worn', [{ k: 'garment', ph: 'garment (dress)' }, { k: 'color', ph: 'color' }, { k: 'material', ph: 'material' }, { k: 'note', ph: 'note' }], { garment: '', text: '', color: '', material: '', note: '', where: '', rest: {} }, 'Add worn item')),
+            labelled('worn', 'Worn', $('div', {}, $('div', { class: 'muted' }, 'Top layer first. ▲▼ or drag inside a layer to choose which item sits on top. Clothes are on or off.'), wornBox, warnEl('worn.warn'))),
+            outfitViewRow(),
             labelled('carried', 'Carried', rowList('carried', [{ k: 'text', ph: 'a ring of iron keys' }, { k: 'where', ph: 'hanging from her belt' }], { garment: '', text: '', color: '', material: '', note: '', where: '', rest: {} }, 'Add carried item')),
             fieldRow('outfit', 'Outfit note', text('outfit', { area: true, ph: 'What they usually wear and carry, in a sentence' })),
             fieldRow('manner', 'Manner', text('manner', { area: true })), fieldRow('speech', 'Speech', text('speech')), fieldRow('says', 'Says', text('says', { ph: '"Two coppers."' })),
@@ -657,13 +833,14 @@ export function castPanel(doc, io) {
         }
         function check() {
             gistFromDraw?.();
+            outfitDraw?.();
             reviewBox.replaceChildren();
             const places = chatMode ? null : new Set(data?.places ?? []);
             const ids = chatMode ? new Set() : takenIds(ownId());
             const p = formProblems(f, { places, ids, resolve: rctx.resolve });
             for (const [k, e] of errs) e.textContent = p[k] ?? '';
             // Warnings (overlap, not on the map yet, a probable typo) are shown but never block saving.
-            const w = formWarnings(f, { resolve: rctx.resolve, baseMode: !chatMode });
+            const w = formWarnings(f, { resolve: rctx.resolve, baseMode: !chatMode, catalog: data?.catalog ?? null, anatomy: data?.anatomy ?? null });
             for (const [k, e] of warns) e.textContent = w[k] ?? '';
             form.querySelectorAll('.cf-row, .cf-sched').forEach(x => x.classList.remove('bad'));
             for (const k of Object.keys(p)) errs.get(k)?.parentElement?.classList.add('bad');

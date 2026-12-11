@@ -847,6 +847,17 @@ export function readRecordFields(raw, { file = 'npc', fail = () => {}, warn = ()
  * (the player is omnipotent: a save is never blocked by them). An inline garment (no catalog id) must give `covers` and
  * `layers` or `occupies` (an error). An appearance gist that names a catalog garment is a warning: clothing is computed.
  */
+/**
+ * The same worn-item checks for the Cast editor, live while typing: {errors, warnings} as plain sentences (no file name), so
+ * a clash, a strict overlap, a layer the garment cannot take or a gist naming a garment shows before saving. Never blocks.
+ */
+export function wornWarnings(worn, { catalog = null, anatomy = null, kind = 'human', looks = '' } = {}) {
+    const errors = [], warnings = [];
+    if (!catalog || !Array.isArray(worn)) return { errors, warnings };
+    const items = worn.filter(x => isObj(x) && (typeof x.garment === 'string' || typeof x.text === 'string'));
+    checkWorn(items, { file: '', fail: m => errors.push(m.replace(/^: /, '')), warn: m => warnings.push(m.replace(/^: /, '')), catalog, anatomy, kind, looks: String(looks ?? '') });
+    return { errors, warnings };
+}
 function checkWorn(worn, { file, fail, warn, catalog, anatomy, kind, looks }) {
     const an = anatomy ? anatomyFor(anatomy, kind) : null;
     worn.forEach((x, i) => {
