@@ -53,6 +53,30 @@
         const looksCalls = fcAll.filter(r => r.messages.some(m => /Looks line/.test(String(m.content)))).length;
         const moreCompose = fcAll.filter(r => r.messages.some(m => /^(Edit|Rewrite) (body|outfit) for /m.test(String(m.content)) || /full-scope rewrite/.test(String(m.content)))).length;
         check('M2: one Approve keeps the Notes card; Looks is assembled (no Looks-summary or rewrite call)', s3.os.every(o => o.kept) && looksCalls === 0 && moreCompose === 0, JSON.stringify({ s3, looksCalls, moreCompose }));
+        // LD-7 M3a: a worn-item change through the tracker's outfit action (Riverton names the core garment pack): one
+        // "Worn:" card, approved, then its kept card's Undo takes the change back. "doublet" is no catalog garment: dropped.
+        const TORN = JSON.stringify({ place: null, people: [
+            { id: 'hesk', action: 'outfit', op: 'change', item: 'apron', text: 'torn', why: 'caught on a nail' },
+            { id: 'hesk', action: 'outfit', op: 'add', item: 'doublet', why: 'not in the catalog' },
+        ], wait: null });
+        await fcTurn('I watch her work.', [{ content: 'Her apron catches on a nail by the bar and tears.' }, { kind: 'tracker', content: TORN }]);
+        const wornState = () => page.evaluate(() => {
+            const ch = SillyTavern.getContext().chat, i = ch.length - 1;
+            const os = (ch[i].extra?.worldscrawl_npc ?? []).filter(s => s.type === 'npc_appearance');
+            const els = sel => [...document.querySelectorAll(`#chat .mes[mesid="${i}"] ${sel}`)].map(e => e.textContent);
+            return { os: os.map(o => ({ t: o.candidate?.target ?? o.committed?.target, text: o.candidate?.text ?? o.committed?.text, phase: o.candidate?.phase ?? null, kept: !!o.committed })),
+                pending: els('.worldscrawl_npcpending'), kept: els('.worldscrawl_npcchange'), dropped: ch[i].extra?.worldscrawl_outfit_dropped ?? null, calls: ch[i].extra?.worldscrawl_calls ?? null, mes: ch[i].mes.slice(0, 60) };
+        });
+        const w1 = await wornState();
+        check('M3a: an outfit change is one "Worn:" card for the apron; the doublet is dropped (no card) and noted',
+            w1.os.length === 1 && w1.os[0].t === 'outfit.worn.apron' && w1.os[0].text?.text === 'torn' && w1.os[0].phase === 'review'
+            && w1.pending.length === 1 && /Worn: Proposed person change:/.test(w1.pending[0]) && JSON.stringify(w1.dropped ?? '').includes('doublet'), JSON.stringify(w1));
+        await page.locator('.worldscrawl_npcpending', { hasText: 'Worn: Proposed person change:' }).locator('.worldscrawl_card_btn', { hasText: 'Approve' }).click(); await settle(2000);
+        const w2 = await wornState();
+        check('M3a: approving keeps the worn change (a kept card naming the torn apron)', w2.os.length === 1 && w2.os[0].kept && w2.pending.length === 0 && w2.kept.some(t => /apron: torn/.test(t)), JSON.stringify(w2));
+        await page.locator('.worldscrawl_npcchange', { hasText: 'apron: torn' }).locator('.worldscrawl_card_btn', { hasText: 'Undo' }).click(); await settle(2000);
+        const w3 = await wornState();
+        check('M3a: Undo on the kept card takes the worn change back', w3.os.length === 0 && w3.kept.length === 0, JSON.stringify(w3));
         await page.evaluate(m => { SillyTavern.getContext().extensionSettings.worldscrawl.moveMode = m; }, fcWas);
         await page.evaluate(id => { const s = document.getElementById('worldscrawl_world'); s.value = id; s.dispatchEvent(new Event('change')); }, pickedWorld ?? '');
         await settle(2000);

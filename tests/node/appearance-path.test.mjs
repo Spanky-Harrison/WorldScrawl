@@ -48,7 +48,8 @@ test('target index: hair, eyes, marks, outfit note, worn items, carried items, c
     assert.match(line, /eyes: pale and watchful/);
     assert.match(line, /marks: a thin brow-scar/);
     // LD-20 item 1: the item lists are labelled as lists, and the outfit note is always offered for clothing condition.
-    assert.match(line, /worn items: peasant dress, apron/);
+    // LD-7 M3a: each worn item as colour, material and name with its id in brackets (what an outfit action names).
+    assert.match(line, /worn items: black peasant dress \[dress\], brown apron \[apron\]/);
     assert.match(line, /carried items: a ring of keys/);
     assert.match(line, /outfit\.note \(clothing condition\)/);
     const long = targetIndex({ appearance: { features: { hair: 'x'.repeat(80) } } });

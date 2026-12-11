@@ -43,12 +43,15 @@ test('the tracker prompt lists her temporary changes with refs; the refs are sto
     assert.match(H.mesEl(H.draw(c), at).querySelector('.worldscrawl_npcpending').textContent, /"hair soaked" ends now/);
 });
 
-test('item 2: the tracker prompt says a full\'s text is the new look, clothing damage is its own outfit.note item, and Already-done leftovers are not reported again', async () => {
+test('item 2: the tracker prompt says a full\'s text is the new look, clothing changes are an outfit item (else the outfit note), and Already-done leftovers are not reported again', async () => {
     const { reads, at } = await stack(() => H.NOTHING);
     await H.discovery.onReplyForFlags(at);
     const p = reads[0];
     assert.match(p, /For op full, text must describe the new look \(or be left out\)\./);
-    assert.match(p, /Clothing damage is not the look: report it as its own item with target outfit\.note\./);
+    // LD-7 M3a: what happens to a garment is an outfit item of its own (catalog garments only); the note is for the rest.
+    assert.match(p, /Clothes are not the look: what someone puts on, takes off or does to a garment is an outfit item \(below\)\./);
+    assert.match(p, /Outfit: \{"id": "their-id", "action": "outfit", "op": "change", "item": "peasant dress"/);
+    assert.match(p, /A garment that is not on that list gets no outfit item; put it in the outfit note instead/);
     assert.match(p, /If a temporary change the game already ended is listed under Already done, do not report its leftover details again\./);
     assert.match(p, /End: \{"id": "their-id", "action": "end", "effect": "e1"/);
     assert.match(p, /outfit\.note \(clothing condition\)/, 'item 1: the targets offer the outfit note');

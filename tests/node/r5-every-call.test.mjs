@@ -10,6 +10,7 @@ import './ststub.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { RIVERTON, TAVERN, SQUARE, YARD, copytree, tmpPath, write, clientDir, MARK, markerPrompts, useLiveCalls, callKind } from './helpers.mjs';
 import { person } from './fixtures/hesk.v2.mjs';
@@ -45,6 +46,10 @@ const HESK = person({
     id: 'hesk', name: 'Zqxhesk', unknownAs: 'the landlady', pronouns: 'she', role: 'landlady',
     gist: 'Stern, watchful, sharp-tongued.', manner: 'Watches the room.', speech: 'Low and quick.', says: '"Two coppers."',
     features: { hair: 'copper braids' },
+    // LD-7 M3a: a mark anyone can see and a catalog garment (the served Riverton names the core pack), so the narrator
+    // block has its Marks line and its clothing words.
+    marks: [{ id: 'brow-scar', at: ['eye_l'], text: 'a thin white scar through her left eyebrow' }],
+    worn: [{ id: 'shift', garment: 'chemise', color: 'white' }, { id: 'dress', garment: 'peasant_dress', color: 'black', bare: ['shoulder_l', 'shoulder_r'] }],
     looks: 'a big woman with copper braids', notes: 'Tall and raw-boned.', outfit: 'Widow\'s black and an apron.',
     secrets: ['owes the brewer money'], relations: { Bryn: { bond: 'an old friend' } },
     facts: ['keeps the keys', 'Came to Riverton as a bargeman\'s daughter.'], historical: ['Threw a drunk out last week.'],
@@ -428,6 +433,17 @@ const ALLOW = {
     'npc.split_features_system': 'the Split into features system prompt; covered in appearance-ui',
     'npc.appearance_remove': 'LD-20 item 4 removal call: needs two stacked temporary full rewrites with the combined answer cached and one of them ending; covered (with the R5.4 (a) bare-marker check) in ld20-effect-stacking',
     'npc.appearance_remove_system': 'the removal call system prompt; covered in ld20-effect-stacking',
+    // LD-7 M3a: clothing pieces that need a garment in a given state (seen through, under sheer, a toggle up, a state
+    // change on it, a mark under cloth, an unusual material); each rendered in outfit-visibility.
+    'npc.outfit_through': 'a mark seen through a sheer garment; covered in outfit-visibility',
+    'npc.outfit_under_sheer': 'a garment under a sheer one; covered in outfit-visibility',
+    'npc.outfit_colour_hint': 'a garment wholly under a translucent obscuring one; covered in outfit-visibility',
+    'npc.outfit_outline': 'a garment wholly under a sheer obscuring one; covered in outfit-visibility',
+    'npc.outfit_now': 'a worn item changed in play (torn); covered in outfit-visibility',
+    'npc.outfit_toggled': 'a toggle turned on in play (hood up); covered in outfit-visibility',
+    'npc.outfit_mark_hint': 'a mark under translucent cloth; covered in outfit-visibility',
+    'npc.outfit_mark_hint_at': 'a mark under translucent cloth; covered in outfit-visibility',
+    'npc.outfit_glossary': 'an unusual catalog material (star cloth) worn; covered in outfit-visibility',
 };
 // (a) sees only text outside every entry. Text inside placeholder values is R8 (c), below: since R8 the map-edit op list
 // (change.edit_types) and the pick-one option meanings are entries too, and the player's quoted message is pick.said (R6).
@@ -604,7 +620,12 @@ function stringsIn(x, out = new Set()) {
 function worldStrings() {
     const out = new Set();
     const walk = d => { for (const f of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, f.name); if (f.isDirectory()) walk(p); else if (f.name.endsWith('.json')) stringsIn(JSON.parse(fs.readFileSync(p, 'utf8')), out); } };
+    // LD-7 M3a: the garment catalog (names, aliases, materials, colours, the body word table) is data too.
     walk(RIVERTON); stringsIn([HESK, BRYN], out);
+    // Only its names and words: the "about" lines are not shown in these passes (and would hide code English like "warm").
+    const cat = d => { for (const f of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, f.name); if (f.isDirectory()) cat(p); else if (f.name.endsWith('.json')) names(JSON.parse(fs.readFileSync(p, 'utf8'))); } };
+    const names = x => { if (Array.isArray(x)) x.forEach(names); else if (x && typeof x === 'object') for (const [k, v] of Object.entries(x)) { if (k === 'name' || k === 'aliases' || k === 'parts') stringsIn(v, out); else if (k !== 'about') names(v); } };
+    cat(fileURLToPath(new URL('../../plugin/catalog', import.meta.url)));
     return out;
 }
 const reEsc = t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -672,6 +693,7 @@ const QUEUED = {
     revert_kept: [['It', 'made', 'the'], 'the rebuild call\'s change lines'],
     revert_text: [['the', 'of'], 'the rebuild call\'s "the description of X"'],
     targets: [['the', 'of', 'with'], 'the full-rewrite targets ("1. the description of X. Answer with {...} Before the change:")'],
+    clothes: [['a'], 'LD-7 M3a: the article before each garment in the brief clothing phrase ("a black peasant dress"; outfit.mjs article)'],
     context: [['Connected'], 'the map window\'s Expand context ("Region:", "Connected places:"), built in plugin/ui/placeform.mjs'],
 };
 test('R8 (c): inside every placeholder value, what is left of the data is no English of the code\'s own, but the queued words', { timeout: 120000 }, async () => {
