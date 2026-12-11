@@ -165,6 +165,15 @@ test('a model that sends lasts "30m" on an outfit action gets a lasting stamp: n
     assert.deepEqual(p.modifiers ?? [], [], 'no temporary modifier on her');
     for (const o of H.ownersOn(h.c, 1).concat(H.ownersOn(h.c, 3))) assert.ok(o.lasts == null, 'every stamp is lasting');
 });
+test('the outfit stamp built from a tracker action never carries lasts (pure, before any owner is made)', async () => {
+    H.inn();
+    const { toolNpcStamp } = await import('../../extension/scene.mjs');
+    for (const op of ['add', 'remove', 'change', 'toggle']) {
+        const st = toolNpcStamp({ id: 'hesk', action: 'outfit', op, item: 'apron', lasts: '30m', intent: 'x' });
+        assert.equal(st.type, 'npc_appearance');
+        assert.ok(!('lasts' in st) && !('lasts' in (st.outfit ?? {})), JSON.stringify(st));
+    }
+});
 test('a worn-item change sent the old way (an appearance action on outfit.worn.* with lasts) is lasting too: the owner never takes a duration', async () => {
     const h = H.inn();
     await H.track(1, { id: 'hesk', action: 'appearance', op: 'remove', target: 'outfit.worn.apron', intent: 'took off her apron', lasts: '30m' });
