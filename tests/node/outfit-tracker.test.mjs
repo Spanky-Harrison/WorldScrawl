@@ -1,8 +1,8 @@
 import './useprompts.mjs';
 // LD-7 M3a slice 2: the tracker's outfit action (catalog garments only, exact match), its review card and Undo, the strict
-// refusal, the expiry clash (a lasting remove + Put it back), Remember's wearing / dress_as, the cast validator and the
-// catalog pack reader. Through the real handlers: applyTrackerResult -> card -> decideNpc / settleNpc, the generation
-// interceptor's expiry notice and its card, validateRecord, POST /cast/save and loadCatalog.
+// refusal, no duration on clothes (a lasts is ignored: every outfit stamp is lasting), Remember's wearing / dress_as, the cast
+// validator and the catalog pack reader. Through the real handlers: the tracker read, applyTrackerResult -> card -> decideNpc /
+// settleNpc, the generation interceptor, validateRecord, POST /cast/save and loadCatalog.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -105,7 +105,7 @@ test('a non-strict clash is put on (stacked by coverage) with a call-log line; a
     assert.equal(readOutfitAction({ op: 'wear', item: 'cloak' }, { worn: [] }, { catalog: CAT }).ok, false);
 });
 
-test('through the real tracker read: the model\'s JSON answer (item, colour, uncovers, toggle, lasts) reaches the outfit action; the catalog garment list is in the prompt', async () => {
+test('through the real tracker read: the model\'s JSON answer (item, colour, uncovers, toggle; a lasts is ignored) reaches the outfit action; the catalog garment list is in the prompt', async () => {
     const N = await import('../../extension/names.mjs');
     const h = H.inn();
     const answer = JSON.stringify({ place: null, wait: null, people: [
@@ -124,59 +124,59 @@ test('through the real tracker read: the model\'s JSON answer (item, colour, unc
     const [a, b] = H.ownersOn(h.c, at);
     assert.equal(H.ownersOn(h.c, at).length, 2, JSON.stringify(h.c.chat[at].extra.worldscrawl_calls));
     assert.deepEqual([a.candidate.target, a.candidate.text], ['outfit.worn.apron', { text: 'torn', bare: ['knee_r'], transparency: 'translucent' }]);
-    assert.deepEqual([b.candidate.target, b.candidate.text, b.candidate.proposedLasts], ['outfit.worn+', { id: 'cloak', garment: 'cloak', color: 'red', material: 'wool' }, 120]);
+    assert.deepEqual([b.candidate.target, b.candidate.text, b.candidate.proposedLasts], ['outfit.worn+', { id: 'cloak', garment: 'cloak', color: 'red', material: 'wool' }, null], 'the model\'s lasts 2h is ignored');
     assert.match(notes(h.c, at), /doublet.{1,3} is not a garment/);
 });
 
-// ---- the expiry clash
+// ---- no duration on clothes (Knarfy, round 3): they are on or off
 const waitTurn = (c, minutes) => { c.chat.push({ is_user: true, mes: `I [wait] ${minutes} minutes.`, swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_intent_checked: true, worldscrawl_wait: { seconds: minutes * 60 } } }); return c.chat.length - 1; };
 const narrate = () => globalThis.worldscrawlInterceptor([], 0, () => {}, 'normal');
 const notices = c => c.chat.map((m, i) => ({ m, i })).filter(x => x.m.extra?.worldscrawl_notice && /expired/.test(x.m.extra.worldscrawl_notice_kind));
 const personCard = (doc, i) => H.mesEl(doc, i)?.querySelector('.worldscrawl_npcexpired');
 
-test('expiry clash: the cloak off for 30 minutes, a tabard on in the meantime; when the 30 minutes run out the cloak stays off (lasting) and the card offers Put it back', async () => {
+const leftOn = o => assert.ok(o.lasts == null && o.candidate?.proposedLasts == null && (o.committed ? o.lasts == null : true), JSON.stringify([o.lasts, o.candidate?.proposedLasts]));
+test('clothes have no duration: the tracker read drops `lasts` from an outfit action (add, remove, change, toggle) and keeps it on a plain appearance action', () => {
+    const [add, rem, chg, tog, app] = people([
+        { id: 'hesk', action: 'outfit', op: 'add', item: 'cloak', lasts: '30m' },
+        { id: 'hesk', action: 'outfit', op: 'remove', item: 'apron', lasts: '30m' },
+        { id: 'hesk', action: 'outfit', op: 'change', item: 'apron', text: 'torn', lasts: '1h' },
+        { id: 'hesk', action: 'outfit', op: 'toggle', item: 'cloak', toggle: 'hood', lasts: '10m' },
+        { id: 'hesk', action: 'appearance', op: 'add', target: 'appearance.notes', text: 'muddy', lasts: '2h' }]);
+    for (const x of [add, rem, chg, tog]) assert.ok(!('lasts' in x), JSON.stringify(x));
+    assert.equal(app.lasts, '2h', 'a non-clothing appearance change keeps its duration');
+});
+test('a model that sends lasts "30m" on an outfit action gets a lasting stamp: no timer, nothing runs out, no expiry card, the item stays off', async () => {
     const h = H.inn();
     await kept(h.c, 1, { op: 'add', item: 'black wool cloak' });
-    const a = H.after(h.c, 1);
-    const off = await kept(h.c, a, { op: 'remove', item: 'cloak', lasts: '30m' });
-    assert.equal(off.lasts, 30);
-    const b = H.after(h.c, 5);
-    await kept(h.c, b, { op: 'add', item: 'red tabard' });
-    assert.deepEqual(worn(h.c), ['shift', 'dress', 'apron', 'belt', 'tabard']);
-    waitTurn(h.c, 40);
+    const off = await kept(h.c, H.after(h.c, 1), { op: 'remove', item: 'cloak', lasts: '30m' });
+    leftOn(off);
+    const sw = await kept(h.c, H.after(h.c, 5), { op: 'add', item: 'red tabard', lasts: '10m' });
+    leftOn(sw);
+    const ch = await kept(h.c, H.after(h.c, 1), { op: 'change', item: 'apron', text: 'torn', lasts: '20m' });
+    leftOn(ch);
+    // Hours later: nothing ran out.
+    waitTurn(h.c, 600);
     await narrate();
-    const got = notices(h.c);
-    assert.equal(got.length, 1);
+    assert.equal(notices(h.c).length, 0, 'no expiry notice');
     const p = H.view(h.c);
-    assert.deepEqual(p.worn.map(x => x.id), ['shift', 'dress', 'apron', 'belt', 'tabard'], 'the cloak stays off');
-    assert.deepEqual(p.outfitHeld.map(x => [x.owner, x.itemId, x.by]), [[off.owner, 'cloak', 'tabard']]);
-    assert.ok(!(p.lasting?.worn ?? []).some(x => x.id === 'cloak'), 'the remove is lasting (export)');
-    const pc = personCard(H.draw(h.c), got[0].i);
-    assert.match(pc.textContent, /The black cloak stays off: the red tabard is in its place now\./);
-    assert.ok(H.btns(pc).includes('Put it back'));
-    H.byText(pc, 'Put it back').click();
-    for (let n = 0; n < 50 && !worn(h.c).includes('cloak'); n++) await H.flush(10);
-    assert.deepEqual(worn(h.c), ['shift', 'dress', 'apron', 'belt', 'tabard', 'cloak'], 'back on, over what she wears now');
-    const after = personCard(H.draw(h.c), got[0].i);
-    assert.ok(!H.btns(after).includes('Put it back'), 'done once');
-    const put = (h.c.chat[got[0].i].extra[H.NPC_KEY] ?? []).find(s => s.source === 'put_back');
-    assert.ok(put?.committed && put.lasts == null);
+    assert.deepEqual(p.worn.map(x => x.id), ['shift', 'dress', 'apron', 'belt', 'tabard'], 'the cloak is still off, the tabard still on');
+    assert.deepEqual(p.worn.find(x => x.id === 'apron').mods, ['torn']);
+    assert.ok((p.lasting?.worn ?? []).some(x => x.id === 'tabard') && !(p.lasting?.worn ?? []).some(x => x.id === 'cloak'), 'the export (lasting) has the same worn list');
+    assert.deepEqual(p.modifiers ?? [], [], 'no temporary modifier on her');
+    for (const o of H.ownersOn(h.c, 1).concat(H.ownersOn(h.c, 3))) assert.ok(o.lasts == null, 'every stamp is lasting');
 });
-test('no clash, no hold: a temporary removal with nothing put on in its place simply runs out', async () => {
+test('a worn-item change sent the old way (an appearance action on outfit.worn.* with lasts) is lasting too: the owner never takes a duration', async () => {
     const h = H.inn();
-    const a = H.after(h.c, 1);
-    await kept(h.c, a, { op: 'remove', item: 'apron', lasts: '30m' });
-    const b = H.after(h.c, 5);
-    await kept(h.c, b, { op: 'add', item: 'grey cloak' }); // drape: no layer the apron holds
-    waitTurn(h.c, 40);
-    await narrate();
-    assert.ok(worn(h.c).includes('apron'));
-    assert.deepEqual(H.view(h.c).outfitHeld, []);
+    await H.track(1, { id: 'hesk', action: 'appearance', op: 'remove', target: 'outfit.worn.apron', intent: 'took off her apron', lasts: '30m' });
+    const o = H.ownerOn(h.c, 1);
+    assert.ok(o, JSON.stringify(h.c.chat[1].extra.worldscrawl_calls ?? null));
+    assert.equal(o.target, 'outfit.worn.apron');
+    leftOn(o);
+    approve(h.c, 1, o);
+    assert.equal(H.ownersOn(h.c, 1)[0].lasts ?? null, null);
 });
 
-
-// ---- round 2 (Ast): a boolean `on` survives the tracker read; a repeated colour or material is not an unknown garment;
-// a swap inside one reply is held; Undo of Put it back brings the card's note and button back.
+// ---- round 2 (Ast): a boolean `on` survives the tracker read; a repeated colour or material is not an unknown garment.
 const people = ans => readTrackerAnswer(JSON.stringify({ place: null, wait: null, people: [].concat(ans) })).people;
 test('toggle `on`: the tracker read keeps a boolean (and reads "true"/"false"); hood already up + on:true keeps it up, on:false puts it down, none flips', () => {
     const [t, f, str, junk] = people([
@@ -208,68 +208,6 @@ test('a colour or material repeated in `item` is the same garment: "black cloak"
     const r = readOutfitAction(a, { worn: [] }, { catalog: CAT, anatomy: ANATOMY });
     assert.equal(r.ok, true, JSON.stringify(r));
     assert.deepEqual(r.item.text, { id: 'cloak', garment: 'cloak', color: 'black', material: 'wool' });
-});
-
-const swap = async (order) => {
-    const h = H.inn();
-    await kept(h.c, 1, { op: 'add', item: 'black wool cloak' });
-    const i = H.after(h.c, 5);
-    const steps = { removeFirst: [{ op: 'remove', item: 'cloak', lasts: '30m' }, { op: 'add', item: 'red tabard' }], addFirst: [{ op: 'add', item: 'red tabard' }, { op: 'remove', item: 'cloak', lasts: '30m' }] }[order];
-    for (const st of steps) await kept(h.c, i, st); // one reply: the same game second
-    waitTurn(h.c, 40);
-    await narrate();
-    return { h, i };
-};
-test('a swap inside one reply: the cloak off for 30 minutes and a tabard put on AFTER it in the same second -> the cloak stays off (held), Put it back offered', async () => {
-    const { h } = await swap('removeFirst');
-    const p = H.view(h.c);
-    assert.deepEqual(p.worn.map(x => x.id), ['shift', 'dress', 'apron', 'belt', 'tabard']);
-    assert.deepEqual(p.outfitHeld.map(x => [x.itemId, x.by]), [['cloak', 'tabard']]);
-    const n = notices(h.c);
-    assert.equal(n.length, 1);
-    assert.ok(H.btns(personCard(H.draw(h.c), n[0].i)).includes('Put it back'));
-});
-test('the tabard put on BEFORE the removal in the same second does not hold the cloak: it was put on first, so the cloak simply comes back', async () => {
-    const { h } = await swap('addFirst');
-    const p = H.view(h.c);
-    assert.deepEqual(p.outfitHeld, []);
-    assert.ok(p.worn.some(x => x.id === 'cloak'));
-});
-
-test('Put it back, then Undo of that put-back: the card shows "stays off" and the Put it back button again, and the cloak is off again', async () => {
-    const h = H.inn();
-    await kept(h.c, 1, { op: 'add', item: 'black wool cloak' });
-    await kept(h.c, H.after(h.c, 1), { op: 'remove', item: 'cloak', lasts: '30m' });
-    await kept(h.c, H.after(h.c, 5), { op: 'add', item: 'red tabard' });
-    waitTurn(h.c, 40);
-    await narrate();
-    const at = notices(h.c)[0].i;
-    const hasButton = () => H.btns(personCard(H.draw(h.c), at)).includes('Put it back');
-    const text = () => personCard(H.draw(h.c), at).textContent;
-    assert.ok(hasButton()); assert.match(text(), /stays off/);
-    H.byText(personCard(H.draw(h.c), at), 'Put it back').click();
-    for (let n = 0; n < 50 && !worn(h.c).includes('cloak'); n++) await H.flush(10);
-    assert.ok(worn(h.c).includes('cloak'));
-    assert.ok(!hasButton() && !/stays off/.test(text()), 'done: neither the note nor the button');
-    // Undo the put-back stamp through its own card handler.
-    const put = (h.c.chat[at].extra[H.NPC_KEY] ?? []).find(s => s.source === 'put_back');
-    const r = await H.scene.settleNpc(h.c.chat, put.identity ?? { owner: put.owner, npc: put.id, domain: 'appearance' }, put.decisionRev, 'undo', {});
-    assert.ok(r?.ok, JSON.stringify(r));
-    assert.ok(!worn(h.c).includes('cloak'), 'the cloak is off again');
-    assert.ok(hasButton(), 'the Put it back button is back');
-    assert.match(text(), /The black cloak stays off: the red tabard is in its place now\./);
-    // Turn the put-back off instead (the stamp stays, `off`): the same, then Turn on brings the cloak back and hides them again.
-    const again = () => (h.c.chat[at].extra[H.NPC_KEY] ?? []).find(s => s.source === 'put_back');
-    H.byText(personCard(H.draw(h.c), at), 'Put it back').click();
-    for (let n = 0; n < 50 && !worn(h.c).includes('cloak'); n++) await H.flush(10);
-    assert.ok(worn(h.c).includes('cloak') && !hasButton());
-    const q = again();
-    const off = await H.scene.settleNpc(h.c.chat, q.identity ?? { owner: q.owner, npc: q.id, domain: 'appearance' }, q.decisionRev, 'off', {});
-    assert.ok(off?.ok, JSON.stringify(off));
-    assert.equal(again()?.off, true, 'the stamp stays, turned off');
-    assert.ok(!worn(h.c).includes('cloak'));
-    assert.ok(hasButton(), 'a turned-off put-back leaves the button');
-    assert.match(text(), /The black cloak stays off/);
 });
 
 // ---- Remember
