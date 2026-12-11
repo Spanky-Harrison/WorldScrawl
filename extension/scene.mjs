@@ -5,7 +5,7 @@ import { noticeIdOf, newNoticeId, decisionOf, markDecided, unmarkDecided, once }
 import { render as P, cards as C, npc as Npc } from './shared.mjs';
 import { PLAYER, LOC_KEY, positionOf } from './actors.mjs';
 import { authorRecord, freeId, nameIn, normName, resolveSchedulePlace } from './shared.mjs';
-import { NPC_KEY, NPC_STAMP_V, FOUND_KEY, SUGGEST_AFTER, personPlaces, declinesInScene, focusRules, framesOf, absentAt, npcAt, npcPlayState, npcSlices, npcWhy, narratorView, unsavedPeople, whoAt, presentAt, readBack, readRememberAnswer, rememberRecord, fileDiff, npcTiers, askedLoreNames,  judgeFound, appearanceFor, stampsOn, offMapReport, scheduleAt, flaggedPeople, sceneStartOf, loreFor, addLoreRequest, activeLore, loreRequests, lastsMinutes, lastsText, FACT_NO_END, factHasEnd, comingsAndGoings, parseRelArg, targetIndex } from './npc.mjs';
+import { NPC_KEY, NPC_STAMP_V, FOUND_KEY, SUGGEST_AFTER, personPlaces, declinesInScene, focusRules, framesOf, absentAt, npcAt, npcPlayState, npcSlices, npcWhy, narratorView, unsavedPeople, whoAt, presentAt, readBack, readRememberAnswer, rememberRecord, fileDiff, npcTiers, askedLoreNames, loreAskedNamesPerson,  judgeFound, appearanceFor, stampsOn, offMapReport, scheduleAt, flaggedPeople, sceneStartOf, loreFor, addLoreRequest, activeLore, loreRequests, lastsMinutes, lastsText, FACT_NO_END, factHasEnd, comingsAndGoings, parseRelArg, targetIndex } from './npc.mjs';
 import { activeEffects, bumpEpoch, decideNpc, epochOf as ownerEpoch, fillCandidate, makeOwner, personOps, recompose, refreshSiblings, reviewTyped, askRewriteGist, askSplitFeatures } from './owners.mjs';
 import { EXPIRED_KIND, effectWhat, expiredNoticeText, isPersonExpiryNotice, noticePeople, noticePlaces, describeExpiries, expiryKey, expiryNarratorNote, expiryNoticeText, expiryWindow, noticedExpiries, personExpiriesBetween } from './npcexpiry.mjs';
 import { contentIdOf, isOwnerStamp, liveOps, messageKey } from './replay.mjs';
@@ -259,6 +259,27 @@ function resolveAt(chat, at, text, people, { from = '', noteAt = Math.max(0, at)
     }
     return { ...r, scope };
 }
+/**
+ * LD-10: the saved person a [lore] target names, through the same lookup [find] uses (resolveAt: handle, id, name, alias or
+ * unknownAs, the scope ladder for ties). `text` is the target as typed. People saved in this chat count, here or not.
+ * {person, tie, which}: which is the "Which one? ..." notice text when several people match equally.
+ */
+function lorePersonFor(msg, text) {
+    const chat = ctx().chat ?? [];
+    const at = Math.max(0, chat.indexOf(msg));
+    const folded = [...(framesOf(chat, at, castPack()?.npcs ?? []).at(-1)?.values() ?? [])];
+    const r = resolveAt(chat, at, text, folded);
+    // `asked` is what the request is stamped with: the words as typed when the feed-time match (npcTiers) reads them as this
+    // person, else the name she is shown as (e.g. "landlady" -> "the landlady"), so the request reaches her.
+    const asked = r.person && loreAskedNamesPerson(text, r.person) ? String(text ?? '').trim() : r.person ? shownName(r.person) : '';
+    // `here`: is she with the player at this message? If not, the request waits for the scene until she turns up (the Activity log says so).
+    let here = false;
+    if (r.person) {
+        try { here = presentAt(chat, at, castPack()?.npcs ?? [], npcEnv(chat, null)).some(p => p.id === r.person.id); } catch { here = false; }
+    }
+    return { person: r.person, tie: r.tie ?? [], which: r.tie?.length ? whichOne(r.scope, r.tie) : '', asked, here };
+}
+
 /**
  * R7: the scope for a came_along item on the reply at `id`: the message before the turn's move (the last one the party
  * spent in the old room) and that room, so the people just left behind (leftBehind: present there then) are at the room
@@ -1627,4 +1648,4 @@ async function splitIntoFeatures({ name = '', notes = '', features = {}, timeout
     return { ok: true, features: asked.features, notes: asked.notes ?? '' };
 }
 
-export { postExpiryNotices, endEffectNow, undoEffectEnd, effectEndedAt, canEndEffect, endOwner, endsFor, cancelRemember, REMEMBER_KEY, APPEAR_KEY, runFind, alongScopeOf, personScope, resolveAt, whichOne, rememberStory, personExpiryTurn, rememberWith, editExpiryRevert, editKeptAppearance, npcBefore, freshPersonExpiries, personExpiriesIn, setRelOn, addNpcStamp, applyFacts, applyFound, castPack, discardRemember, exportNpc, keepRemember, learnName, learnNameOn, learnSaidNames, loreChain, mapActivity, mapInspect, mapNpcs, matchStubLore, maybeSuggest, npcChatEdit, npcClock, npcEnv, offerRemember, prefetchRemember, prepareNpcs, requestLore, retryRemember, toolNpcStamp, ensureAppearanceRebuilds, retryAppearance, appearJobs, decideNpc, fillCandidate, makeOwner, recompose, settleNpc, rewriteStaleGist, splitIntoFeatures };
+export { postExpiryNotices, endEffectNow, undoEffectEnd, effectEndedAt, canEndEffect, endOwner, endsFor, cancelRemember, REMEMBER_KEY, APPEAR_KEY, runFind, alongScopeOf, personScope, resolveAt, whichOne, rememberStory, personExpiryTurn, rememberWith, editExpiryRevert, editKeptAppearance, npcBefore, freshPersonExpiries, personExpiriesIn, setRelOn, addNpcStamp, applyFacts, applyFound, castPack, discardRemember, exportNpc, keepRemember, learnName, learnNameOn, learnSaidNames, loreChain, mapActivity, mapInspect, mapNpcs, lorePersonFor, matchStubLore, maybeSuggest, npcChatEdit, npcClock, npcEnv, offerRemember, prefetchRemember, prepareNpcs, requestLore, retryRemember, toolNpcStamp, ensureAppearanceRebuilds, retryAppearance, appearJobs, decideNpc, fillCandidate, makeOwner, recompose, settleNpc, rewriteStaleGist, splitIntoFeatures };

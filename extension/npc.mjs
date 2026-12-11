@@ -1360,6 +1360,11 @@ function dispositionLine(n, pc = 'the player') {
 
 const LOOK_BRACKET_RE = /\[\s*look\b/i;
 
+/** Does a lore request's asked name `asked` name person p: equal to, or containing, her name, id or unknownAs (whole words). */
+export function loreAskedNamesPerson(asked, p) {
+    return [p?.name, p?.id, p?.unknownAs].filter(Boolean).some(nm => normName(asked) === normName(nm) || nameIn(asked, nm)); // name-ok: inbound match
+}
+
 /** The lore requests in this scene up to `index` that name no place (e.g. [lore] Hesk or [ws_flag: lore | Hesk]): their asked names. */
 export function askedLoreNames(chat, index, playerAt) {
     const end = Math.max(0, Math.min(index ?? 0, (chat?.length ?? 1) - 1));
@@ -1446,8 +1451,7 @@ export function npcTiers(present, focus, { chat = [], index = -1, said = '', ask
         seen++;
         flagged.push(...flagsOn(m));
     }
-    const names = p => [p.name, p.id, p.unknownAs].filter(Boolean); // name-ok: inbound match
-    const hits = (list, p) => list.some(x => names(p).some(nm => normName(x) === normName(nm) || nameIn(x, nm)));
+    const hits = (list, p) => list.some(x => loreAskedNamesPerson(x, p));
     for (const p of present ?? []) {
         const focused = focus?.id === p.id && focus.depth && focus.depth !== 'present';
         let why = '';

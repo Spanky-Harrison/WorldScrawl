@@ -23,7 +23,11 @@ registerActivity('worldscrawl_decided', v => Object.entries(v ?? {}).map(([nid, 
 registerActivity('worldscrawl_npc_flags', v => list(v).flatMap(f => list(f?.names).map(n => ({ kind: 'npc', label: 'ws_flag npc (person flagged)', text: n, swipe: f?.swipe ?? null }))));
 registerActivity('worldscrawl_found', v => list(v).map(f => ({ kind: 'flag', label: f?.source === 'bracket' ? '[find]' : 'ws_flag found', text: [f?.name, f?.reason].filter(Boolean).join(' — ') || short(f), status: f?.ok ? 'accepted' : 'rejected', source: f?.source ?? null, swipe: f?.swipe ?? null })));
 registerActivity('worldscrawl_bracket', v => ({ kind: 'bracket', label: `[${v?.verb ?? ''}]`, text: [v?.target, v?.reason].filter(Boolean).join(' — '), status: v?.status ?? null }));
-registerActivity('worldscrawl_lore', v => list(v).map(r => ({ kind: 'lore', label: `lore requested (${r?.source === 'bracket' ? '[lore]' : 'narrator flag'})`, text: [r?.place, r?.level && `(${r.level})`].filter(Boolean).join(' ') || short(r), status: r?.level ? null : 'no match', swipe: r?.swipe ?? null })));
+// LD-10: a [lore] on a person who is not here keeps the request for the scene; `waiting` says so in plain words.
+registerActivity('worldscrawl_lore', v => list(v).flatMap(r => [
+    { kind: 'lore', label: `lore requested (${r?.source === 'bracket' ? '[lore]' : 'narrator flag'})`, text: [r?.place, r?.level && `(${r.level})`].filter(Boolean).join(' ') || short(r), status: r?.level ? null : 'no match', swipe: r?.swipe ?? null },
+    ...(r?.waiting ? [{ kind: 'lore', label: r.waiting, text: '', swipe: r?.swipe ?? null }] : []),
+]));
 registerActivity('worldscrawl_focus', v => ({ kind: 'focus', label: 'narrator focus', text: v?.id ? `${v.id} (${v.depth ?? 'present'})` : 'nobody' }));
 registerActivity('worldscrawl_npc', v => list(v).map(s => ({ kind: 'npc', label: s?.type ?? 'npc', text: s?.summary ?? (s?.type === 'npc_schedule' ? `${s?.id ?? ''}: schedule (${(s?.schedule ?? []).length} entries)` : s?.type === 'npc_disposition' ? `${s?.id ?? ''}: ${s?.value ?? ''} toward ${s?.who ?? 'player'}${s?.reason ? ` — ${s.reason}` : ''}` : [s?.id, s?.text ?? s?.note ?? s?.value ?? s?.place ?? s?.name].filter(Boolean).join(': ')), status: s?.off ? 'off' : null, swipe: s?.swipe ?? null })));
 registerActivity('worldscrawl_badtags', v => list(v).flatMap(b => list(b?.tags).map(t => ({ kind: 'warning', label: 'warning', text: `unreadable tag: ${t}`, status: 'warning', swipe: b?.swipe ?? null }))));
