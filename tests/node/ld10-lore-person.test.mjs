@@ -198,7 +198,7 @@ test('LD-10 absent person: [lore] Hesk is accepted, the Activity log says it wai
     assert.equal(await intercept(c), 0, 'accepted: the narrator replies');
     assert.equal(c.chat[at].is_system === true, false, 'not hidden');
     assert.deepEqual(loreOf(c), [{ place: 'Hesk', level: '', source: 'bracket' }]);
-    assert.deepEqual(await loreActivity(c.chat[at], at), ['lore requested ([lore]): Hesk', "lore on the landlady waiting until she's here"]);
+    assert.deepEqual(await loreActivity(c.chat[at], at), ['lore requested ([lore]): Hesk', "lore on the landlady waiting until she's here this scene"]);
     reply(c, 'Old Tam snores in the corner.');
     say(c, 'I look around.');
     await intercept(c);
@@ -210,6 +210,33 @@ test('LD-10 absent person: [lore] Hesk is accepted, the Activity log says it wai
     say(c, 'I look around.');
     await intercept(c);
     assert.match(await facts(rec), TOPICAL, 'here: her non-core facts are fed');
+});
+
+
+test('LD-10 scene change drops the held request: [lore] Hesk while away, leave and come back, then she arrives: her facts are not fed from the old request', async () => {
+    const { c, rec } = boot([TAM], HESK_AWAY);
+    const at = say(c, '[lore] Hesk');
+    assert.equal(await intercept(c), 0);
+    assert.deepEqual(await loreActivity(c.chat[at], at), ['lore requested ([lore]): Hesk', "lore on the landlady waiting until she's here this scene"]);
+    reply(c, 'Old Tam snores in the corner.');
+    // Scene change: out to the courtyard and back.
+    say(c, 'I [move] back');
+    await intercept(c);
+    reply(c, 'You step out into the courtyard.');
+    say(c, 'I [move] in');
+    await intercept(c);
+    reply(c, 'You come back into the common room.');
+    const moves = c.chat.map(m => m.extra?.worldscrawl_move).filter(Boolean).map(v => v.to);
+    assert.deepEqual(moves, ['riverton:drowned_rat/courtyard', 'riverton:drowned_rat/common_room'], 'the player left and came back');
+    // Later that day she is behind the bar.
+    say(c, '[wait] until 18:00');
+    await intercept(c);
+    reply(c, 'The hours pass. The landlady comes down and takes her place behind the bar.');
+    say(c, 'I look around.');
+    await intercept(c);
+    const f = await facts(rec);
+    assert.match(f, /The landlady:/, 'she is present');
+    assert.doesNotMatch(f, TOPICAL, 'the old request was dropped by the scene change');
 });
 
 test('LD-10 present person: no "waiting until she is here" line', async () => {
