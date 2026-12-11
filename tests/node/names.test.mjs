@@ -630,8 +630,14 @@ test('Reveal map by scope: the subregion you stand in only', async () => {
 // A second person at the bar, so nobody is in focus until the player looks at someone (one person alone is the focus).
 const TAM = person({ id: 'tam', name: 'Old Tam', gist: 'a red-nosed drunk', schedule: [{ place: TAVERN, activity: 'drinking', from: '00:00', to: '23:59', importance: 'high' }] });
 const PAIR_CARD = { ...CANARY_CARD };
-// D6 through a pasted [ws_flag: lore | the landlady] tag (the bracket form [lore] <person> is refused by the bracket handler
-// as on master: it only accepts place lore names; reported, not changed in M1).
+// D6 through the player's [lore] the landlady (LD-10: the bracket form now keeps a request that names a person), sent
+// through the generation interceptor as SillyTavern calls it.
+async function intercept(c) {
+    let aborted = 0;
+    const core = c.chat.filter(m => !m.is_system).map(m => ({ ...m }));
+    await globalThis.worldscrawlInterceptor(core, 0, () => { aborted++; }, 'normal');
+    return aborted;
+}
 test('D6: a lore request naming her feeds her non-core facts (masked); no lore request, or place lore, does not', async () => {
     const boot2 = () => boot({ card: PAIR_CARD, more: [TAM] });
     {
@@ -641,10 +647,9 @@ test('D6: a lore request naming her feeds her non-core facts (masked); no lore r
     }
     {
         const { c, blocks } = boot2();
-        say(c, 'I ask about the landlady.');
-        const id = reply(c, 'The drunk shrugs. [ws_flag: lore | the landlady]');
-        await onReplyForFlags(id);
-        assert.ok((c.chat[id].extra.worldscrawl_lore ?? []).some(r => r.place === 'the landlady' && !r.level), JSON.stringify(c.chat[id].extra));
+        const m = say(c, '[lore] the landlady');
+        assert.equal(await intercept(c), 0, 'not refused: the narrator still replies');
+        assert.ok((m.extra.worldscrawl_lore ?? []).some(r => r.place === 'the landlady' && !r.level && r.source === 'bracket'), JSON.stringify(m.extra));
         say(c, 'I look around.');
         const f = await facts(blocks);
         assert.match(f, /Also true: The landlady came to Riverton as a bargeman's daughter/);
