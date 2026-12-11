@@ -4,6 +4,7 @@
 // A schedule address matches a room still on the live map. A relocate map is followed only when that address is gone. A bad entry is marked, never thrown.
 import { slug } from './ids.mjs';
 import { anatomyFor, normalizeZones, unknownZones } from './zones.mjs';
+export { FEATURE_SYNONYM_GROUPS } from './feature-synonyms.mjs';
 
 export const MEMORY_CAP = 8;
 
