@@ -331,7 +331,7 @@
         await cw.locator(`${W(1)} .cf-worn-bare`).click();
         await cw.locator(`${W(1)} .paperdoll .pd-sym`).uncheck();
         await cw.locator(`${W(1)} .paperdoll .pd-front .pd-zone[data-zone="elbow_l"]`).click();
-        await cw.locator(`${W(1)} .paperdoll .pd-front .pd-zone[data-zone="hand_l"]`).click();
+        await cw.locator(`${W(1)} .paperdoll .pd-front .pd-zone[data-zone="hand_l"]`).click({ force: true }); // greyed (aria-disabled): the click is ignored
         const bareTxt = await cw.locator(`${W(1)} .cf-worn-bare`).innerText();
         const naHand = await cw.evaluate(sel => document.querySelector(`${sel} .paperdoll .pd-zone[data-zone="hand_l"]`)?.classList.contains('pd-na'), W(1));
         check('the dress\'s bare picker takes only zones the dress covers (a hand is greyed and ignored)', bareTxt === 'Bare: Left elbow, Forearms ▾' && naHand === true, JSON.stringify([bareTxt, naHand]));

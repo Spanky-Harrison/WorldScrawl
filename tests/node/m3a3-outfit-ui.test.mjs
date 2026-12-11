@@ -209,8 +209,8 @@ test('formWarnings with the catalog: the validator\'s clash, strict and gist-nam
     f.looks = 'a big woman in a black peasant dress';
     const w = formWarnings(f, { catalog: CAT, anatomy: ANATOMY })['worn.warn'];
     assert.match(w, /allows nothing else there \(strict\)/);
-    assert.match(w, /appearance\.gist names the garment "peasant dress"/);
-    assert.doesNotMatch(w, /^: /);
+    assert.match(w, /The Looks line names the garment "peasant dress"/);
+    assert.doesNotMatch(w, /^: |outfit\.worn[[:]|appearance\.gist/);
     assert.equal(formWarnings(f, {})['worn.warn'], undefined, 'no catalog loaded: nothing claimed');
     assert.deepEqual(wornWarnings(null, { catalog: CAT }), { errors: [], warnings: [] });
 });
