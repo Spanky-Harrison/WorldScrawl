@@ -1,0 +1,22 @@
+{
+  "apron": {
+    "name": "apron",
+    "covers": [
+      "abdomen",
+      "groin",
+      "privates",
+      "upper_thigh_l",
+      "upper_thigh_r",
+      "lower_thigh_l",
+      "lower_thigh_r",
+      "knee_l",
+      "knee_r"
+    ],
+    "layers": [
+      "outer"
+    ],
+    "tags": [
+      "work"
+    ]
+  }
+}

@@ -2,6 +2,8 @@
 // The lasting result is one ordered replay of committed lasting operations. The live result adds
 // surviving temporary owners. Composition keys are those inputs, never the decision counter.
 import { appearanceScope, composeAppearance, resolveTarget } from './npceffects.mjs';
+import { outfit as O } from './shared.mjs';
+import { outfitData } from './outfitdata.mjs';
 
 export const BASELINE_KEY = 'worldscrawl_npc_baseline';
 export const COMPOSE_KEY = 'worldscrawl_compose';
@@ -38,7 +40,8 @@ export function targetLabel(target) {
 
 /** Where a mark is, for reading: its zone ids (a model-written mark has plain words in `where` instead). Same as the Cast resolved view. */
 const markWhere = m => (Array.isArray(m?.at) && m.at.length ? m.at.join(', ') : String(m?.where ?? ''));
-const itemText = x => [x.color, x.material, x.garment ?? x.text].filter(Boolean).join(' ') + (x.note ? ` (${x.note})` : '') + (x.where ? ` ${x.where}` : '');
+// M3a: a worn item with its state ("now torn open; hood up"), as the Cast pane writes it.
+const itemText = x => (O?.itemLabel ? O.itemLabel(x) : [x.color, x.material, x.garment ?? x.text].filter(Boolean).join(' '));
 /**
  * The rows a person review card diffs, in the Cast resolved view's order: [row key, label, text of a preview].
  * The preview is a packed composed result ({body, outfit, looks, appearance, worn, carried}).
@@ -167,6 +170,7 @@ function packView(composed, key) {
         unresolved: !!composed.needsModel, needsModel: !!composed.needsModel, key: key || composed.key || '',
         staleGist: !!composed.staleGist, fallback: !!composed.fallback, modifiers: composed.modifiers ?? [], modifierRows: composed.modifierRows ?? [], warnings: composed.warnings ?? [],
         sources: composed.sources ?? {}, // LD-20 item 5: row -> the owners that wrote what it shows
+        held: [],
     };
 }
 
@@ -323,17 +327,52 @@ export function explicitResult(baseline, ops) {
 /**
  * Project one person. Displayed looks/notes/outfit are the live composed result. `lasting` is the export text.
  */
-export function projectAppearance(person, owners, records, elapsed) {
+export function projectAppearance(person, owners0, records, elapsed) {
     const baseline = appearanceBaseOf(person.pinned ?? person, person.body, person.outfit);
+    // M3a expiry clash: a worn item whose temporary removal ran out stays off (for good) when it would come back into a
+    // layer something put on since holds. The expiry card offers "Put it back".
+    const held = heldRemoves(baseline, owners0, records, elapsed, person);
+    const owners = held.length ? owners0.map(s => (held.some(h => h.owner === s.owner) ? { ...s, lasts: null, heldFrom: s.lasts } : s)) : owners0;
     const ops = liveOps(owners, elapsed);
     const lastingOps = ops.filter(o => !(o.lasts > 0));
     const lasting = resultFor(baseline, lastingOps, records, elapsed, person);
     const live = resultFor(baseline, ops, records, elapsed, person);
+    if (held.length) live.held = held;
     return {
         pinned: baseline,
         lasting,
         live,
     };
+}
+
+const WORN_ID = /^outfit\.worn\.([^.]+)$/;
+/**
+ * M3a: the temporary worn-item removals that ran out by `elapsed` but stay in force: the item would come back into a layer
+ * (on a zone) that an item put on during the removal now holds. [{owner, itemId, by (the item in the way), item (as it was)}].
+ * Without the catalog nothing is laid out, so nothing is held.
+ */
+export function heldRemoves(baseline, owners, records, elapsed, person) {
+    const d = outfitData();
+    if (!d.catalog || !O?.layoutOutfit || !Number.isFinite(elapsed)) return [];
+    const ended = endsOf(owners, elapsed);
+    const ranOut = (owners ?? []).filter(s => isOwnerStamp(s) && s.committed && s.off !== true && !ended.has(s.owner) && s.committed.op === 'remove'
+        && WORN_ID.test(String(s.committed.target ?? '')) && expired(s, elapsed));
+    const out = [];
+    for (const r of ranOut) {
+        const itemId = WORN_ID.exec(r.committed.target)[1];
+        const end = r.start + r.lasts * 60;
+        const without = resultFor(baseline, liveOps(owners.filter(s => s.owner !== r.owner), elapsed), records, elapsed, person);
+        const item = (without.worn ?? []).find(x => x.id === itemId);
+        if (!item) continue;
+        const putOn = new Set((owners ?? []).filter(s => isOwnerStamp(s) && s.committed && s.off !== true && !ended.has(s.owner)
+            && s.committed.target === 'outfit.worn+' && Number(s.start) > Number(r.start) && Number(s.start) <= end)
+            .map(s => (s.committed.text && typeof s.committed.text === 'object' ? String(s.committed.text.id ?? '') : '') || s.committed.itemId).filter(Boolean));
+        if (!putOn.size) continue;
+        const layout = O.layoutOutfit(without.worn, { catalog: d.catalog, anatomy: d.anatomy, kind: person?.npcKind || 'human' });
+        const clash = layout.clashes.find(c => (c.a === itemId && putOn.has(c.b)) || (c.b === itemId && putOn.has(c.a)));
+        if (clash) out.push({ owner: r.owner, itemId, by: clash.a === itemId ? clash.b : clash.a, item });
+    }
+    return out;
 }
 
 /** A candidate standing in its owner's replay position. Not a committed stamp. */

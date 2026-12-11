@@ -1,5 +1,6 @@
 // After-reply bookkeeper. Hit 1 (the verb check) and hit 2 (the narrator) do not report state.
 // This pass is one question. It reads the latest exchange plus the live fields it may change, not earlier chat.
+import { garmentList } from './outfitdata.mjs';
 import { render as P, nameIn, normName, text as Text } from './shared.mjs';
 import { FOUND_KEY, NPC_KEY, NPC_WARN_KEY } from './npc.mjs';
 import { judgeRewrite } from './arearewrite.mjs';
@@ -99,7 +100,7 @@ export function trackerScrap({ placeName = '', displayName = '', placeDescriptio
     ].join('\n');
 }
 export const trackerSys = () => P('npc.tracker_system');
-export const trackerPrompt = ({ scrap, player, story }) => P('npc.tracker', { scrap, said: clip(player, 1500), story: clip(story, 2000), fact_rules: P('npc.fact_rules'), memory_rules: P('npc.memory_rules') });
+export const trackerPrompt = ({ scrap, player, story }) => P('npc.tracker', { scrap, said: clip(player, 1500), story: clip(story, 2000), fact_rules: P('npc.fact_rules'), memory_rules: P('npc.memory_rules'), garments: garmentList() });
 
 /** A why that only restates that something was updated ("door status updated", "changed"). */
 const STATUS_WHY_RE = /^(?:[\w-]+\s+){0,2}(?:status|state)?\s*(?:updated|changed)\.?$/i;
@@ -207,7 +208,7 @@ export function alongCheck(item, candidates = [], listed = [], reply = '') {
         if (here) return { verdict: 'skip', reason: `came_along skipped: ${label(here)} is already here` };
         return { verdict: 'drop', reason: `came_along dropped: ${item?.label || item?.id || 'they'} was not with the player before the move` };
     }
-    if (cand && (action === 'appearance' || action === 'fact')) return { verdict: 'drop', reason: `tracker ${action} dropped: ${label(cand)} is not here` };
+    if (cand && (action === 'appearance' || action === 'outfit' || action === 'fact')) return { verdict: 'drop', reason: `tracker ${action} dropped: ${label(cand)} is not here` };
     return { verdict: 'keep', reason: '' };
 }
 export function readPlace(p) {
@@ -251,6 +252,10 @@ function readPerson(p) {
         if (p[k] != null && String(p[k]).trim()) item[k] = String(p[k]).trim();
     }
     if (item.value) item.value = item.value.toLowerCase();
+    // M3a: the outfit action's own fields (the garment named, colour and material, what it uncovers, see-through, fit, a toggle).
+    if (action === 'outfit') for (const k of ['item', 'color', 'material', 'uncovers', 'transparency', 'tightness', 'toggle', 'on']) {
+        if (p[k] != null && String(p[k]).trim()) item[k] = String(p[k]).trim();
+    }
     // dramatic: a sharp, clear cause; the attitude jumps to value instead of moving one step (disposition only).
     if (action === 'disposition' && (p.dramatic === true || String(p.dramatic ?? '').trim().toLowerCase() === 'true')) item.dramatic = true;
     return item;

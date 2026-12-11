@@ -1,0 +1,17 @@
+{
+  "belt": {
+    "name": "belt",
+    "covers": [],
+    "at": [
+      "abdomen"
+    ],
+    "where": "at the waist",
+    "layers": [
+      "middle",
+      "outer"
+    ],
+    "tags": [
+      "accessory"
+    ]
+  }
+}

@@ -18,7 +18,7 @@ import { TRACKED_KEY, trackFailure, trackMark, trackerKey } from './tracker.mjs'
 import { retryPlaceRebuild } from './placerevert.mjs';
 import { isPlaceExpiryNotice, keepExpiryEdit, keptForGood, openEditor, openForms, saveKeptEdit, toggleFromCard } from './patches.mjs';
 import { getStoredLocation } from './doors.mjs';
-import { REMEMBER_KEY, appearJobs, applyFacts, castPack, npcClock, npcEnv, refreshLivePlaces, discardRemember, editExpiryRevert, editKeptAppearance, endEffectNow, undoEffectEnd, keepRemember, rememberWith, retryAppearance, retryRemember, cancelRemember, settleNpc } from './scene.mjs';
+import { REMEMBER_KEY, appearJobs, applyFacts, castPack, npcClock, npcEnv, refreshLivePlaces, discardRemember, editExpiryRevert, putBackHeld, editKeptAppearance, endEffectNow, undoEffectEnd, keepRemember, rememberWith, retryAppearance, retryRemember, cancelRemember, settleNpc } from './scene.mjs';
 import { isPersonExpiryNotice } from './npcexpiry.mjs';
 import { npc as Npc } from './shared.mjs';
 import { retrySchedule, scheduleErrors, scheduleWarnings, scheduleWith } from './schedulepick.mjs';
@@ -81,14 +81,14 @@ const TICKETS = {
         return { type: 'track', id, msg, mark, swipe, key: `${id}|track`, still: () => ctx().chat?.[id] === msg && swipeOf(msg) === swipe && (working ? trackMark(msg) === 'tracking' : !!mark && trackFailure(msg) === mark) };
     },
     /** An expiry notice: current while that notice is still at its place in the chat, on the same swipe. */
-    expiry({ id, msg, key, kind, person = null, got = null, host = null, job = null, jobs = null, cancels = [] }) {
+    expiry({ id, msg, key, kind, person = null, got = null, host = null, job = null, jobs = null, cancels = [], held = [] }) {
         const swipe = swipeOf(msg);
         const here = () => ctx().chat?.[id] === msg && swipeOf(msg) === swipe;
         // With failed rebuilds on it (Check again): also current only while those jobs are still failed on their message.
         const list = jobs ?? (job ? [job] : []);
         const hostMsg = host != null ? ctx().chat?.[host] : null;
         const failing = () => !list.length || (ctx().chat?.[host] === hostMsg && list.some(f => appearJobs(hostMsg).some(j => j.id === f.id && j.key === f.key && j.status === 'failed')));
-        return { type: 'expiry', id, msg, key, kind, person, got, host, job, jobs: list, cancels,
+        return { type: 'expiry', id, msg, key, kind, person, got, host, job, jobs: list, cancels, held,
             still: kind === 'person' ? () => here() && isPersonExpiryNotice(msg) && failing() : () => here() && isPlaceExpiryNotice(msg) && failing() };
     },
 };
@@ -201,6 +201,13 @@ const expiry = {
         return openEditor(t.key, keptForGood(t.got?.ran), { loc: t.got?.address ?? '' });
     },
     close: t => { openForms.delete(t.key); E()?.closeCardEditor(t.key); renderPatchCards(); },
+    // M3a: Put it back: the worn items this notice kept off go back on, for good, from the notice on (over what is there now).
+    'extra:putback': t => once(`expiry-putback:${t.key}`, async () => {
+        const res = await putBackHeld(chat().indexOf(t.msg), t.person?.id, t.held ?? []);
+        if (res?.error) toastr.warning(`WorldScrawl: ${res.error}`);
+        await personDone(t.msg, true);
+        return res;
+    }),
     save: t => once(`expiry-ok:${t.key}`, async () => {
         const note = String(vals(t).intent ?? '').trim();
         if (t.kind === 'place') {

@@ -1,0 +1,21 @@
+{
+  "linen": {},
+  "wool": {},
+  "leather": {},
+  "silk": {},
+  "steel": {},
+  "lace": {
+    "transparency": "translucent"
+  },
+  "gauze": {
+    "transparency": "sheer"
+  },
+  "chiffon": {
+    "transparency": "sheer"
+  },
+  "star_cloth": {
+    "name": "star cloth",
+    "about": "silvery fabric woven from fallen-star thread; faintly glows",
+    "transparency": "translucent"
+  }
+}

@@ -438,6 +438,11 @@ function cardJobs(chat, id, group) {
 const cancelsOf = jobs => jobs.filter(j => j.status !== 'failed' && j.cancelKey).map(j => j.cancelKey);
 /** A job as the expiry card shows it. */
 const jobView = (j, names) => ({ name: jobName(j, names), status: j.status, reason: j.reason ?? '', part: j.part, kind: j.kind, cancelKey: j.cancelKey });
+/** A worn item as a card names it: colour and the catalog name ("black cloak"), else its own words. */
+function wornLabel(x, person) {
+    const g = x?.garment ? castPack()?.catalog?.garments?.[x.garment] : null;
+    return [x?.color, g?.name ?? (x?.garment ? String(x.garment).replace(/_/g, ' ') : x?.text)].filter(Boolean).join(' ') || 'item';
+}
 /** One card per person on a notice (the collapse rule: their changes that ran out share one rebuild). */
 function expiredPersonEl(msg, id, group) {
     const chat = ctx().chat ?? [], p = group[0];
@@ -452,8 +457,13 @@ function expiredPersonEl(msg, id, group) {
     const editing = !edited && !!now && !!editLib()?.editorOpen(key);
     const fields = editing ? rows.map(r => ({ key: r.field, label: r.label, value: now[r.field] ?? '', cls: 'worldscrawl_npc_text', data: { part: 'lasting', field: r.field } })) : [];
     const names = personNames(chat), who = names.get(p.id) || p.name || 'Someone';
-    return drawCard(C.personExpiry({ key, who, whats: group.map(x => x.what ?? ''), rows, editing, fields, edited: edited || !now, jobs: jobs.map(j => jobView(j, names)) }), 'expiry',
-        ticketFor('expiry', { id, msg, key, kind: 'person', person: p, cancels: cancelsOf(jobs), ...(failed.length ? { host, jobs: failed } : {}) }));
+    // M3a: the worn items these changes would have put back that stay off (something put on since holds their place).
+    const putBack = (msg.extra?.[NPC_KEY] ?? []).some(s => s?.id === p.id && s.source === 'put_back' && s.committed);
+    const heldRows = putBack ? [] : (now?.outfitHeld ?? []).filter(h => group.some(x => x.key === `own:${h.owner}`));
+    const label = x => wornLabel(x, now);
+    const held = heldRows.map(h => ({ item: label(h.item), by: label((now?.worn ?? []).find(w => w.id === h.by) ?? { text: h.by }) }));
+    return drawCard(C.personExpiry({ key, who, whats: group.map(x => x.what ?? ''), rows, editing, fields, edited: edited || !now, held, jobs: jobs.map(j => jobView(j, names)) }), 'expiry',
+        ticketFor('expiry', { id, msg, key, kind: 'person', person: p, cancels: cancelsOf(jobs), held: heldRows.map(h => h.owner), ...(failed.length ? { host, jobs: failed } : {}) }));
 }
 
 /**

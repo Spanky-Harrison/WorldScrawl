@@ -1,0 +1,99 @@
+{
+  "armor_vest": {
+    "name": "armour vest",
+    "aliases": [
+      "armor vest",
+      "heavy armour vest",
+      "heavy armor vest"
+    ],
+    "covers": [
+      "upper_chest",
+      "chest",
+      "breasts",
+      "nipples",
+      "abdomen",
+      "upper_back",
+      "mid_back",
+      "lower_back"
+    ],
+    "occupies": [
+      "middle",
+      "outer"
+    ],
+    "tightness": "obscuring",
+    "tags": [
+      "armour"
+    ]
+  },
+  "power_armour": {
+    "name": "power armour",
+    "aliases": [
+      "power armor"
+    ],
+    "covers": [
+      "scalp",
+      "ear_l",
+      "ear_r",
+      "forehead",
+      "eye_l",
+      "eye_r",
+      "nose",
+      "lower_face",
+      "neck_front",
+      "neck_back",
+      "upper_chest",
+      "chest",
+      "breasts",
+      "nipples",
+      "abdomen",
+      "upper_back",
+      "mid_back",
+      "lower_back",
+      "groin",
+      "privates",
+      "anus",
+      "buttocks",
+      "shoulder_l",
+      "shoulder_r",
+      "bicep_l",
+      "bicep_r",
+      "elbow_l",
+      "elbow_r",
+      "forearm_l",
+      "forearm_r",
+      "hand_l",
+      "hand_r",
+      "finger_l",
+      "finger_r",
+      "upper_thigh_l",
+      "upper_thigh_r",
+      "lower_thigh_l",
+      "lower_thigh_r",
+      "knee_l",
+      "knee_r",
+      "shin_l",
+      "shin_r",
+      "ankle_l",
+      "ankle_r",
+      "foot_l",
+      "foot_r",
+      "toe_l",
+      "toe_r"
+    ],
+    "occupies": [
+      "inner",
+      "middle",
+      "outer",
+      "drape"
+    ],
+    "strict": true,
+    "tightness": "obscuring",
+    "bulk": 1,
+    "figure": "armoured",
+    "gait": "moves with a heavy servo whine",
+    "tags": [
+      "armour",
+      "sci-fi"
+    ]
+  }
+}

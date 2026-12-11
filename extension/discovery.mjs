@@ -4,7 +4,9 @@ import { DECIDED_KEY, noticeIdOf, markDecided } from './notices.mjs';
 import { narratorNote } from './calllog.mjs';
 import { render as P } from './shared.mjs';
 import { PLAYER, positionOf } from './actors.mjs';
-import { NPC_KEY, NPC_WARN_KEY, FOUND_KEY, factHasEnd, presentAt, framesOf, takeNameFlags, takeFoundFlags, lastsMinutes, takeNpcTags, NPC_FLAG_KEY, takeNpcFlags, takeLoreFlags, LORE_KEY, alreadyShown, appearanceIntent, judgeAppearance, npcAt, claimWarnings } from './npc.mjs';
+import { NPC_KEY, NPC_WARN_KEY, FOUND_KEY, factHasEnd, presentAt, framesOf, takeNameFlags, takeFoundFlags, lastsMinutes, takeNpcTags, NPC_FLAG_KEY, takeNpcFlags, takeLoreFlags, LORE_KEY, alreadyShown, appearanceIntent, judgeAppearance, npcAt, claimWarnings, OUTFIT_DROPPED_KEY } from './npc.mjs';
+import { outfitData } from './outfitdata.mjs';
+import { readOutfitAction } from './outfitaction.mjs';
 import { USER_FLAG_NOTE, analyzeFlag, askModel, clip, loadPatchLib, parseJsonAnswer, replyAfter, storyText, suggestStart } from './carriers.mjs';
 import { calendarLib, chatChanges, chatElapsed, gameDateAt, placeWeatherNow, worldCalendar } from './clock.mjs';
 import { timeoutText } from './ownedcall.mjs';
@@ -220,6 +222,7 @@ function syncSwipeExtra(msg) {
     if (msg.extra[NPC_KEY]) si.extra[NPC_KEY] = msg.extra[NPC_KEY]; else delete si.extra[NPC_KEY];
     if (msg.extra[NPC_WARN_KEY]) si.extra[NPC_WARN_KEY] = msg.extra[NPC_WARN_KEY]; else delete si.extra[NPC_WARN_KEY];
     if (msg.extra[FOUND_KEY]) si.extra[FOUND_KEY] = msg.extra[FOUND_KEY]; else delete si.extra[FOUND_KEY];
+    if (msg.extra[OUTFIT_DROPPED_KEY]) si.extra[OUTFIT_DROPPED_KEY] = msg.extra[OUTFIT_DROPPED_KEY]; else delete si.extra[OUTFIT_DROPPED_KEY];
     if (msg.extra[REMEMBER_KEY]) si.extra[REMEMBER_KEY] = msg.extra[REMEMBER_KEY]; else delete si.extra[REMEMBER_KEY];
     if (msg.extra[DECIDED_KEY]) si.extra[DECIDED_KEY] = msg.extra[DECIDED_KEY]; else delete si.extra[DECIDED_KEY];
     if (msg.extra[APPEAR_KEY]) si.extra[APPEAR_KEY] = msg.extra[APPEAR_KEY]; else delete si.extra[APPEAR_KEY];
@@ -308,6 +311,8 @@ async function applyPersonStamps(id, stamped) {
     const warn = (text, source = '') => noteNpcWarning(id, text, source);
     const fieldItems = new Map(); // 4-G: "person|field" -> the merged tracker appearance item for that field
     const newFeatures = new Map(); // LD-21: person -> the new feature keys proposed on this message
+    const outfitTaken = new Map(); // M3a: person -> item ids put on by earlier outfit actions on this message
+    const droppedGarments = []; // M3a: garment names the catalog lacks (the inspector lists them)
     const appearanceOwner = (s0, cur, synonym = null) => {
         const s = normalizeAppearanceItem(s0);
         const pin = readBaselineMap(c.chat)[s.id] || pinBaseline(c.chat, s.id, { appearance: cur?.appearance, worn: cur?.worn, carried: cur?.carried, outfitNote: cur?.outfit, body: cur?.body, looks: cur?.looks });
@@ -340,6 +345,22 @@ async function applyPersonStamps(id, stamped) {
         let s = t === s0.id ? s0 : { ...s0, id: t };
         const cur = folded.find(n => n.id === t) || npcAt(c.chat, id, castPack()?.npcs ?? [], t);
         if (s.type === 'npc_fact' && alreadyShown(cur, s.text)) { noteCall(id, { kind: 'npc_fact', status: 'skipped', reason: 'already known' }); continue; }
+        if (s.type === 'npc_appearance' && s.outfit) {
+            // M3a: the outfit action. One card per action (never merged); a garment the catalog lacks is dropped and listed.
+            const d = outfitData();
+            const taken = outfitTaken.get(t) ?? new Set();
+            const r = readOutfitAction(s.outfit, cur, { catalog: d.catalog ?? null, anatomy: d.anatomy ?? null, taken });
+            const who = cur?.name || t;
+            if (!r.ok) {
+                noteCall(id, { kind: 'npc_outfit', status: 'skipped', reason: `${who}: ${r.reason}` }); // name-ok: call log
+                if (r.dropped) droppedGarments.push({ id: t, op: String(s.outfit.op ?? ''), name: r.dropped });
+                continue;
+            }
+            for (const n of r.notes) noteCall(id, { kind: 'npc_outfit', status: 'ok', reason: `${who}: ${n}` }); // name-ok: call log
+            if (r.id) outfitTaken.set(t, new Set([...taken, r.id]));
+            appearanceOwner({ ...s, ...r.item, intent: s.intent || r.item.intent, outfit: undefined }, cur);
+            continue;
+        }
         if (s.type === 'npc_appearance') {
             const withIntent = x => { const intent = appearanceIntent(x); return intent && intent !== x.intent ? { ...x, intent } : x; };
             if (s.source === 'tracker') {
@@ -393,6 +414,7 @@ async function applyPersonStamps(id, stamped) {
         applied.push(addNpcStamp(msg, stamp)); // the stored row: claimResult reads what the fold did with this very object
     }
     for (const { s, cur } of fieldItems.values()) appearanceOwner(s, cur, s.synonym ?? null);
+    if (droppedGarments.length) msg.extra = { ...(msg.extra ?? {}), [OUTFIT_DROPPED_KEY]: [...(msg.extra?.[OUTFIT_DROPPED_KEY] ?? []), ...droppedGarments] };
     const seen = new Set();
     for (const s of applied) {
         if (s.pending === true || seen.has(s.id)) continue;
@@ -459,7 +481,7 @@ async function applyLearnedNames(id, learned, source) {
  */
 function guardOwners(id, people, present = null) {
     const c = ctx(), chat = c.chat ?? [], msg = chat[id];
-    const items = (people ?? []).filter(p => (p.action === 'appearance' || p.action === 'fact') && !(p.action === 'fact' && factHasEnd(p.lasts)));
+    const items = (people ?? []).filter(p => (p.action === 'appearance' || p.action === 'outfit' || p.action === 'fact') && !(p.action === 'fact' && factHasEnd(p.lasts)));
     if (!items.length) return people;
     let here = present;
     if (!here) { try { here = presentAt(chat, id, castPack()?.npcs ?? [], npcEnv(chat, null)); } catch { here = []; } }

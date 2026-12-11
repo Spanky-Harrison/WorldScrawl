@@ -12,6 +12,7 @@ import { inheritNotes, moveNames } from './movenotes.mjs';
 import { editContext, outline, aiContext } from './editctx.mjs';
 import { resolvePosition, relocateMap } from './position.mjs';
 import { ANATOMY } from './anatomy.mjs';
+import { loadCatalog } from './catalog.mjs';
 import { castFiles, deleteCastNpc, loadCast, saveCastNpc, worldPlaces, writeCastNpc } from './cast.mjs';
 import { nearIndexFrom } from './npc.mjs';
 import { GREGORIAN, advanceStart, checkCalendar, checkStart, dateAt, shortDate } from './shared/calendar.mjs';
@@ -78,6 +79,8 @@ class LoadedWorld {
         if (isFile(kf)) {
             try { this.knowledge = clean_knowledge(JSON.parse(fs.readFileSync(kf, 'utf8')), this.world); } catch (e) { log.warning(`world ${wid}: ignoring knowledge.json (${e.message})`); }
         }
+        this.catalog = loadCatalog(root, { worldJson: this.raw[0] }); // the packs world.json names (M3a); problems are listed, never fatal
+        for (const p of this.catalog.problems) log.warning(`world ${wid}: ${p}`);
         this.cast = loadCast(root, this.world); // bad cast files are listed, never fatal
         for (const p of this.cast.problems) log.warning(`world ${wid}: ${p}`);
     }
@@ -86,7 +89,8 @@ class LoadedWorld {
         return { id: this.id, name: this.name, start_region: this.world.start.split(':')[0], start: this.world.start,
             map_version: this.version, has_knowledge: this.knowledge !== null, living: this.living, ...this.time(),
             cast: this.cast.npcs, cast_problems: this.cast.problems, places: [...places.addresses], place_names: places.names, place_labels: places.labels,
-            subs: places.subs, regions: places.regions, elsewhere: places.elsewhere, private_places: places.privates };
+            subs: places.subs, regions: places.regions, elsewhere: places.elsewhere, private_places: places.privates,
+            catalog: this.catalog.data, anatomy: ANATOMY };
     }
     /** The world's calendar (default Gregorian) and start_date (missing fields filled in). */
     time() {
@@ -323,7 +327,7 @@ export function createServer({ worldDir = null, worldsDir = null, env = process.
         'GET /cast': ({ q }) => {
             const lw = get_world(q('world'));
             const places = worldPlaces(lw.world);
-            return { world: lw.id, npcs: lw.cast.npcs, problems: lw.cast.problems, places: [...places.addresses], place_names: places.names, place_labels: places.labels, subs: places.subs, regions: places.regions, elsewhere: places.elsewhere, private_places: places.privates, anatomy: ANATOMY };
+            return { world: lw.id, npcs: lw.cast.npcs, problems: lw.cast.problems, places: [...places.addresses], place_names: places.names, place_labels: places.labels, subs: places.subs, regions: places.regions, elsewhere: places.elsewhere, private_places: places.privates, anatomy: ANATOMY, catalog: lw.catalog.data, catalog_problems: lw.catalog.problems };
         },
         'POST /cast/places': ({ q, body }) => { // the live map's places: the world with this chat's changes applied
             needBody(body);

@@ -378,6 +378,8 @@ export function normalizeAppearanceItem(args = {}) {
         else if (f) target = f;
     }
     if (!target && op === 'full') target = 'appearance';
+    // M3a: an item's state rides as an object (normalized by the outfit action); it is kept as it is.
+    if (isObj(args.text)) return { ...args, op, target, text: cloneOf(args.text), intent: intent || String(args.text.text ?? '').trim() };
     let text = String(args.text ?? '').trim();
     if (!text && op !== 'full' && op !== 'remove' && intent && !junkAppearanceIntent(intent) && !passingMomentIntent(intent)) text = intent;
     return { ...args, op, target, text, intent: intent || text };
@@ -471,6 +473,25 @@ function itemId(item, fallback) {
 function asItem(text, id) {
     if (isObj(text)) return { ...cloneOf(text), id: itemId(text, id) };
     return { id, text: String(text ?? '').trim() };
+}
+/**
+ * M3a: one item-state change onto a worn item. `state` is {text (a phrase: "torn open"), bare (plain zones it uncovers),
+ * transparency, tightness, toggle ({hood: true}), color, material}, or a plain phrase. Phrases are kept in order as `mods`
+ * ("now torn open"); bare zones are added; the overrides replace the item's own; a toggle turns its zones on or off.
+ */
+export function applyItemState(item, state) {
+    const out = cloneOf(item) ?? {};
+    const st = isObj(state) ? state : { text: String(state ?? '') };
+    const phrase = String(st.text ?? '').trim();
+    if (phrase && !(out.mods ?? []).includes(phrase)) out.mods = [...(Array.isArray(out.mods) ? out.mods : []), phrase];
+    if (Array.isArray(st.bare) && st.bare.length) out.bare = [...new Set([...(Array.isArray(out.bare) ? out.bare : []), ...st.bare.map(String)])];
+    for (const k of ['transparency', 'tightness', 'color', 'material']) if (typeof st[k] === 'string' && st[k].trim()) out[k] = st[k].trim();
+    if (isObj(st.toggle)) {
+        const on = new Set(Array.isArray(out.toggled) ? out.toggled : []);
+        for (const [name, v] of Object.entries(st.toggle)) { if (v) on.add(name); else on.delete(name); }
+        if (on.size) out.toggled = [...on]; else delete out.toggled;
+    }
+    return out;
 }
 function scalarOf(appearance, outfitNote, target) {
     if (target === 'outfit.note') return outfitNote ?? '';
@@ -657,10 +678,10 @@ export function composeAppearance(base, ops, { elapsed = null, caches = {}, pers
         }
         if (payload.outfit && isObj(payload.outfit)) {
             if (payload.outfit.note != null) outfit.note = payload.outfit.note;
-            if (payload.outfit.worn) outfit.worn = listOf(payload.outfit.worn);
+            if (payload.outfit.worn) outfit.worn = npc.mergeFullWorn(outfit.worn, listOf(payload.outfit.worn)); // M3a: a kept item keeps its zones
             if (payload.outfit.carried) outfit.carried = listOf(payload.outfit.carried);
         }
-        if (payload.worn) outfit.worn = listOf(payload.worn);
+        if (payload.worn) outfit.worn = npc.mergeFullWorn(outfit.worn, listOf(payload.worn));
         if (payload.carried) outfit.carried = listOf(payload.carried);
         if (payload.outfitNote != null) outfit.note = payload.outfitNote;
     };
@@ -731,6 +752,13 @@ export function composeAppearance(base, ops, { elapsed = null, caches = {}, pers
             const list = t.startsWith('outfit.worn') ? 'worn' : 'carried';
             const item = asItem(o.text, itemId(o.text, o.itemId || stableId('it_', o)));
             if (!outfit[list].some(x => x.id === item.id)) outfit[list].push(item);
+            write(list, [o.owner].filter(Boolean));
+        } else if (o.op !== 'remove' && /^outfit\.(worn|carried)\.[^.]+$/.test(t)) {
+            // M3a: a worn item's state (torn open, hood up, see-through now): merged onto the item it names, never a new item.
+            const list = t.startsWith('outfit.worn.') ? 'worn' : 'carried';
+            const id = t.slice(`outfit.${list}.`.length);
+            const at = outfit[list].findIndex(x => x.id === id);
+            if (at >= 0) outfit[list][at] = applyItemState(outfit[list][at], o.text);
             write(list, [o.owner].filter(Boolean));
         } else if (o.op === 'remove' || t === 'outfit.worn-' || t === 'outfit.carried-') {
             const list = t.includes('carried') ? 'carried' : 'worn';

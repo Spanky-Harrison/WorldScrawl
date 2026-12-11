@@ -1,0 +1,48 @@
+{
+  "peasant_dress": {
+    "name": "peasant dress",
+    "aliases": [
+      "frock",
+      "dress"
+    ],
+    "covers": [
+      "upper_chest",
+      "chest",
+      "breasts",
+      "nipples",
+      "abdomen",
+      "upper_back",
+      "mid_back",
+      "lower_back",
+      "shoulder_l",
+      "shoulder_r",
+      "bicep_l",
+      "bicep_r",
+      "elbow_l",
+      "elbow_r",
+      "forearm_l",
+      "forearm_r",
+      "groin",
+      "privates",
+      "anus",
+      "buttocks",
+      "upper_thigh_l",
+      "upper_thigh_r",
+      "lower_thigh_l",
+      "lower_thigh_r",
+      "knee_l",
+      "knee_r",
+      "shin_l",
+      "shin_r",
+      "ankle_l",
+      "ankle_r"
+    ],
+    "layers": [
+      "middle"
+    ],
+    "tags": [
+      "work",
+      "plain"
+    ]
+  }
+}

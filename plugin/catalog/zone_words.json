@@ -1,0 +1,374 @@
+{
+  "schema": 1,
+  "about": "Plain words to body zones (proposal §7.6), and each zone's word for prompts (never a zone id). A world adds or overrides entries in worlds/<world>/catalog/zone_words.json.",
+  "words": {
+    "torso": [
+      "upper_chest",
+      "chest",
+      "breasts",
+      "nipples",
+      "abdomen",
+      "upper_back",
+      "mid_back",
+      "lower_back"
+    ],
+    "upper body": [
+      "upper_chest",
+      "chest",
+      "breasts",
+      "nipples",
+      "abdomen",
+      "upper_back",
+      "mid_back",
+      "lower_back"
+    ],
+    "chest": [
+      "chest",
+      "breasts",
+      "nipples"
+    ],
+    "bust": [
+      "chest",
+      "breasts",
+      "nipples"
+    ],
+    "bosom": [
+      "chest",
+      "breasts",
+      "nipples"
+    ],
+    "heart": [
+      "breasts"
+    ],
+    "over her heart": [
+      "breasts"
+    ],
+    "over his heart": [
+      "breasts"
+    ],
+    "breast": [
+      "breasts",
+      "nipples"
+    ],
+    "nipple": [
+      "nipples"
+    ],
+    "cleavage": [
+      "chest"
+    ],
+    "collarbone": [
+      "upper_chest"
+    ],
+    "armpit": [
+      "upper_chest"
+    ],
+    "underarm": [
+      "upper_chest"
+    ],
+    "belly": [
+      "abdomen"
+    ],
+    "stomach": [
+      "abdomen"
+    ],
+    "navel": [
+      "abdomen"
+    ],
+    "belly button": [
+      "abdomen"
+    ],
+    "midriff": [
+      "abdomen"
+    ],
+    "arm": [
+      "shoulder_l",
+      "shoulder_r",
+      "bicep_l",
+      "bicep_r",
+      "elbow_l",
+      "elbow_r",
+      "forearm_l",
+      "forearm_r"
+    ],
+    "upper arm": [
+      "shoulder_l",
+      "shoulder_r",
+      "bicep_l",
+      "bicep_r"
+    ],
+    "shoulder": [
+      "shoulder_l",
+      "shoulder_r"
+    ],
+    "bicep": [
+      "bicep_l",
+      "bicep_r"
+    ],
+    "elbow": [
+      "elbow_l",
+      "elbow_r"
+    ],
+    "to the elbow": [
+      "shoulder_l",
+      "shoulder_r",
+      "bicep_l",
+      "bicep_r",
+      "elbow_l",
+      "elbow_r"
+    ],
+    "forearm": [
+      "forearm_l",
+      "forearm_r"
+    ],
+    "wrist": [
+      "forearm_l",
+      "forearm_r"
+    ],
+    "hand": [
+      "hand_l",
+      "hand_r",
+      "finger_l",
+      "finger_r"
+    ],
+    "palm": [
+      "hand_l",
+      "hand_r"
+    ],
+    "finger": [
+      "finger_l",
+      "finger_r"
+    ],
+    "ring finger": [
+      "finger_l",
+      "finger_r"
+    ],
+    "nail": [
+      "finger_l",
+      "finger_r"
+    ],
+    "back": [
+      "upper_back",
+      "mid_back",
+      "lower_back"
+    ],
+    "small of the back": [
+      "lower_back"
+    ],
+    "lower back": [
+      "lower_back"
+    ],
+    "between the shoulder blades": [
+      "upper_back"
+    ],
+    "shoulder blade": [
+      "upper_back"
+    ],
+    "upper back": [
+      "upper_back"
+    ],
+    "lower face": [
+      "lower_face"
+    ],
+    "lip": [
+      "lower_face"
+    ],
+    "mouth": [
+      "lower_face"
+    ],
+    "cheek": [
+      "lower_face"
+    ],
+    "chin": [
+      "lower_face"
+    ],
+    "jaw": [
+      "lower_face"
+    ],
+    "nose": [
+      "nose"
+    ],
+    "brow": [
+      "eye_l",
+      "eye_r"
+    ],
+    "eyebrow": [
+      "eye_l",
+      "eye_r"
+    ],
+    "eye": [
+      "eye_l",
+      "eye_r"
+    ],
+    "forehead": [
+      "forehead"
+    ],
+    "face": [
+      "forehead",
+      "eye_l",
+      "eye_r",
+      "nose",
+      "lower_face"
+    ],
+    "head": [
+      "scalp",
+      "ear_l",
+      "ear_r",
+      "forehead",
+      "eye_l",
+      "eye_r",
+      "nose",
+      "lower_face"
+    ],
+    "hair": [
+      "scalp"
+    ],
+    "scalp": [
+      "scalp"
+    ],
+    "ear": [
+      "ear_l",
+      "ear_r"
+    ],
+    "neck": [
+      "neck_front",
+      "neck_back"
+    ],
+    "throat": [
+      "neck_front"
+    ],
+    "nape": [
+      "neck_back"
+    ],
+    "waist": [
+      "abdomen",
+      "lower_back"
+    ],
+    "hip": [
+      "groin",
+      "buttocks"
+    ],
+    "crotch": [
+      "groin",
+      "privates",
+      "anus"
+    ],
+    "groin": [
+      "groin",
+      "privates",
+      "anus"
+    ],
+    "buttock": [
+      "buttocks"
+    ],
+    "backside": [
+      "buttocks"
+    ],
+    "rump": [
+      "buttocks"
+    ],
+    "thigh": [
+      "upper_thigh_l",
+      "upper_thigh_r",
+      "lower_thigh_l",
+      "lower_thigh_r"
+    ],
+    "knee": [
+      "knee_l",
+      "knee_r"
+    ],
+    "shin": [
+      "shin_l",
+      "shin_r"
+    ],
+    "calf": [
+      "shin_l",
+      "shin_r"
+    ],
+    "calve": [
+      "shin_l",
+      "shin_r"
+    ],
+    "ankle": [
+      "ankle_l",
+      "ankle_r"
+    ],
+    "leg": [
+      "upper_thigh_l",
+      "upper_thigh_r",
+      "lower_thigh_l",
+      "lower_thigh_r",
+      "knee_l",
+      "knee_r",
+      "shin_l",
+      "shin_r",
+      "ankle_l",
+      "ankle_r"
+    ],
+    "foot": [
+      "foot_l",
+      "foot_r",
+      "toe_l",
+      "toe_r"
+    ],
+    "feet": [
+      "foot_l",
+      "foot_r",
+      "toe_l",
+      "toe_r"
+    ],
+    "toe": [
+      "toe_l",
+      "toe_r"
+    ]
+  },
+  "parts": {
+    "scalp": "hair",
+    "ear_l": "ears",
+    "ear_r": "ears",
+    "forehead": "brow",
+    "eye_l": "eyes",
+    "eye_r": "eyes",
+    "nose": "face",
+    "lower_face": "face",
+    "neck_front": "throat",
+    "neck_back": "nape",
+    "upper_chest": "collarbones",
+    "chest": "bust",
+    "breasts": "bust",
+    "nipples": "bust",
+    "abdomen": "belly",
+    "groin": "crotch",
+    "privates": "crotch",
+    "anus": "crotch",
+    "buttocks": "rear",
+    "upper_back": "back",
+    "mid_back": "back",
+    "lower_back": "back",
+    "shoulder_l": "shoulders",
+    "shoulder_r": "shoulders",
+    "bicep_l": "upper arms",
+    "bicep_r": "upper arms",
+    "elbow_l": "elbows",
+    "elbow_r": "elbows",
+    "forearm_l": "forearms",
+    "forearm_r": "forearms",
+    "hand_l": "hands",
+    "hand_r": "hands",
+    "finger_l": "fingers",
+    "finger_r": "fingers",
+    "upper_thigh_l": "thighs",
+    "upper_thigh_r": "thighs",
+    "lower_thigh_l": "thighs",
+    "lower_thigh_r": "thighs",
+    "knee_l": "knees",
+    "knee_r": "knees",
+    "shin_l": "shins",
+    "shin_r": "shins",
+    "ankle_l": "ankles",
+    "ankle_r": "ankles",
+    "foot_l": "feet",
+    "foot_r": "feet",
+    "toe_l": "toes",
+    "toe_r": "toes"
+  }
+}

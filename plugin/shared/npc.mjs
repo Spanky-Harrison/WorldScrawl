@@ -4,6 +4,7 @@
 // A schedule address matches a room still on the live map. A relocate map is followed only when that address is gone. A bad entry is marked, never thrown.
 import { slug } from './ids.mjs';
 import { anatomyFor, normalizeZones, unknownZones } from './zones.mjs';
+import { catalogIndex, checkGarment, layoutOutfit, normTokens } from './outfit.mjs';
 export { FEATURE_SYNONYM_GROUPS } from './feature-synonyms.mjs';
 
 export const MEMORY_CAP = 8;
@@ -17,7 +18,7 @@ export const SCHEMA = 2;
 /** The field caps of the v2 record (docs/npc-design.md, "Field caps"). Text caps are characters; list caps are entries. */
 export const CAPS = {
     pronouns: 20, kind: 40, role: 80, gist: 160, looks: 160, age: 160, build_detail: 160, gait: 120, height: 1200, notes: 800,
-    features: 12, feature: 200, marks: 12, mark: 200, where: 80, gistFrom: 12, worn: 16, carried: 12, item: 200, outfitNote: 400,
+    features: 12, feature: 200, marks: 12, mark: 200, where: 80, gistFrom: 12, worn: 16, carried: 12, item: 200, outfitNote: 400, dressAs: 120, wearing: 4,
     manner: 400, speech: 400, says: 200, wants: 200, coreFacts: 240, facts: 24, fact: 240, relations: 24, relText: 240, secrets: 12, secret: 240,
     unconfirmed: 24, aliases: 12, effects: 12, effect: 200, effectMinutes: 525600,
 };
@@ -95,6 +96,24 @@ export function promptAppearance(appearance) {
     delete a.gistFrom;
     if (Array.isArray(a.marks)) a.marks = a.marks.map(m => ({ ...(m?.id ? { id: m.id } : {}), text: String(m?.text ?? ''), ...(m?.where ? { where: String(m.where) } : {}) }));
     return a;
+}
+
+/** M3a: the item fields that hold zone ids or layout data: never shown to a model, kept by id across a full rewrite. */
+const WORN_ZONE_KEYS = ['bare', 'cover', 'covers', 'at', 'layers', 'occupies', 'toggles', 'above', 'layer', 'strict'];
+/** M3a: worn items as a model may see them (a rewrite's input): no zones and no layout data. */
+export function promptWorn(list) {
+    return Array.isArray(list) ? list.map(x => (isObj(x) ? Object.fromEntries(Object.entries(x).filter(([k]) => !WORN_ZONE_KEYS.includes(k))) : x)) : list;
+}
+/** M3a: a full rewrite's worn items onto the existing ones: an item the model kept (same id) keeps its zones and layout data. */
+export function mergeFullWorn(existing, answered) {
+    if (!Array.isArray(answered)) return Array.isArray(existing) ? existing : [];
+    const old = new Map((Array.isArray(existing) ? existing : []).filter(x => isObj(x) && x.id).map(x => [x.id, x]));
+    return answered.filter(isObj).map(x => {
+        const prev = typeof x.id === 'string' ? old.get(x.id) : null;
+        if (!prev) return { ...x };
+        const kept = Object.fromEntries(WORN_ZONE_KEYS.filter(k => prev[k] !== undefined).map(k => [k, JSON.parse(JSON.stringify(prev[k]))]));
+        return { ...Object.fromEntries(Object.entries(x).filter(([k]) => !WORN_ZONE_KEYS.includes(k))), ...kept };
+    });
 }
 
 /**
@@ -666,7 +685,7 @@ function readEffect(e, label, fail) {
  * carried, manner, speech, says, wants, relations, disposition (starting attitudes, until M4), secrets, facts + core,
  * historical + memory (until M5), unconfirmed, stats and image (both kept and ignored).
  */
-export function readRecordFields(raw, { file = 'npc', fail = () => {}, warn = () => {}, anatomy = null } = {}) {
+export function readRecordFields(raw, { file = 'npc', fail = () => {}, warn = () => {}, anatomy = null, catalog = null } = {}) {
     const failed = [];
     const fail0 = fail;
     fail = m => { failed.push(m); fail0(m); };
@@ -757,6 +776,9 @@ export function readRecordFields(raw, { file = 'npc', fail = () => {}, warn = ()
     const worn = items(outfitRaw.worn, 'outfit.worn', CAPS.worn);
     const carried = items(outfitRaw.carried, 'outfit.carried', CAPS.carried);
     const outfit = text(outfitRaw, 'note', CAPS.outfitNote, 'outfit.note');
+    // M3a: who they dress as, in plain words (Remember writes it; the roll that uses it comes in M3b-2). Stored only.
+    const dressAs = text(outfitRaw, 'dress_as', CAPS.dressAs, 'outfit.dress_as');
+    if (catalog) checkWorn(worn, { file, fail, warn, catalog, anatomy, kind, looks });
     const pers = obj('personality');
     if (pers.summary !== undefined) fail(`${file}: "personality.summary" is a v1 key; v2 writes identity.gist`);
     const manner = text(pers, 'manner', CAPS.manner, 'personality.manner');
@@ -810,13 +832,51 @@ export function readRecordFields(raw, { file = 'npc', fail = () => {}, warn = ()
     return {
         // The folded record calls `kind` npcKind: a presence row's `kind` is how they are here (schedule, stay, follow).
         aliases, unknownAs, pronouns, npcKind: kind, role, gist,
-        looks, body, appearance, worn, carried, outfit,
+        looks, body, appearance, worn, carried, outfit, ...(dressAs ? { dressAs } : {}),
         manner, speech, says, wants,
         relations, disposition, secrets, facts, core, historical, memory: historical.slice(-MEMORY_CAP), unconfirmed, fileEffects,
         // Reserved and ignored: a stats block (no mechanic reads it) and a portrait path (editor only, never fed). Kept for the round trip, silently.
         ...(raw.stats !== undefined ? { stats: JSON.parse(JSON.stringify(raw.stats)) } : {}),
         ...(raw.image !== undefined ? { image: raw.image } : {}),
     };
+}
+
+/**
+ * M3a: worn items against the world's catalog (the cast validator; never at play time). A garment id the catalog lacks, a
+ * zone that is not plain, a layer the garment does not allow, a clash or a strict garment sharing its layer are warnings
+ * (the player is omnipotent: a save is never blocked by them). An inline garment (no catalog id) must give `covers` and
+ * `layers` or `occupies` (an error). An appearance gist that names a catalog garment is a warning: clothing is computed.
+ */
+function checkWorn(worn, { file, fail, warn, catalog, anatomy, kind, looks }) {
+    const an = anatomy ? anatomyFor(anatomy, kind) : null;
+    worn.forEach((x, i) => {
+        const at = `${file}: outfit.worn[${i}]`;
+        if (typeof x.garment === 'string') {
+            const g = catalog.garments?.[x.garment];
+            if (!g) { warn(`${at}: garment "${x.garment}" is not in the catalog (packs: ${(catalog.packs ?? []).join(', ') || 'none'})`); return; }
+            if (typeof x.layer === 'string' && !(Array.isArray(g.layers) && g.layers.includes(x.layer))) warn(`${at}: layer "${x.layer}" is not one ${g.name ?? x.garment} can take (${(g.layers ?? g.occupies ?? []).join(', ')})`);
+        } else {
+            const missing = checkGarment(x.id ?? `item ${i}`, x, null, { inline: true }).filter(p => /needs "covers"|exactly one of/.test(p));
+            if (missing.length) fail(`${at}: an inline garment needs "covers" and "layers" or "occupies"`);
+        }
+        for (const k of ['bare', 'cover', 'covers']) {
+            if (x[k] === undefined || !an) continue;
+            const bad = Array.isArray(x[k]) ? unknownZones(an, x[k]) : ['(not a list)'];
+            if (bad.length) warn(`${at}.${k} has ${bad.length > 1 ? 'unknown zones' : 'an unknown zone'} ${bad.map(z => `"${z}"`).join(', ')} (plain zones only)`);
+        }
+    });
+    const { clashes, byId } = layoutOutfit(worn, { catalog, anatomy, kind });
+    const nm = id => byId.get(id)?.name || id;
+    for (const c of clashes) {
+        const where = c.zones.length > 3 ? `${c.zones.slice(0, 3).join(', ')} and ${c.zones.length - 3} more` : c.zones.join(', ');
+        warn(c.strict ? `${file}: outfit.worn: ${nm(c.a)} and ${nm(c.b)} share the ${c.layer} layer on ${where}, and ${byId.get(c.a)?.strict ? nm(c.a) : nm(c.b)} allows nothing else there (strict)`
+            : `${file}: outfit.worn: ${nm(c.a)} and ${nm(c.b)} both take the ${c.layer} layer on ${where}; the one covering more goes on top`);
+    }
+    const toks = normTokens(looks);
+    for (const [form, id] of catalogIndex(catalog).garments) {
+        const f = form.split(' ');
+        if (f.length && toks.some((_, j) => f.every((w, k) => toks[j + k] === w))) { warn(`${file}: appearance.gist names the garment "${catalog.garments[id]?.name ?? id}"; clothing is worked out from outfit.worn, so keep the gist to the body`); break; }
+    }
 }
 
 /** The schedule as a file writes it: full timed entries only (never a pattern or a pick), a might block as authored. */
@@ -910,7 +970,7 @@ export function exportRecord(npc, { includePlay = false } = {}) {
     out.identity = { ...(npc.role ? { role: npc.role } : {}), gist: npc.gist ?? '' };
     const appearance = { ...(npc.looks ? { gist: npc.looks } : {}), ...pickKeys(npc.appearance, APPEARANCE_KEYS), ...(npc.body ? { notes: npc.body } : {}) };
     if (Object.keys(appearance).length) out.appearance = appearance;
-    const outfit = { ...pickKeys({ worn: npc.worn, carried: npc.carried }, ['worn', 'carried']), ...(npc.outfit ? { note: npc.outfit } : {}) };
+    const outfit = { ...pickKeys({ worn: npc.worn, carried: npc.carried }, ['worn', 'carried']), ...(npc.outfit ? { note: npc.outfit } : {}), ...(npc.dressAs ? { dress_as: npc.dressAs } : {}) };
     if (Object.keys(outfit).length) out.outfit = outfit;
     const personality = pickKeys(npc, ['manner', 'speech', 'says', 'wants']);
     if (Object.keys(personality).length) out.personality = personality;

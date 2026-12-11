@@ -592,7 +592,8 @@ async function askFull(name, baseline, timeout, ops = [], records = [], cancelKe
         return { ok: true, appearance: classified.answer, outfit: classified.outfit };
     };
     // No zone ids (marks[].at) and no gistFrom: the model never sees them.
-    const shown = from => JSON.stringify({ appearance: npcShared.promptAppearance(from.appearance ?? {}), worn: from.worn, carried: from.carried, outfitNote: from.outfitNote }, null, 2);
+    // M3a: nor a worn item's zones (bare, cover) or layout data.
+    const shown = from => JSON.stringify({ appearance: npcShared.promptAppearance(from.appearance ?? {}), worn: npcShared.promptWorn(from.worn), carried: from.carried, outfitNote: from.outfitNote }, null, 2);
     const sup = run.superset;
     const nl = String.fromCharCode(10);
     let asked;

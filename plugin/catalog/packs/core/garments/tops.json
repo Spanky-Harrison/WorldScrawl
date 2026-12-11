@@ -1,0 +1,59 @@
+{
+  "tshirt": {
+    "name": "T-shirt",
+    "aliases": [
+      "tee",
+      "t shirt",
+      "tshirt"
+    ],
+    "covers": [
+      "upper_chest",
+      "chest",
+      "breasts",
+      "nipples",
+      "abdomen",
+      "upper_back",
+      "mid_back",
+      "lower_back",
+      "shoulder_l",
+      "shoulder_r",
+      "bicep_l",
+      "bicep_r"
+    ],
+    "layers": [
+      "skin",
+      "inner"
+    ],
+    "tags": [
+      "modern",
+      "plain"
+    ]
+  },
+  "shirt": {
+    "name": "shirt",
+    "covers": [
+      "upper_chest",
+      "chest",
+      "breasts",
+      "nipples",
+      "abdomen",
+      "upper_back",
+      "mid_back",
+      "lower_back",
+      "shoulder_l",
+      "shoulder_r",
+      "bicep_l",
+      "bicep_r",
+      "elbow_l",
+      "elbow_r",
+      "forearm_l",
+      "forearm_r"
+    ],
+    "layers": [
+      "inner"
+    ],
+    "tags": [
+      "plain"
+    ]
+  }
+}

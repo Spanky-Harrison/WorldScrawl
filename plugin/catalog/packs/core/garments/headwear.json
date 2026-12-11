@@ -1,0 +1,15 @@
+{
+  "eyepatch": {
+    "name": "eyepatch",
+    "aliases": [
+      "eye patch"
+    ],
+    "covers": [
+      "eye_r"
+    ],
+    "layers": [
+      "outer"
+    ],
+    "tags": []
+  }
+}

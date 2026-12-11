@@ -1,0 +1,71 @@
+{
+  "cloak": {
+    "name": "cloak",
+    "aliases": [
+      "mantle"
+    ],
+    "covers": [
+      "shoulder_l",
+      "shoulder_r",
+      "bicep_l",
+      "bicep_r",
+      "upper_back",
+      "mid_back",
+      "lower_back",
+      "buttocks",
+      "upper_thigh_l",
+      "upper_thigh_r"
+    ],
+    "toggles": {
+      "hood": [
+        "scalp",
+        "ear_l",
+        "ear_r",
+        "neck_back"
+      ]
+    },
+    "layers": [
+      "drape"
+    ],
+    "tightness": "obscuring",
+    "figure": "cloaked",
+    "tags": [
+      "travel"
+    ]
+  },
+  "tabard": {
+    "name": "tabard",
+    "covers": [
+      "chest",
+      "breasts",
+      "nipples",
+      "abdomen",
+      "upper_back",
+      "mid_back",
+      "lower_back"
+    ],
+    "layers": [
+      "drape"
+    ],
+    "tags": [
+      "livery"
+    ]
+  },
+  "veil": {
+    "name": "veil",
+    "covers": [
+      "scalp",
+      "ear_l",
+      "ear_r",
+      "neck_back",
+      "nose",
+      "lower_face"
+    ],
+    "layers": [
+      "drape"
+    ],
+    "tags": [
+      "modest"
+    ]
+  }
+}

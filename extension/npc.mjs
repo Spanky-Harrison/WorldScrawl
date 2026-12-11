@@ -2,10 +2,11 @@
 // template, and every change is a stamp on the message (extra.worldscrawl_npc), per swipe.
 // Schedules resolve through the same kind of redirect a player position uses. A bad entry is marked, never thrown.
 
-import { npc, render as P } from './shared.mjs';
+import { npc, render as P, outfit as O } from './shared.mjs';
+import { outfitData } from './outfitdata.mjs';
 import { capFirst, knows, shownName } from './names.mjs';
 import { durationWords } from './words.mjs';
-import { APPEARANCE_FIELDS, alreadyShown, appearanceFieldsChanged, appearanceIntent, judgeAppearance, junkAppearanceIntent, noopAppearance, readAppearanceAnswer, sameAppearanceBase, classifyAppearanceReply, featureText, renderValue, firstClause, suggestGistFrom } from './npceffects.mjs';
+import { APPEARANCE_FIELDS, alreadyShown, appearanceFieldsChanged, appearanceIntent, judgeAppearance, junkAppearanceIntent, noopAppearance, readAppearanceAnswer, sameAppearanceBase, classifyAppearanceReply, featureText, renderValue, firstClause, suggestGistFrom, fallbackLooks } from './npceffects.mjs';
 import { REVIEW_ROWS, composeRecords, endsOf, importedOwners, isOwnerStamp, pinBaseline, projectAppearance, readBaselineMap, reviewFields, targetLabel } from './replay.mjs';
 export { APPEARANCE_FIELDS, alreadyShown, appearanceFieldsChanged, appearanceIntent, judgeAppearance, junkAppearanceIntent, noopAppearance, readAppearanceAnswer, sameAppearanceBase, classifyAppearanceReply, featureText, renderValue, firstClause, suggestGistFrom };
 
@@ -376,7 +377,7 @@ function blankFrom(rec) {
         id: rec.id, name: rec.name, pronouns: rec.pronouns ?? '', npcKind: rec.npcKind ?? '', role: rec.role ?? '', gist: rec.gist ?? '',
         manner: rec.manner ?? '', speech: rec.speech ?? '', says: rec.says ?? '', wants: rec.wants ?? '',
         looks, body, outfit, castLooks: looks, base, effects: [], fileEffects: cloneList(rec.fileEffects), caches: {}, appearanceHow: 'base', appearanceKey: '',
-        appearance: clone(rec.appearance ?? {}), worn: cloneList(rec.worn), carried: cloneList(rec.carried),
+        appearance: clone(rec.appearance ?? {}), worn: cloneList(rec.worn), carried: cloneList(rec.carried), ...(rec.dressAs ? { dressAs: rec.dressAs } : {}),
         unknownAs: rec.unknownAs ?? '', aliases: Array.isArray(rec.aliases) ? rec.aliases.filter(a => typeof a === 'string' && a.trim()) : [], rel: clone(rec.rel ?? {}),
         unconfirmed: [...(rec.unconfirmed ?? [])], relations: clone(rec.relations ?? {}), secrets: cloneList(rec.secrets),
         facts: [...(rec.facts ?? [])], core: [...(rec.core ?? [])], historical: [...(rec.historical ?? [])], memory: [...(rec.memory ?? rec.historical ?? [])].slice(-MEMORY_CAP),
@@ -693,6 +694,7 @@ export function framesOf(chat, index, cast = [], clock = null, { pin = true } = 
             if (view.live.appearance) n.appearance = view.live.appearance;
             if (view.live.worn) n.worn = view.live.worn;
             if (view.live.carried) n.carried = view.live.carried;
+            n.outfitHeld = view.live.held ?? [];
             n.staleGist = !!view.live.staleGist;
             n.fallback = !!view.live.fallback;
             n.modifiers = view.live.modifiers ?? [];
@@ -938,7 +940,8 @@ function publicNpc(n) {
     return {
         id: n.id, name: n.name, pronouns: n.pronouns ?? '', npcKind: n.npcKind ?? '', role: n.role ?? '', gist: n.gist ?? '', // name-ok: the record, not prompt text
         manner: n.manner ?? '', speech: n.speech ?? '', says: n.says ?? '', wants: n.wants ?? '', looks: n.looks ?? '', body: n.body ?? '', outfit: n.outfit ?? '',
-        appearance: clone(n.appearance ?? {}), worn: cloneList(n.worn), carried: cloneList(n.carried),
+        appearance: clone(n.appearance ?? {}), worn: cloneList(n.worn), carried: cloneList(n.carried), ...(n.dressAs ? { dressAs: n.dressAs } : {}),
+        outfitHeld: cloneList(n.outfitHeld),
         pinned: n.pinned ? { ...n.pinned } : null,
         sources: clone(n.sources ?? {}),
         importedEffects: (n.liveOps ?? []).filter(o => o.imported).map(o => ({ owner: o.owner, op: o.committed?.op, target: o.committed?.target, text: o.committed?.text, intent: o.committed?.intent || '', lasts: o.lasts, start: o.start })),
@@ -1004,6 +1007,7 @@ export function npcPlayState(chat, cast, env) {
     try { declined = declinesInScene(chat, end, i => env.playerAt(i)); } catch { /* no position */ }
     const stamps = new Map();
     const attempts = new Map();
+    const dropped = new Map(); // M3a: person -> outfit garment names the catalog lacks
     // LD-20 item 9: changes ended early (owner -> the end's message): the inspector shows them as over.
     const endedAt = new Map();
     chat.forEach((msg, i) => { for (const s of liveNpcStamps(msg, msg.swipe_id ?? null)) if (s?.committed?.op === 'end' && s.committed.endsOwner && !endedAt.has(s.committed.endsOwner)) endedAt.set(s.committed.endsOwner, i); });
@@ -1037,6 +1041,11 @@ export function npcPlayState(chat, cast, env) {
             else if (s.type === 'npc_schedule') extra.count = Array.isArray(s.schedule) ? s.schedule.length : 0;
             stamps.get(s.id).push({ msg: i, type: s.type, off: s.off === true, pending: s.pending === true || !!(s.candidate && !s.committed), where: s.where, place: s.place, owner: s.owner || s.identity?.owner || '', identity: s.identity || null, decisionRev: s.decisionRev ?? 1, summary: stampSummary(s, last.get(s.id)?.name ?? s.record?.name ?? s.id, { nameOf: env?.names }), ...extra, ...(s.type === 'npc_appearance' || s.type === 'npc_baseline' ? { expiry: endedAt.has(s.owner) ? { ...expiryOf(s, i, end, env), over: true, ended: endedAt.get(s.owner) } : expiryOf(s, i, end, env) } : {}), index, sig: stampSig(s) }); // name-ok: inspector
         }
+        for (const d of Array.isArray(msg?.extra?.[OUTFIT_DROPPED_KEY]) ? msg.extra[OUTFIT_DROPPED_KEY] : []) {
+            if (!d?.id) continue;
+            if (!dropped.has(d.id)) dropped.set(d.id, []);
+            dropped.get(d.id).push({ msg: i, op: d.op ?? '', name: String(d.name ?? '') });
+        }
         const found = msg?.extra?.[FOUND_KEY];
         if (Array.isArray(found)) for (const f of found) {
             if (!f || (swipe != null && f.swipe != null && f.swipe !== swipe)) continue;
@@ -1051,7 +1060,7 @@ export function npcPlayState(chat, cast, env) {
         let due = null;
         try { due = duePlace(n, end, env); } catch { /* no clock */ }
         out.push({ ...publicNpc(n), held: n.held ? { ...n.held } : null, position: due ? { place: due.address, kind: due.kind, activity: due.activity ?? '' } : null,
-            present: present.has(n.id), stamps: stamps.get(n.id) ?? [], foundAttempts: attempts.get(n.id) ?? [], record: exportRecord(n), why: npcWhy(n, end, env, { declined }) });
+            present: present.has(n.id), stamps: stamps.get(n.id) ?? [], foundAttempts: attempts.get(n.id) ?? [], record: exportRecord(n), why: { ...npcWhy(n, end, env, { declined }), droppedGarments: dropped.get(n.id) ?? [] } });
     }
     out.sort((a, b) => a.name.localeCompare(b.name));
     return out;
@@ -1403,7 +1412,7 @@ export const featureList = p => {
  * Worn/carried are names only (visibility composition is M3a).
  */
 export function targetIndex(p, cap = 60) {
-    const clip = t => { t = String(t ?? '').replace(/\s+/g, ' ').trim(); return t.length > cap ? `${t.slice(0, cap - 1)}…` : t; };
+    const clip = (t, max = cap) => { t = String(t ?? '').replace(/\s+/g, ' ').trim(); return t.length > max ? `${t.slice(0, max - 1)}…` : t; };
     const bits = [];
     for (const [k, v] of Object.entries(p?.appearance?.features ?? {})) {
         const t = featureText(v);
@@ -1413,16 +1422,18 @@ export function targetIndex(p, cap = 60) {
     if (marks.length) bits.push(`marks: ${clip(marks.join(', '))}`);
     const nameOf = x => String(x?.garment ?? '').replace(/_/g, ' ') || String(x?.text ?? '').trim();
     // LD-20 item 1: usable keys only. The outfit note is where clothing condition goes; the item lists are labelled as lists.
+    // M3a: a worn item reads as the story would name it, with the name the outfit action uses in brackets.
     bits.push(P('npc.tracker_target_note'));
-    const worn = (p?.worn ?? []).map(nameOf).filter(Boolean);
-    if (worn.length) bits.push(`worn items: ${clip(worn.join(', '))}`);
+    const wornName = x => { const words = [x?.color, x?.material, nameOf(x)].filter(Boolean).join(' '); return x?.id && x.id !== words ? `${words} [${x.id}]` : words; };
+    const worn = (p?.worn ?? []).map(wornName).filter(Boolean);
+    if (worn.length) bits.push(`worn items: ${clip(worn.join(', '), cap * 4)}`); // M3a: the [names] the outfit action uses must survive the clip
     const carried = (p?.carried ?? []).map(nameOf).filter(Boolean);
     if (carried.length) bits.push(`carried items: ${clip(carried.join(', '))}`);
     bits.push(P('npc.tracker_target_new')); // LD-21: a body part they do not have yet becomes a new feature
     return bits.join('; ');
 }
-/** The feature key a look names, by key name or the feature's default `at`. Zone words come in M3a. */
-export function lookPartOf(said, person) {
+/** The feature key a look names, by key name or the feature's default `at`; else (M3a) a feature at the zones the look's words name. */
+export function lookPartOf(said, person, view = null) {
     const text = String(said ?? '');
     if (!LOOK_AT_RE.test(text) && !LOOK_BRACKET_RE.test(text)) return null;
     for (const [k, v] of Object.entries(person?.appearance?.features ?? {})) {
@@ -1431,15 +1442,58 @@ export function lookPartOf(said, person) {
         const at = typeof v === 'object' && v ? String(v.at ?? '').trim() : '';
         if (at && nameIn(text, at)) return k;
     }
+    const zones = lookZonesOf(text);
+    if (zones.length && view) for (const [k, f] of Object.entries(view.features ?? {})) if ((f.zones ?? []).some(z => zones.includes(z))) return k;
     return null;
+}
+/** M3a: the zones a look names ("[look] at her left forearm"), through the world's word table; [] when it is not a look. */
+export function lookZonesOf(said) {
+    const text = String(said ?? '');
+    if (!LOOK_AT_RE.test(text) && !LOOK_BRACKET_RE.test(text)) return [];
+    const d = outfitData();
+    return d.catalog && O?.lookZones ? O.lookZones(text, d.catalog) : [];
+}
+/**
+ * M3a: what anyone can see of a person (outfit.mjs outfitView over the world's catalog and anatomy), cached per input.
+ * Null when the shared outfit module is not loaded.
+ */
+const VIEW_CACHE = new Map();
+let viewCatalog = null;
+export function dressView(p) {
+    if (!O?.outfitView || !p) return null;
+    const d = outfitData();
+    if (!d.catalog) return null; // a world with no catalog packs: items are shown by name, as written
+    if (viewCatalog !== d.catalog) { VIEW_CACHE.clear(); viewCatalog = d.catalog; }
+    const key = JSON.stringify([p.npcKind ?? '', p.worn ?? [], p.carried ?? [], p.appearance?.features ?? {}, p.appearance?.marks ?? [], !!d.anatomy]);
+    let v = VIEW_CACHE.get(key);
+    if (!v) {
+        v = O.outfitView({ appearance: p.appearance, worn: p.worn, carried: p.carried, npcKind: p.npcKind }, { catalog: d.catalog ?? null, anatomy: d.anatomy ?? null });
+        if (VIEW_CACHE.size > 300) VIEW_CACHE.clear();
+        VIEW_CACHE.set(key, v);
+    }
+    return v;
+}
+/**
+ * M3a, the visibility half of stale-gist (§7.5): when a feature the gist is written from is hidden now (a hood over the
+ * hair), the Looks line is built from the first clause of each key that still shows, plus the add phrases.
+ */
+export function visibleLooks(p, view) {
+    const gistFrom = Array.isArray(p?.appearance?.gistFrom) ? p.appearance.gistFrom.map(String) : [];
+    const hidden = gistFrom.filter(k => view?.features?.[k] && !view.features[k].visible);
+    if (!hidden.length || p.looksHow === 'pending') return p?.looks ?? '';
+    return fallbackLooks(p.appearance, gistFrom.filter(k => !hidden.includes(k)), (p.modifiers ?? []).map(m => m.text).filter(Boolean));
 }
 /** Worn and carried items as plain words ("white linen chemise, black wool peasant dress"). Visibility is M3a. */
 export function itemWords(p) {
     const one = x => (x?.garment ? [x.color, x.material, String(x.garment).replace(/_/g, ' ')].filter(Boolean).join(' ') : x?.text ?? '');
     return [...(p?.worn ?? []), ...(p?.carried ?? [])].map(one).filter(Boolean).join(', ');
 }
-/** What they are wearing for the engaged line: the item list, then the outfit note (where story clothing changes land until M2). */
-const wearingText = p => [itemWords(p), p.outfit].filter(Boolean).join('; ');
+/** What they are wearing for the engaged line: what shows of the items (M3a, outermost first), then the outfit note. */
+const wearingText = (p, view) => {
+    const d = outfitData();
+    const items = view && O?.wearingText ? O.wearingText(view, { catalog: d.catalog ?? null, say: P }) : itemWords(p);
+    return [items, p.outfit].filter(Boolean).join('; ');
+};
 /**
  * Feeding tiers for the people present: {id: {tier, why, topical, topicalWhy}}.
  * - 'present' (background): name or unknownAs, pronouns, kind, role, identity.gist, Looks, current activity.
@@ -1493,24 +1547,43 @@ export function npcSlices(present, focus = {}, { tiers = null, pc = 'the player'
     const tierOf = p => tiers?.[p.id] ?? { tier: focus?.id === p.id ? 'engaged' : 'present' };
     // R5: every label is a prompt piece (D8); the person is named as the narrator may call them, with no handle (N4, D1).
     const activityOf = p => (p.activityKind === 'with_player' ? P('narration.npc_with_player') : p.activityKind === 'with' ? P('narration.npc_with', { name: p.activityWith }) : p.activityKind === 'waiting' ? P('narration.npc_waiting') : p.activity);
+    const od = outfitData();
+    const views = [];
     const lines = list.map(p => {
         const t = tierOf(p);
+        const view = dressView(p);
+        // The glossary explains only what this prompt names: T1 names the outermost items with their colour, T2 everything that shows.
+        if (view) views.push(t.tier === 'engaged' ? view : { items: view.items.filter(v => view.t1.includes(v.item)).map(v => ({ ...v, item: { ...v.item, material: '' } })) });
         const bits = [`${capFirst(shownName(p))}:`];
         if (gate && p.unknownAs && shownName(p) !== p.name) bits.push(gate(p)); // name-ok: portal compare
         bits.push(...identityBits(p));
         if (p.gist) bits.push(P('narration.npc_gist', { gist: p.gist }));
-        if (p.looks) bits.push(P('narration.npc_looks', { looks: p.looks }));
-        const part = say.said ? lookPartOf(say.said, p) : null;
-        if (part && t.tier !== 'engaged') {
+        // M3a T1: the Looks gist (a hidden feature drops out of it), then the outermost clothing by name.
+        const clothing = view && O?.clothingPhrase ? O.clothingPhrase(view, P) : '';
+        const looks = [view ? visibleLooks(p, view) : p.looks, clothing].filter(Boolean).join(', ');
+        if (looks) bits.push(P('narration.npc_looks', { looks }));
+        const lookAt = say.said && focus?.id === p.id ? lookZonesOf(say.said) : [];
+        const shows = k => !view?.features?.[k] || view.features[k].visible;
+        const part = say.said ? lookPartOf(say.said, p, view) : null;
+        if (part && t.tier !== 'engaged' && shows(part)) {
             const one = featureList({ appearance: { features: { [part]: p.appearance?.features?.[part] } }, modifiers: p.modifiers });
             if (one) bits.push(P('narration.npc_features', { features: one }));
+        }
+        if (lookAt.length && t.tier !== 'engaged' && view && O?.marksText) {
+            const at = { ...view, marks: view.marks.filter(m => m.zones.some(z => lookAt.includes(z))) };
+            const marks = O.marksText(at, { catalog: od.catalog ?? null, say: P, lookZones: lookAt });
+            if (marks) bits.push(P('narration.npc_marks', { marks }));
         }
         if (p.activity) bits.push(P('narration.npc_now', { activity: activityOf(p) }));
         if (p.overdue) bits.push(sayLine(p.overdue));
         if (p.alongDue && say.alongDue) bits.push(say.alongDue(p)); // 5C B1: from the narration.npc_along_due prompt
         if (t.tier === 'engaged') {
-            const features = featureList(p), wearing = wearingText(p);
+            // M3a: only the features that show; marks as far as they show (in full at the place looked at).
+            const seen = view ? { ...p, appearance: { ...p.appearance, features: Object.fromEntries(Object.entries(p.appearance?.features ?? {}).filter(([k]) => shows(k))) } } : p;
+            const features = featureList(seen), wearing = wearingText(p, view);
+            const marks = view && O?.marksText ? O.marksText(view, { catalog: od.catalog ?? null, say: P, lookZones: lookAt }) : '';
             if (features) bits.push(P('narration.npc_features', { features }));
+            if (marks) bits.push(P('narration.npc_marks', { marks }));
             if (p.body) bits.push(P('narration.npc_body', { body: p.body }));
             if (wearing) bits.push(P('narration.npc_wearing', { outfit: wearing }));
             if (p.manner) bits.push(P('narration.npc_manner', { manner: p.manner }));
@@ -1541,6 +1614,9 @@ export function npcSlices(present, focus = {}, { tiers = null, pc = 'the player'
         }
         npc_focus = bits.join('\n');
     }
+    // M3a: a world-specific garment, material or colour someone shows gets one plain line, once (the glossary).
+    const glossary = O?.glossaryEntries && od.catalog ? O.glossaryEntries(views, od.catalog) : [];
+    if (glossary.length) lines.push(P('npc.outfit_glossary', { entries: glossary.join('; ') }));
     return { npcs_present: lines.join('\n'), npc_focus };
 }
 
@@ -1560,7 +1636,7 @@ export function recordDiff(before, after, { includePlay = false } = {}) {
     diffLine('aliases', (a.aliases ?? []).join('; '), (b.aliases ?? []).join('; '), lines);
     for (const k of ['role', 'gist']) diffLine(`identity.${k}`, show(a.identity?.[k]), show(b.identity?.[k]), lines);
     for (const k of ['gist', 'age', 'size', 'height', 'build', 'build_detail', 'gait', 'features', 'marks', 'gistFrom', 'notes']) diffLine(`appearance.${k}`, show(a.appearance?.[k]), show(b.appearance?.[k]), lines);
-    for (const k of ['worn', 'carried', 'note']) diffLine(`outfit.${k}`, show(a.outfit?.[k]), show(b.outfit?.[k]), lines);
+    for (const k of ['worn', 'carried', 'note', 'dress_as']) diffLine(`outfit.${k}`, show(a.outfit?.[k]), show(b.outfit?.[k]), lines);
     for (const k of ['manner', 'speech', 'says', 'wants']) diffLine(`personality.${k}`, show(a.personality?.[k]), show(b.personality?.[k]), lines);
     const whos = new Set([...Object.keys(a.relations ?? {}), ...Object.keys(b.relations ?? {})]);
     const rel = r => (r ? [r.attitude ? `${r.attitude}${r.reason ? ` (${r.reason})` : ''}` : '', r.bond ? `bond: ${r.bond}` : ''].filter(Boolean).join('; ') : '');
@@ -1584,6 +1660,8 @@ export function fileDiff(before, npc, { includePlay = false } = {}) {
 }
 
 export const NPC_FLAG_KEY = 'worldscrawl_npc_flags';
+/** M3a: garment names an outfit action used that the world's catalog lacks, on the message they came with: [{id, op, name}]. */
+export const OUTFIT_DROPPED_KEY = 'worldscrawl_outfit_dropped';
 
 /** The narrator's [ws_flag: npc | Name] tags: the names come back, the text without the tags. */
 export const NPC_FLAG_TAG = /\s*\[ws_flag:\s*npc\s*\|\s*([^\]|]{1,60})\]/gi;
@@ -1710,7 +1788,7 @@ const NEVER_UNCONFIRMED = /^(memory|memories|historical)\b/;
  * outfit, manner, speech, says, wants, facts, memory, unconfirmed, disposition?}. Name and identity.gist are required.
  * `unconfirmed` lists the paths the model made up to fill gaps (not in the story), shown ⚠ when the card is reviewed.
  */
-export function readRememberAnswer(ans) {
+export function readRememberAnswer(ans, { catalog = outfitData().catalog ?? null } = {}) {
     if (!isObj(ans)) return null;
     const name = str(ans.name, 80);
     const idn = isObj(ans.identity) ? ans.identity : {}, pers = isObj(ans.personality) ? ans.personality : {}, app = isObj(ans.appearance) ? ans.appearance : {}, out0 = isObj(ans.outfit) ? ans.outfit : {};
@@ -1730,7 +1808,27 @@ export function readRememberAnswer(ans) {
     const d = isObj(ans.attitude) ? ans.attitude : typeof ans.attitude === 'string' ? { value: ans.attitude } : null;
     const value = d ? matchEnum(d.value, DISPOSITIONS) : null;
     if (value) out.disposition = { value, reason: str(d.reason, 240) ?? '' };
+    // M3a: who they dress as (stored for M3b), and what they wear now: at most 4 catalog garments, matched exactly.
+    const dressAs = cut(out0.dress_as, CAPS.dressAs ?? 120);
+    if (dressAs) out.dressAs = dressAs;
+    const { worn, dropped } = rememberWearing(out0.wearing, catalog);
+    if (worn.length) out.worn = worn;
+    if (dropped.length) out.droppedWearing = dropped;
     return out;
+}
+/** Remember's `wearing` names as worn items: each must name a catalog garment exactly (colour or material words in front are kept). */
+export function rememberWearing(list, catalog) {
+    const worn = [], dropped = [];
+    for (const raw of (Array.isArray(list) ? list : []).slice(0, CAPS.wearing ?? 4)) {
+        const name = typeof raw === 'string' ? raw.trim() : isObj(raw) ? String(raw.item ?? raw.garment ?? raw.name ?? '').trim() : '';
+        if (!name) continue;
+        const g = catalog && O?.readGarmentName ? O.readGarmentName(name, catalog, isObj(raw) ? { color: str(raw.color, 40) ?? '', material: str(raw.material, 40) ?? '' } : {}) : null;
+        if (!g) { dropped.push(name); continue; }
+        let id = g.garment;
+        for (let k = 2; worn.some(x => x.id === id); k++) id = `${g.garment}_${k}`;
+        worn.push({ id, garment: g.garment, ...(g.color ? { color: g.color } : {}), ...(g.material ? { material: g.material } : {}) });
+    }
+    return { worn, dropped };
 }
 /** A remembered person's npc_create record as the Remember card's flat fields (the inverse of rememberRecord). */
 export function gotFromRecord(r) {
@@ -1741,7 +1839,8 @@ export function gotFromRecord(r) {
     return { name: r.name ?? '', unknownAs: r.unknownAs ?? '', pronouns: r.pronouns ?? '', kind: r.kind ?? '', role: idn.role ?? '', gist: idn.gist ?? '',
         looks: app.gist ?? '', features, gistFrom: Array.isArray(app.gistFrom) ? app.gistFrom.map(String) : suggestGistFrom(app.gist ?? '', features), body: app.notes ?? '', outfit: isObj(r.outfit) ? r.outfit.note ?? '' : '',
         manner: pers.manner ?? '', speech: pers.speech ?? '', says: pers.says ?? '', wants: pers.wants ?? '',
-        facts: (r.facts ?? []).map(f => (typeof f === 'string' ? f : f?.text)).filter(Boolean), memory: [], unconfirmed: [...(r.unconfirmed ?? [])] };
+        facts: (r.facts ?? []).map(f => (typeof f === 'string' ? f : f?.text)).filter(Boolean), memory: [], unconfirmed: [...(r.unconfirmed ?? [])],
+        ...(isObj(r.outfit) && Array.isArray(r.outfit.worn) && r.outfit.worn.length ? { worn: clone(r.outfit.worn) } : {}), ...(isObj(r.outfit) && r.outfit.dress_as ? { dressAs: r.outfit.dress_as } : {}) };
 }
 /** The v2 record a remembered person's npc_create stamp carries (the file shape without a schedule: entries come in their own stamp). */
 export function rememberRecord(got) {
@@ -1751,7 +1850,7 @@ export function rememberRecord(got) {
         schema: 2, name: got.name, unknownAs: got.unknownAs ?? '', pronouns: got.pronouns ?? '', kind: got.kind ?? '',
         identity: keep({ role: got.role ?? '', gist: got.gist }),
         appearance: keep({ gist: got.looks ?? '', features: { ...(got.features ?? {}) }, notes: got.body ?? '', gistFrom: [...(got.gistFrom ?? [])] }),
-        outfit: keep({ note: got.outfit ?? '' }),
+        outfit: keep({ note: got.outfit ?? '', worn: clone(got.worn ?? []), dress_as: got.dressAs ?? '' }),
         personality: keep({ manner: got.manner ?? '', speech: got.speech ?? '', says: got.says ?? '', wants: got.wants ?? '' }),
         facts: [...(got.facts ?? [])], unconfirmed: [...(got.unconfirmed ?? [])],
     });

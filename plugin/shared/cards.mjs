@@ -8,7 +8,8 @@ export const ACTIONS = {
     // A person change whose rewrite failed keeps Edit and the scope switch: the Change box is how it is asked again.
     person: { working: ['again', 'discard'], review: ['again', 'edit', 'close', 'scope', 'rewrite', 'approve', 'discard'], failed: ['again', 'edit', 'close', 'scope', 'rewrite', 'discard'], kept: ['edit', 'close', 'save', 'end', 'unend', 'off', 'undo'], off: ['on', 'undo'], info: [] },
     // A failed rebuild for what the change went back to adds the job card's Check again (the same action and handler).
-    expiry: { info: ['cancel', 'again', 'edit', 'close', 'save'] },
+    // M3a: Put it back (extra:putback) shows when a worn item stays off because something now holds its place.
+    expiry: { info: ['cancel', 'again', 'edit', 'close', 'extra:putback', 'save'] },
     // Approve while it is still preparing saves the card as soon as it is ready (the call in flight, never a second one).
     // extra:schedule is Check schedule again: it asks only the daily pattern question again. Cancel shows only while a
     // Retry with no timeout runs (it kills that request).
@@ -191,9 +192,13 @@ export function personExpiry(v) {
         : [act('edit', `Change what ${v.who} went back to`)];
     const jobs = expiryJobs(v.key, v.jobs ?? (v.failed ? [{ name: v.who, status: 'failed', reason: v.failed.reason ?? '' }] : []), v.editing);
     actions.unshift(...jobs.actions);
+    // M3a: a worn item that would come back where something put on since now sits stays off; the player may put it back.
+    const held = v.held ?? [];
+    const heldNotes = held.map(h => ({ text: `The ${h.item} stays off: the ${h.by} is in its place now.`, tone: 'muted', cls: 'worldscrawl_expiry_held' }));
+    if (held.length && !v.editing) actions.push(act('extra:putback', `Put the ${held.map(h => h.item).join(' and ')} back on, over what ${v.who} wears now, for good from this notice on`));
     return {
         key: v.key, type: 'expiry', state: 'info', pending: false, cls: 'worldscrawl_npcexpired',
-        title: '👤 A temporary change ran out:', summary: ranOut(v.who, v.whats ?? [v.what]), notes: jobs.notes,
+        title: '👤 A temporary change ran out:', summary: ranOut(v.who, v.whats ?? [v.what]), notes: [...heldNotes, ...jobs.notes],
         panel: v.rows?.length ? { type: 'fields', title: v.who, tag: 'ran out', rows: v.rows } : null,
         editor: v.editing ? { key: v.key, intent: null, fields: v.fields ?? [] } : null,
         actions: within('expiry', 'info', actions),

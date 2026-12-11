@@ -1,0 +1,34 @@
+{
+  "sandals": {
+    "name": "sandals",
+    "covers": [
+      "foot_l",
+      "foot_r"
+    ],
+    "layers": [
+      "outer"
+    ],
+    "tags": [
+      "warm"
+    ]
+  },
+  "boots": {
+    "name": "boots",
+    "covers": [
+      "foot_l",
+      "foot_r",
+      "toe_l",
+      "toe_r",
+      "ankle_l",
+      "ankle_r",
+      "shin_l",
+      "shin_r"
+    ],
+    "layers": [
+      "outer"
+    ],
+    "tags": [
+      "travel"
+    ]
+  }
+}
