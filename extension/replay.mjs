@@ -364,8 +364,11 @@ export function heldRemoves(baseline, owners, records, elapsed, person) {
         const without = resultFor(baseline, liveOps(owners.filter(s => s.owner !== r.owner), elapsed), records, elapsed, person);
         const item = (without.worn ?? []).find(x => x.id === itemId);
         if (!item) continue;
-        const putOn = new Set((owners ?? []).filter(s => isOwnerStamp(s) && s.committed && s.off !== true && !ended.has(s.owner)
-            && s.committed.target === 'outfit.worn+' && Number(s.start) > Number(r.start) && Number(s.start) <= end)
+        // Put on during the removal: after it starts, or in the same second when it comes after it in the order (one reply
+        // that takes the cloak off and then puts a tabard on); one listed before it (the tabard first) does not count.
+        const at = (owners ?? []).indexOf(r);
+        const putOn = new Set((owners ?? []).filter((s, k) => isOwnerStamp(s) && s.committed && s.off !== true && !ended.has(s.owner)
+            && s.committed.target === 'outfit.worn+' && (Number(s.start) > Number(r.start) || (Number(s.start) === Number(r.start) && k > at)) && Number(s.start) <= end)
             .map(s => (s.committed.text && typeof s.committed.text === 'object' ? String(s.committed.text.id ?? '') : '') || s.committed.itemId).filter(Boolean));
         if (!putOn.size) continue;
         const layout = O.layoutOutfit(without.worn, { catalog: d.catalog, anatomy: d.anatomy, kind: person?.npcKind || 'human' });
