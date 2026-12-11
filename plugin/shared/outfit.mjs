@@ -77,11 +77,14 @@ export function readGarmentName(text, catalog, { color = '', material = '' } = {
     const whole = matchGarment(text, catalog);
     if (whole) return { garment: whole, color: String(color ?? '').trim(), material: String(material ?? '').trim() };
     const words = String(text ?? '').trim().split(/\s+/).filter(w => !ARTICLES.has(w.toLowerCase().replace(/[^a-z]/g, '')));
-    let c = String(color ?? '').trim(), m = String(material ?? '').trim();
+    // An explicit colour or material wins; a leading catalog word in the name is peeled once each, and used only when none was given
+    // ("black cloak" with color "black" is a black cloak, not an unknown garment).
+    const c0 = String(color ?? '').trim(), m0 = String(material ?? '').trim();
+    let c = c0, m = m0, peeledColor = false, peeledMaterial = false;
     for (let i = 0; i < Math.min(3, words.length - 1); i++) {
         const w = words[i];
-        if (!c && colorOf(w, catalog)) c = w.toLowerCase();
-        else if (!m && materialOf(w, catalog)) m = w.toLowerCase();
+        if (!peeledColor && colorOf(w, catalog)) { peeledColor = true; if (!c0) c = w.toLowerCase(); }
+        else if (!peeledMaterial && materialOf(w, catalog)) { peeledMaterial = true; if (!m0) m = w.toLowerCase(); }
         else return null;
         const g = matchGarment(words.slice(i + 1).join(' '), catalog);
         if (g) return { garment: g, color: c, material: m };

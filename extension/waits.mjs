@@ -458,7 +458,7 @@ function expiredPersonEl(msg, id, group) {
     const fields = editing ? rows.map(r => ({ key: r.field, label: r.label, value: now[r.field] ?? '', cls: 'worldscrawl_npc_text', data: { part: 'lasting', field: r.field } })) : [];
     const names = personNames(chat), who = names.get(p.id) || p.name || 'Someone';
     // M3a: the worn items these changes would have put back that stay off (something put on since holds their place).
-    const putBack = (msg.extra?.[NPC_KEY] ?? []).some(s => s?.id === p.id && s.source === 'put_back' && s.committed);
+    const putBack = (msg.extra?.[NPC_KEY] ?? []).some(s => s?.id === p.id && s.source === 'put_back' && s.committed && s.off !== true);
     const heldRows = putBack ? [] : (now?.outfitHeld ?? []).filter(h => group.some(x => x.key === `own:${h.owner}`));
     const label = x => wornLabel(x, now);
     const held = heldRows.map(h => ({ item: label(h.item), by: label((now?.worn ?? []).find(w => w.id === h.by) ?? { text: h.by }) }));
