@@ -742,6 +742,24 @@ const scheduleJson = (f, ctx = {}) => JSON.stringify(recordFromForm({ id: 'x', n
  * record, against that record as it is now. Unchanged fields, including appearance the user did not edit, are not stamped.
  * Removals of facts, secrets and memories cannot be stamped; they are reported. A schedule change is one npc_schedule stamp.
  */
+/** The form fields each chat editor owns: Edit schedule the schedule, Edit outfit the worn and carried items and the outfit note, Edit everything else. */
+export const EDIT_PARTS = { schedule: ['schedule'], outfit: ['worn', 'carried', 'outfit'] };
+/** Which chat editor owns a form field or a problem key ('schedule.0.place', 'worn.1.garment', 'gist'): 'schedule', 'outfit' or 'profile'. */
+export function editPartOf(key) {
+    const head = String(key ?? '').split('.')[0];
+    for (const [part, fields] of Object.entries(EDIT_PARTS)) if (fields.includes(head)) return part;
+    return 'profile';
+}
+/**
+ * The form one chat editor saves: its own fields from the draft, every other field from the opening seed, so a part
+ * editor never stamps a field it does not show. 'all' (a cast file form) is the draft as it is.
+ */
+export function partForm(seed, f, part = 'all') {
+    if (part === 'all') return f;
+    const out = {};
+    for (const k of new Set([...Object.keys(seed ?? {}), ...Object.keys(f ?? {})])) out[k] = editPartOf(k) === part ? f?.[k] : seed?.[k];
+    return out;
+}
 export function chatStamps(playOrSeed, f, ctx = {}) {
     const base = isForm(playOrSeed) ? playOrSeed : formFromPlay(playOrSeed);
     const stamps = [], cannot = [];

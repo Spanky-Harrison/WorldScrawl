@@ -1,6 +1,7 @@
 // The Cast panel in the map window's side pane: browse worlds/<world>/cast/ and the people created in this chat,
 // filter them, see where they are and what changed in play. The open person uses the same tabs as the place inspector.
-// One Edit button stamps this chat. Update, Save as new and New person write a cast file from an authoring form
+// Edit, Edit schedule and Edit outfit stamp this chat, each from its own form (the profile, the schedule, the outfit).
+// Update, Save as new and New person write a cast file from one whole authoring form
 // seeded with the base plus lasting changes (not a temporary transformation). Places are always picked on the map.
 // io: { load() -> GET /cast, outline() -> POST /edit/outline, save(npc, original, originalFile), del({id, file}),
 //       play() -> this chat's npcs (map state) or null, placeName(a), showPlace(a), showMessage(i), exportNpc(id, update), changed(),
@@ -13,7 +14,7 @@ import { anatomyFor, describeZones } from '../shared/zones.mjs';
 import { paperDoll } from './paperdoll.mjs';
 import { LAYER_LABEL, TIGHTNESS, TRANSPARENCY, colorWords, coverableZones, dropOn, garmentOf, layerChoice, layerGroups, materialWords, moveInLayer, outfitPicture, rowKind, rowLayout, rowNotes, searchGarments, setRest, setRowBare, setRowGarment, setRowLayer, setRowToggle, stackLine } from './wornrows.mjs';
 import { unconfirmedKey, permanentProblem, liveSchedule, mightText, placeResolver, mightOptionsShown, toggleRowKind, formWarnings, MIGHT_HELP, IMPORTANCE_HELP, OFFMAP_HELP } from './castdata.mjs';
-import { castRows, filterRows, formFromRecord, recordFromForm, formProblems, slugFor, playSummary, stampRows, DISPOSITIONS, IMPORTANCE, recordChanges, chatStamps, chatStampLines, whyRows, activeFounds, permanentSchedule, cardAppearance, resolvedCard, editSeed, authoringChanges } from './castdata.mjs';
+import { castRows, filterRows, formFromRecord, recordFromForm, formProblems, slugFor, playSummary, stampRows, DISPOSITIONS, IMPORTANCE, recordChanges, chatStamps, chatStampLines, whyRows, activeFounds, permanentSchedule, cardAppearance, resolvedCard, editSeed, authoringChanges, editPartOf, partForm } from './castdata.mjs';
 import { pickField, pickList, pathOf } from './picker.mjs';
 import { stampCard } from './castdata.mjs';
 import { renderCard, cardButton, noticeRow } from './card.mjs';
@@ -261,7 +262,9 @@ export function castPanel(doc, io) {
         const live = liveChat() && !!r.play;
         const box = $('div', { class: 'area cast-fileacts' });
         box.append($('span', { class: 'muted' }, r.status === 'play' ? 'in this chat' : r.status === 'broken' ? 'broken cast file' : 'cast file'),
-            $('button', { type: 'button', class: 'crumb editlive cast-edit', title: live ? 'Change this in this chat only. It is stamped on the latest message. The cast file is not touched.' : 'Open a WorldScrawl chat to edit', ...(live ? {} : { disabled: '' }), onclick: () => openDraft(r, 'chat') }, 'Edit'),
+            $('button', { type: 'button', class: 'crumb editlive cast-edit', title: live ? 'Change this in this chat only. It is stamped on the latest message. The cast file is not touched.' : 'Open a WorldScrawl chat to edit', ...(live ? {} : { disabled: '' }), onclick: () => openDraft(r, 'chat', 'profile') }, 'Edit'),
+            $('button', { type: 'button', class: 'crumb editlive cast-editsched', title: live ? 'Change the schedule in this chat only. It is stamped on the latest message. The cast file is not touched.' : 'Open a WorldScrawl chat to edit', ...(live ? {} : { disabled: '' }), onclick: () => openDraft(r, 'chat', 'schedule') }, 'Edit schedule'),
+            $('button', { type: 'button', class: 'crumb editlive cast-editoutfit', title: live ? 'Change what they wear and carry in this chat only. It is stamped on the latest message. The cast file is not touched.' : 'Open a WorldScrawl chat to edit', ...(live ? {} : { disabled: '' }), onclick: () => openDraft(r, 'chat', 'outfit') }, 'Edit outfit'),
             $('button', { type: 'button', class: 'crumb cast-saveas', title: 'Write a new cast file from the base plus lasting chat changes. A temporary transformation is not included.', onclick: () => openDraft(r, 'saveas') }, 'Save as new NPC'));
         if (r.rec && r.play && authoringChanges(r.rec, r.play).length) box.append($('button', { type: 'button', class: 'crumb cast-update', title: 'Open the authoring form. Confirm shows exactly what will be written to the cast file.', onclick: () => openDraft(r, 'update') }, `Update ${r.name}`));
         if (r.rec) box.append($('button', { type: 'button', class: 'crumb cast-del', onclick: () => confirmDelete(r, box) }, 'Delete'));
@@ -313,9 +316,10 @@ export function castPanel(doc, io) {
     }
     const takenIds = own => new Set(rows.filter(x => x.rec && x.id && x.id !== own).map(x => x.id).concat(rows.filter(x => x.rec?.file && x.id !== own).map(x => x.rec.file.replace(/\.json$/, ''))));
 
-    function openDraft(r, mode) {
+    // A chat form is one part of the person: 'profile' (Edit), 'schedule' (Edit schedule) or 'outfit' (Edit outfit). The cast file forms are whole ('all').
+    function openDraft(r, mode, part = 'all') {
         if (r) selKey = r.key; else selKey = null;
-        const key = `${r?.key ?? 'new'}:${mode}`;
+        const key = `${r?.key ?? 'new'}:${mode}${part === 'all' ? '' : `:${part}`}`;
         if (!drafts.has(key)) {
             // In this chat: the chat's memories and attitudes are part of the person; a file write leaves them out unless "Include this playthrough" is ticked.
             const seed = mode === 'new' ? formFromRecord(null) : editSeed(r?.play, r?.rec ?? null, { includePlay: mode === 'chat' });
@@ -325,11 +329,11 @@ export function castPanel(doc, io) {
                 f.id = slugFor(f.id || f.name, takenIds(null));
             }
             drafts.set(key, {
-                key, mode, f, seed: structuredClone(f), el: null,
+                key, mode, part, f, seed: structuredClone(f), el: null,
                 personKey: r?.key ?? null, personId: r?.id ?? null,
                 original: mode === 'update' && r?.rec?.ok ? r.id : null,
                 originalFile: mode === 'update' && r?.rec && !r.rec.ok ? r.rec.file : null,
-                title: mode === 'new' ? 'New person' : mode === 'saveas' ? `Save ${r?.name ?? f.name} as new` : mode === 'update' ? `Update ${r?.name ?? f.name}` : `Edit ${r?.name ?? f.name}`,
+                title: mode === 'new' ? 'New person' : mode === 'saveas' ? `Save ${r?.name ?? f.name} as new` : mode === 'update' ? `Update ${r?.name ?? f.name}` : part === 'schedule' ? `Edit ${r?.name ?? f.name}'s schedule` : part === 'outfit' ? `Edit ${r?.name ?? f.name}'s outfit` : `Edit ${r?.name ?? f.name}`,
             });
         }
         editing = drafts.get(key);
@@ -340,11 +344,13 @@ export function castPanel(doc, io) {
     // The live Edit form and the file authoring form. The DOM node is kept on the draft, so switching tabs does not drop what was typed.
     function buildForm(ed) {
         const chatMode = ed.mode === 'chat';
+        const part = ed.part ?? 'all';
+        const shows = k => part === 'all' || part === k;
         const f = ed.f;
         const current = () => rows.find(x => x.key === ed.personKey) ?? null;
         const ownId = () => (ed.mode === 'update' ? (ed.original ?? (ed.originalFile ? ed.originalFile.replace(/\.json$/, '') : null)) : null);
         let idTouched = ed.mode !== 'new';
-        const form = $('div', { class: `castform castform-${ed.mode}`, 'data-mode': ed.mode });
+        const form = $('div', { class: `castform castform-${ed.mode}${part === 'all' ? '' : ` castform-${part}`}`, 'data-mode': ed.mode, 'data-part': part });
         const errs = new Map();
         const err = key => { const e = $('div', { class: 'cf-err', 'data-for': key }); errs.set(key, e); return e; };
         const warns = new Map();
@@ -676,9 +682,15 @@ export function castPanel(doc, io) {
             return $('div', { class: 'cf-row', 'data-field': 'outfitview' }, $('label', { class: 'pf-label' }, 'On the body'),
                 $('div', {}, $('div', { class: 'muted' }, 'What the worn items cover, computed the same way as for the narrator. Covered zones hide marks; a zone that shows through gives only a hint.'), open, box));
         };
-        drawWorn();
         const labelled = (key, label, box) => $('div', { class: 'cf-row', 'data-field': key }, $('label', { class: 'pf-label' }, label, badge(key)), box);
-        form.append(section('identity', 'Identity', 'Always fed while they are here: the name the player knows them by, pronouns, kind (when not human), role and who they are.'),
+        // The outfit part: worn items (rows, paper doll), carried items and the outfit note. Inside Engaged detail in a whole form; its own form under Edit outfit.
+        const outfitRows = () => { drawWorn(); return [
+                labelled('worn', 'Worn', $('div', {}, $('div', { class: 'muted' }, 'Top layer first. ▲▼ or drag inside a layer to choose which item sits on top. Clothes are on or off.'), wornBox, warnEl('worn.warn'))),
+                outfitViewRow(),
+                labelled('carried', 'Carried', rowList('carried', [{ k: 'text', ph: 'a ring of iron keys' }, { k: 'where', ph: 'hanging from her belt' }], { garment: '', text: '', color: '', material: '', note: '', where: '', rest: {} }, 'Add carried item')),
+                fieldRow('outfit', 'Outfit note', text('outfit', { area: true, ph: 'What they usually wear and carry, in a sentence' })),
+            ]; };
+        if (shows('profile')) form.append(section('identity', 'Identity', 'Always fed while they are here: the name the player knows them by, pronouns, kind (when not human), role and who they are.'),
             fieldRow('name', 'Name', text('name')), fieldRow('id', 'Id', idIn, 'The cast file name. Lowercase, like old-tam.'),
             fieldRow('unknownAs', 'Known as (before the name)', text('unknownAs', { ph: 'the landlady' }), 'What the player calls them until they learn the name. Empty: the name is used from the start.'),
             fieldRow('aliases', 'Other names', text('aliases', { ph: 'Hessy, Mistress Hesk' }), 'Nicknames or short forms, comma separated. Hidden from the narrator like the name until it is learned.'),
@@ -699,14 +711,12 @@ export function castPanel(doc, io) {
             labelled('marks', 'Marks', rowList('marks', [{ k: 'at', kind: 'zones', label: 'Where', empty: 'anywhere', title: 'Pick where on the body on the paper doll (left and right are separate zones)' }, { k: 'text', ph: 'a thin white scar' }], { id: '', at: [], text: '' }, 'Add mark')),
             fieldRow('body', 'Notes', text('body', { area: true, ph: 'Anything physical no other field covers: a missing arm, a hunched back, a burn' })),
             splitFeaturesRow(),
-            labelled('worn', 'Worn', $('div', {}, $('div', { class: 'muted' }, 'Top layer first. ▲▼ or drag inside a layer to choose which item sits on top. Clothes are on or off.'), wornBox, warnEl('worn.warn'))),
-            outfitViewRow(),
-            labelled('carried', 'Carried', rowList('carried', [{ k: 'text', ph: 'a ring of iron keys' }, { k: 'where', ph: 'hanging from her belt' }], { garment: '', text: '', color: '', material: '', note: '', where: '', rest: {} }, 'Add carried item')),
-            fieldRow('outfit', 'Outfit note', text('outfit', { area: true, ph: 'What they usually wear and carry, in a sentence' })),
+            ...(part === 'all' ? outfitRows() : []),
             fieldRow('manner', 'Manner', text('manner', { area: true })), fieldRow('speech', 'Speech', text('speech')), fieldRow('says', 'Says', text('says', { ph: '"Two coppers."' })),
             section('background', 'Background', 'Wants are saved, not fed yet. Memories from before the game are fed like memories when the player deals with them.'),
             fieldRow('wants', 'Wants', text('wants')),
             ...(chatMode ? [] : [fieldRow('memory', 'Before the game (one memory per line)', lines('memory'))]));
+        if (part === 'outfit') form.append(section('outfit', 'Outfit', 'Fed when the player looks at or deals with them: what they wear and carry.'), ...outfitRows());
         const dsel = $('select', { class: 'pf-input' }, $('option', { value: '' }, 'unknown'), ...DISPOSITIONS.map(d => $('option', { value: d }, d)));
         dsel.value = f.disposition; dsel.addEventListener('change', () => { f.disposition = dsel.value; check(); });
         const includeBox = ed.mode === 'update' ? (() => {
@@ -735,7 +745,7 @@ export function castPanel(doc, io) {
             });
             return $('label', { class: 'cf-check cf-include', title: 'Write the temporary changes in force now, with the time they have left, as a separate list. The base stays as it is.' }, cb, ` Include active effects (${n ? `${n} temporary change${n === 1 ? '' : 's'} now` : 'none right now'})`);
         })() : null;
-        form.append(...kept(section('relations', 'Relations', 'Toward the player is fed while they are here; bonds are fed when they are the focus of a deep question.'),
+        if (shows('profile')) form.append(...kept(section('relations', 'Relations', 'Toward the player is fed while they are here; bonds are fed when they are the focus of a deep question.'),
             fieldRow('disposition', 'Starts toward the player', dsel), fieldRow('reason', 'Because', text('reason')), fieldRow('playerBond', 'Bond with the player', text('playerBond')),
             labelled('relations', 'Others', rowList('relations', [{ k: 'who', ph: 'who (a name)' }, { k: 'attitude', kind: 'select', options: ['', ...DISPOSITIONS], blank: '(attitude)' }, { k: 'reason', ph: 'because' }, { k: 'bond', ph: 'bond (late husband…)' }], { who: '', attitude: '', reason: '', bond: '' }, 'Add relation')),
             section('secrets', 'Secrets', 'The truth is fed only when they are the focus of a deep question.'),
@@ -812,14 +822,14 @@ export function castPanel(doc, io) {
                 return entryShell(e, i, { mid: $('label', { class: 'cf-offlabel', title: OFFMAP_HELP }, off, ' Off the map'), slot, errKey: `schedule.${i}.place` });
             }), $('button', { type: 'button', class: 'crumb cf-addsched', title: 'Add another schedule entry', onclick: () => { f.schedule.push({ kind: 'at', place: '', offmap: false, activity: '', where: '', near: '', from: '', to: '', importance: '' }); drawSched(); check(); } }, 'Add schedule entry'));
         };
-        drawSched();
-        form.append($('b', {}, 'Schedule'), $('div', { class: 'muted' }, chatMode
+        if (shows('schedule')) drawSched();
+        if (shows('schedule')) form.append($('b', {}, 'Schedule'), $('div', { class: 'muted' }, chatMode
             ? 'A change here is stamped on the latest message and applies only in this chat. It is not written to the cast file.'
             : 'Entries are checked in order; one with no times fills the rest of the day. Off the map: no place on the map, an activity, and optionally an off-map place name and the area it is near.'),
             $('details', { class: 'cf-mighthelp' }, $('summary', {}, 'About Might be at'), $('p', { class: 'muted' }, MIGHT_HELP)), schedBox);
-        if (chatMode) form.append($('b', {}, 'Memories'), $('div', { class: 'muted cf-fed' }, 'This chat\'s memories: the last few are fed when the player deals with them, all of them when they are the focus.'), fieldRow('memory', 'Memories (one per line)', lines('memory')));
+        if (chatMode && shows('profile')) form.append($('b', {}, 'Memories'), $('div', { class: 'muted cf-fed' }, 'This chat\'s memories: the last few are fed when the player deals with them, all of them when they are the focus.'), fieldRow('memory', 'Memories (one per line)', lines('memory')));
         const fileName = () => ed.originalFile ?? `${recordFromForm(f).id || 'new'}.json`;
-        if (chatMode) { form.querySelector('[data-field="id"]')?.remove(); form.prepend($('p', { class: 'muted cf-modenote' }, 'Stamps the latest message of this chat. The cast file is not touched. Schedule changes here stay in this chat.')); }
+        if (chatMode) { form.querySelector('[data-field="id"]')?.remove(); form.prepend($('p', { class: 'muted cf-modenote' }, `Stamps the latest message of this chat. The cast file is not touched. ${part === 'schedule' ? 'Only the schedule is changed here, and it stays in this chat.' : part === 'outfit' ? 'Only the outfit is changed here.' : 'The schedule and the outfit have their own buttons.'}`)); }
         else form.prepend($('p', { class: 'muted cf-modenote' }, `Writes cast/${fileName()}. A temporary transformation is not copied in. Chats keep their stamps.`));
         const save = $('button', { type: 'button', class: 'crumb cast-save', onclick: () => review() }, chatMode ? 'Save in this chat' : ed.mode === 'update' ? 'Update' : 'Create');
         const cancel = $('button', { type: 'button', class: 'crumb cast-cancel', onclick: () => { drafts.delete(ed.key); if (editing === ed) editing = null; tab = 'resolved'; drawDetail(); } }, 'Cancel');
@@ -829,7 +839,7 @@ export function castPanel(doc, io) {
         function review() {
             if (Object.keys(check()).length) return;
             let lines = [], notes = [];
-            if (chatMode) { const c = chatStamps(ed.seed, f, rctx); ed.stamps = c.stamps; lines = chatStampLines(c.stamps); notes = c.cannot.map(x => `Can't ${x}.`); }
+            if (chatMode) { const c = chatStamps(ed.seed, partForm(ed.seed, f, part), rctx); ed.stamps = c.stamps; lines = chatStampLines(c.stamps); notes = c.cannot.map(x => `Can't ${x}.`); }
             else {
                 const before = ed.mode === 'update' && current()?.rec ? recordFromForm(formFromRecord(current().rec)) : recordFromForm(formFromRecord(null));
                 lines = recordChanges(before, recordFromForm(f, rctx)).map(x => `${x.field}: ${x.from || '(none)'} → ${x.to || '(none)'}`);
@@ -846,7 +856,8 @@ export function castPanel(doc, io) {
             reviewBox.replaceChildren();
             const places = chatMode ? null : new Set(data?.places ?? []);
             const ids = chatMode ? new Set() : takenIds(ownId());
-            const p = formProblems(f, { places, ids, resolve: rctx.resolve });
+            // A part form is checked on its own fields only: a problem in a field it does not show never blocks its Save.
+            const p = Object.fromEntries(Object.entries(formProblems(f, { places, ids, resolve: rctx.resolve })).filter(([k]) => part === 'all' || editPartOf(k) === part));
             for (const [k, e] of errs) e.textContent = p[k] ?? '';
             // Warnings (overlap, not on the map yet, a probable typo) are shown but never block saving.
             const w = formWarnings(f, { resolve: rctx.resolve, baseMode: !chatMode, catalog: data?.catalog ?? null, anatomy: data?.anatomy ?? null });
