@@ -296,6 +296,79 @@
     await cw.waitForTimeout(1000);
     const cast6 = await (await stFetch(`/cast?world=${encodeURIComponent(exportWorld || '')}`)).json();
     check('Delete (after the confirm) removes Pip', !cast6.npcs?.some(n => n.id === 'pip') && cast6.npcs?.some(n => n.id === 'hesk'), JSON.stringify(cast6.npcs?.map(n => n.id)));
+    // M3a slice 3: worn items as structured rows (garment picker over the world's catalog, layer, hood, bare zones, lace),
+    // reordered inside a layer (▲ and a real drag), the paper-doll stack view, saved and read back from the cast file.
+    {
+        const uiErrs0 = uiErrors.length;
+        await cw.evaluate(() => wsCast.selectId('hesk', 'resolved')); await cw.waitForTimeout(200);
+        await cw.locator('.cast-saveas').click(); await cw.waitForTimeout(300);
+        const W = i => `.castform .cf-wornrow[data-i="${i}"]`;
+        const drapeOrder = () => cw.evaluate(() => [...document.querySelectorAll('.castform .cf-wornrow[data-layer="drape"]')].map(r => r.dataset.i));
+        const wr0 = await cw.evaluate(() => ({ heads: [...document.querySelectorAll('.castform .cf-worn-layerhead')].map(h => h.textContent), rows: [...document.querySelectorAll('.castform .cf-wornrow')].map(r => r.dataset.i),
+            garments: [...document.querySelectorAll('.castform .cf-worn-garment')].map(s => s.value), apron: document.querySelector('.castform .cf-wornrow[data-i="2"] .cf-worn-layerfixed')?.textContent,
+            belt: document.querySelector('.castform .cf-wornrow[data-i="3"] .cf-worn-layer')?.value, bare: document.querySelector('.castform .cf-wornrow[data-i="1"] .cf-worn-bare')?.textContent }));
+        check('M3a editor: Hesk\'s worn items are rows grouped by layer, top first, with the garment, a fixed or limited layer and the bare zones',
+            wr0.heads.join() === 'Outer,Middle,Skin' && wr0.rows.join() === '2,3,1,0' && wr0.garments.join() === 'apron,belt,peasant_dress,chemise' && wr0.apron === 'Layer: Outer' && wr0.belt === 'outer' && wr0.bare === 'Bare: Forearms ▾', JSON.stringify(wr0));
+        await cw.locator('.castform .cf-addworn').click();
+        await cw.locator(`${W(4)} .cf-worn-gsearch`).fill('mantle');
+        const found = await cw.evaluate(sel => [...document.querySelectorAll(`${sel} .cf-worn-garment option`)].map(o => o.value), W(4));
+        await cw.locator(`${W(4)} .cf-worn-garment`).selectOption('cloak');
+        await cw.locator(`${W(4)} .cf-worn-color`).fill('grey');
+        await cw.locator(`${W(4)} .cf-worn-material`).fill('wool');
+        await cw.locator(`${W(4)} .cf-worn-toggle[data-toggle="hood"]`).check();
+        await cw.locator('.castform .cf-addworn').click();
+        await cw.locator(`${W(5)} .cf-worn-garment`).selectOption('tabard');
+        const clashTxt = await cw.evaluate(sel => ({ row: document.querySelector(`${sel} .cf-worn-warn`)?.textContent ?? '', form: document.querySelector('.castform .cf-warn[data-for="worn.warn"]')?.textContent ?? '' }), W(5));
+        const d0 = await drapeOrder();
+        check('the garment search narrows the catalog list (an alias finds the cloak); a tabard over the cloak is flagged as a drape-layer clash, and the cloak covering more sits on top',
+            found.join() === ',cloak' && /clashes with the cloak on the drape layer/.test(clashTxt.row) && /both take the drape layer/.test(clashTxt.form) && d0.join() === '4,5', JSON.stringify([found, clashTxt, d0]));
+        await cw.locator(`${W(5)} .cf-worn-up`).click();
+        const d1 = await drapeOrder();
+        await cw.locator(`${W(4)} .cf-worn-grip`).dragTo(cw.locator(W(5)));
+        await cw.waitForTimeout(200);
+        const d2 = await drapeOrder();
+        check('▲ puts the tabard on top inside the drape layer; dragging the cloak onto it puts the cloak back on top', d1.join() === '5,4' && d2.join() === '4,5', JSON.stringify([d1, d2]));
+        await cw.locator(`${W(1)} .cf-worn-bare`).click();
+        await cw.locator(`${W(1)} .paperdoll .pd-sym`).uncheck();
+        await cw.locator(`${W(1)} .paperdoll .pd-front .pd-zone[data-zone="elbow_l"]`).click();
+        await cw.locator(`${W(1)} .paperdoll .pd-front .pd-zone[data-zone="hand_l"]`).click({ force: true }); // greyed (aria-disabled): the click is ignored
+        const bareTxt = await cw.locator(`${W(1)} .cf-worn-bare`).innerText();
+        const naHand = await cw.evaluate(sel => document.querySelector(`${sel} .paperdoll .pd-zone[data-zone="hand_l"]`)?.classList.contains('pd-na'), W(1));
+        check('the dress\'s bare picker takes only zones the dress covers (a hand is greyed and ignored)', bareTxt === 'Bare: Left elbow, Forearms ▾' && naHand === true, JSON.stringify([bareTxt, naHand]));
+        await cw.locator(`${W(1)} .cf-worn-more summary`).click();
+        await cw.locator(`${W(1)} .cf-worn-transparency`).selectOption('translucent');
+        await cw.locator('.castform .cf-outfitview-btn').click();
+        await cw.locator('.castform .cf-outfitview .pd-front .pd-zone[data-zone="chest"]').dispatchEvent('click');
+        const st1 = await cw.evaluate(() => ({ items: [...document.querySelectorAll('.castform .cf-zonestack .cf-stackitem')].map(li => li.dataset.row), lines: [...document.querySelectorAll('.castform .cf-zonestack .cf-stackitem')].map(li => li.textContent),
+            marks: [...document.querySelectorAll('.castform .cf-zonestack .cf-stackmark')].map(m => m.dataset.shows), figs: document.querySelectorAll('.castform .cf-outfitview .pd-figure').length }));
+        await cw.locator('.castform .cf-outfitview .pd-back .pd-zone[data-zone="mid_back"]').dispatchEvent('click');
+        const st2 = await cw.evaluate(() => ({ clash: document.querySelector('.castform .cf-zonestack .cf-stackclash')?.textContent ?? '', state: document.querySelector('.castform .cf-outfitview .pd-zone[data-zone="mid_back"]')?.getAttribute('data-state') }));
+        check('the paper doll shows the chest\'s stack skin to drape (the lace dress, then the tabard) with the anchor tattoo hidden, and the clash on the mid back',
+            st1.figs === 2 && st1.items.join() === '1,5' && /^Middle · black wool peasant dress \(translucent\)/.test(st1.lines[0]) && st1.marks.join() === 'hidden' && /cloak and tabard both take the drape layer here/.test(st2.clash) && st2.state === 'clash', JSON.stringify([st1, st2]));
+        await cw.locator(`${W(5)} .cf-worn-x`).click();
+        await cw.locator('.castform .cf-outfitview .pd-front .pd-zone[data-zone="chest"]').dispatchEvent('click');
+        const st3 = await cw.evaluate(() => ({ marks: [...document.querySelectorAll('.castform .cf-zonestack .cf-stackmark')].map(m => m.dataset.shows), state: document.querySelector('.castform .cf-outfitview .pd-zone[data-zone="chest"]')?.getAttribute('data-state') }));
+        check('with the tabard removed the tattoo is hinted through the lace dress, live', st3.marks.join() === 'hinted' && st3.state === 'hint', JSON.stringify(st3));
+        await cw.locator('.castform .cast-save').click();
+        await cw.locator('.cast-review .cast-confirm').click();
+        await cw.waitForFunction(() => /Saved cast\/|Not saved/.test(document.querySelector('.castpanel .cast-msg')?.textContent ?? ''), null, { timeout: 15000 }).catch(() => {});
+        await cw.waitForTimeout(300);
+        const oMsg = await cw.evaluate(() => document.querySelector('.castpanel .cast-msg')?.textContent ?? '');
+        const oFile = /Saved cast\/(\S+?\.json)/.exec(oMsg)?.[1] ?? '';
+        const oCast = await (await stFetch(`/cast?world=${encodeURIComponent(exportWorld || '')}`)).json();
+        const oCopy = oCast.npcs?.find(n => n.file === oFile);
+        const oWorn = oCopy?.raw?.outfit?.worn ?? []; // the file as written (the folded record keeps them as `worn`)
+        check('saving writes the structured items: the dress bare elbow_l + forearms and translucent, the grey wool cloak with its hood up, no tabard, no duration',
+            JSON.stringify(oWorn[1]) === JSON.stringify({ id: 'dress', garment: 'peasant_dress', color: 'black', material: 'wool', bare: ['elbow_l', 'forearm_l', 'forearm_r'], note: 'sleeves rolled to the elbow', transparency: 'translucent' })
+            && JSON.stringify(oWorn[4]) === JSON.stringify({ id: 'cloak', garment: 'cloak', color: 'grey', material: 'wool', toggled: ['hood'] }) && oWorn.length === 5 && oWorn.every(x => !('lasts' in x)), JSON.stringify([oMsg, oCast.npcs?.map(n => `${n.id}:${n.file}`), oWorn]));
+        if (oCopy) {
+            await cw.evaluate(id => wsCast.selectId(id, 'resolved'), oCopy.id); await cw.waitForTimeout(200);
+            await cw.locator('.cast-del').click();
+            await cw.locator('.cast-delyes').click();
+            await cw.waitForTimeout(600);
+        }
+        check('the outfit editor raised no page errors', uiErrors.length === uiErrs0, JSON.stringify(uiErrors.slice(uiErrs0)));
+    }
     await cw.screenshot({ path: '/tmp/ws-e2e-cast.png' });
     await cw.close();
     await page.evaluate(() => { SillyTavern.getContext().extensionSettings.worldscrawl.world = ''; });
