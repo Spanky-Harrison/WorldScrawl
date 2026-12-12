@@ -255,7 +255,7 @@ function personCardEl(msg, s, who) {
     const field = scoped ? C.personField(c.fields, c.target || s.target) : '';
     const panelRows = phase === 'review' ? reviewFields(c, { all: true }) : [];
     const desc = C.personReview({ key, who, phase, field, summary: phase === 'review' ? reviewSummary(c, who, rows) : [], panelRows,
-        scoped, heavy: scoped && c.scope === 'heavy', why: c?.why ?? '', clockError: c?.clockError ?? '', failReason: failedJob?.reason ?? '', editing, intent: c?.intent ?? '', fields });
+        scoped, op: c?.op ?? '', heavy: scoped && c.scope === 'heavy', why: c?.why ?? '', clockError: c?.clockError ?? '', failReason: failedJob?.reason ?? '', editing, intent: c?.intent ?? '', fields });
     return drawCard(desc, 'person', ticketFor('person', { msg, s, who }));
 }
 

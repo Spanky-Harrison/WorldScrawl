@@ -339,7 +339,7 @@ The forms follow the v2 cast file (`docs/npc-design.md`, *The card: the v2 cast 
 "fed when" caption: Identity (name, pronouns, kind, role, who; always fed), Looks, Engaged detail (age, size, height,
 build, gait, feature rows, mark rows with an area, notes, worn and carried items as plain rows, outfit note, manner,
 speech, says), Background (wants, memories from before the game), Relations (toward the player, then plain rows with
-attitude, reason and bond), Secrets (truth and cover), Facts (each with a core box) and Schedule. A field the Remember
+attitude, reason and bond), Secrets (truth and cover), Facts (each with a core box, with a tooltip saying what core means) and Schedule. Every list entry is its own bordered card with its ✕ leading on the left of its text boxes (the core box next to it on a fact). A field the Remember
 card made up shows ⚠; Confirm clears the mark. **Update** has an **Include this playthrough** box, off by default:
 this chat's memories and attitudes are written to the file only when it is ticked. Update and Export write the lasting look, features, marks, worn and carried, never a temporary change. A second box, **Include active effects** (off by default), also writes the temporary changes in force now as a separate `activeEffects` list with the time each has left; the base stays lasting only. Reading a file with that list into a fresh chat restores them as temporary effects that run out on their own and never merge into the base. A file without `"schema": 2` is
 refused with an error naming the file; there is no converter.
