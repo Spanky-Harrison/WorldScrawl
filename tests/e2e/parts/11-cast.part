@@ -356,6 +356,8 @@
     await cw.waitForTimeout(200);
     const o2 = await outer();
     await cw.locator('.castform .cf-outfitview-btn').click(); await cw.waitForTimeout(200);
+    for (const sum of await cw.locator('.castform .cf-worn-more > summary').all()) await sum.click(); // every row's More open: the overrides must wrap too
+    await cw.waitForTimeout(200);
     const ld23Doll = await cw.evaluate(() => document.querySelectorAll('.castform .cf-outfitview .pd-figure').length);
     const ld23OOver = await ld23Over();
     check('LD-23: Edit outfit shows only the outfit: worn rows, carried, the outfit note (the cancelled draft is gone)', ld23Of.part === 'outfit' && ld23Of.fields.join() === 'worn,outfitview,carried,outfit' && ld23Of.rows >= 4 && ld23Of.sched === 0 && ld23Of.v !== 'this edit is cancelled', JSON.stringify(ld23Of));
