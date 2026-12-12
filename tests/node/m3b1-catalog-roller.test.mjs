@@ -194,6 +194,8 @@ test('tags: facets, hard rules (era, class one step, uniform, exclude) and soft 
     assert.equal(allowedFor(['plain'], ['era:medieval']), true);
     assert.equal(allowedFor(['class:noble'], ['class:peasant']), false);
     assert.equal(allowedFor(['class:noble'], ['class:merchant']), true);
+    assert.equal(allowedFor(['class:noble'], ['class:commoner']), false, 'two steps away');
+    assert.equal(allowedFor(['class:peasant'], ['class:commoner']), true);
     assert.equal(allowedFor(['class:noble', 'class:commoner'], ['class:peasant']), true);
     assert.equal(allowedFor(['class:noble'], []), true);
     assert.equal(allowedFor(['uniform', 'role:guard'], ['role:farmer']), false);
