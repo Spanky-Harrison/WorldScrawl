@@ -1,10 +1,10 @@
 // The cast browser and editor's data side (pure, no DOM): the list (cast files plus people created in play), search and
 // filters, the editor form <-> cast record, inline validation, the in-play view's rows, and the map's NPC markers.
 // The server validates again on save (plugin/npc.mjs validateRecord); these checks are for showing problems inline.
-import { BUILDS, CAPS, GIST_FIELDS, NPC_ID, RESERVED_FEATURE_KEYS, SIZES, authorRecord, exportRecord, gistKeyOfTarget, isNowhere, mightTable, normName, parseHm, parseMightOption, renameGistKey, suggestGistFrom, windowsOverlap } from '../shared/npc.mjs';
+import { BUILDS, CAPS, GIST_FIELDS, NPC_ID, RESERVED_FEATURE_KEYS, SIZES, authorRecord, exportRecord, gistKeyOfTarget, isNowhere, mightTable, normName, parseHm, parseMightOption, renameGistKey, suggestGistFrom, windowsOverlap, wornWarnings } from '../shared/npc.mjs';
 export { suggestGistFrom, renameGistKey };
 import * as C from '../shared/cards.mjs';
-import { itemLabel } from '../shared/outfit.mjs';
+import { ITEM_KEYS, itemLabel } from '../shared/outfit.mjs';
 export const DISPOSITIONS = ['hostile', 'unfriendly', 'indifferent', 'friendly', 'helpful'];
 export const IMPORTANCE = ['low', 'normal', 'high'];
 const HM = /^(\d{1,2}):(\d{2})$/;
@@ -107,12 +107,12 @@ const itemRow = x => {
     return { ...row, rest, order: Object.keys(x ?? {}) };
 };
 /** The row back as a file item, its keys in the order the file had them (an unchanged save is byte-identical). */
-const itemFromRow = r => {
+export const itemFromRow = r => {
     const got = { ...(r?.rest ?? {}) };
     for (const k of ITEM_TEXT) if (s(r?.[k])) got[k] = s(r[k]);
     if (!got.garment && !got.text) return null;
     const out = {};
-    for (const k of r?.order ?? []) if (k in got) out[k] = got[k];
+    for (const k of r?.order ?? ITEM_KEYS) if (k in got) out[k] = got[k]; // a new row: the usual key order (id, garment, …, layer, bare, …)
     return Object.assign(out, got);
 };
 export const ITEM_FIELDS = ITEM_TEXT;
@@ -357,8 +357,15 @@ export function formProblems(f, { places = null, ids = new Set(), resolve = null
  * Inline warnings that do not block saving (the load notes the server gives too): a might block overlapping another timed
  * row, a might option not on the map yet, a single-word off-map option (probably a typo). {field: message}, keys 'schedule.N.warn'.
  */
-export function formWarnings(f, { resolve = null, baseMode = false } = {}) {
+export function formWarnings(f, { resolve = null, baseMode = false, catalog = null, anatomy = null } = {}) {
     const w = {};
+    // M3a: the worn items against this world's catalog (a clash, a strict garment sharing its layer, a layer it cannot take,
+    // a garment not in the packs, the Looks line naming a garment): the validator's own sentences, shown before saving.
+    if (catalog) {
+        const ww = wornWarnings((f.worn ?? []).map(itemFromRow).filter(Boolean), { catalog, anatomy, kind: s(f.kind) || 'human', looks: f.looks });
+        const all = [...ww.errors, ...ww.warnings];
+        if (all.length) w['worn.warn'] = all.join(' ');
+    }
     const rows = f.schedule ?? [];
     const add = (i, m) => { const k = `schedule.${i}.warn`; w[k] = w[k] ? `${w[k]} ${m}` : m; };
     // A feature named like a field (build, age, notes…) wins that name in Written from, which shadows the field; the validator says the same on save.

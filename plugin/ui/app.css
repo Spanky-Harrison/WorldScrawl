@@ -309,3 +309,25 @@ svg .npcmark { cursor: pointer; }
 .paperdoll .pd-figure .pd-zone.on > :not(title) { fill: var(--SmartThemeQuoteColor, #3a7bd5); }
 .paperdoll .pd-zonegroup { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; }
 .castform .cf-zones { display: flex; flex-direction: column; gap: 3px; }
+/* M3a: zones a garment cannot bare are greyed in the bare picker; the stack view paints each zone by what reaches the skin. */
+.paperdoll .pd-figure .pd-zone.pd-na { cursor: not-allowed; }
+.paperdoll .pd-figure .pd-zone.pd-na > :not(title) { fill: rgba(128, 128, 128, .06); stroke-dasharray: 2 2; }
+.paperdoll.pd-inspect .pd-figure .pd-zone.pd-st-covered > :not(title), .pd-legend .pd-key.pd-st-covered::before { fill: rgba(90, 110, 140, .7); background: rgba(90, 110, 140, .7); }
+.paperdoll.pd-inspect .pd-figure .pd-zone.pd-st-hint > :not(title), .pd-legend .pd-key.pd-st-hint::before { fill: rgba(160, 140, 220, .55); background: rgba(160, 140, 220, .55); }
+.paperdoll.pd-inspect .pd-figure .pd-zone.pd-st-bare > :not(title), .pd-legend .pd-key.pd-st-bare::before { fill: rgba(230, 190, 150, .45); background: rgba(230, 190, 150, .45); }
+.paperdoll.pd-inspect .pd-figure .pd-zone.pd-st-clash > :not(title), .pd-legend .pd-key.pd-st-clash::before { fill: rgba(220, 70, 50, .75); background: rgba(220, 70, 50, .75); }
+.paperdoll.pd-inspect .pd-figure .pd-zone.on > :not(title) { stroke: var(--SmartThemeQuoteColor, #3a7bd5); stroke-width: 2.2; }
+.pd-legend { display: flex; flex-wrap: wrap; gap: 8px; font-size: .85em; }
+.pd-legend .pd-key::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 3px; border-radius: 2px; vertical-align: middle; }
+.castform .cf-worn .cf-worn-layerhead { font-weight: bold; margin-top: 4px; }
+.castform .cf-wornrow { display: flex; flex-direction: column; gap: 3px; border-left: 2px solid var(--SmartThemeBorderColor); padding-left: 6px; }
+.castform .cf-wornrow .cf-worn-line { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.castform .cf-wornrow .cf-worn-gcell { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; }
+.castform .cf-wornrow .cf-worn-grip { cursor: grab; user-select: none; }
+.castform .cf-wornrow .cf-worn-warn:empty { display: none; }
+.castform .cf-wornrow .cf-worn-warn { color: var(--warning, #c90); }
+.castform .cf-wornrow .cf-worn-more > summary { cursor: pointer; }
+.castform .cf-wornrow .cf-worn-ov { display: inline-flex; gap: 3px; align-items: center; margin-right: 6px; }
+.castform .cf-zonestack .cf-stackitems { margin: 2px 0 2px 18px; padding: 0; }
+.castform .cf-zonestack .cf-stackitem[data-mode="hidden"] { opacity: .65; }
+.castform .cf-zonestack .cf-stackmark[data-shows="hidden"] { opacity: .7; }
