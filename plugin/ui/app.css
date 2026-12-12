@@ -246,10 +246,11 @@ body.casting .side { width: 380px; }
 .castform .cf-err { color: #e07070; font-size: .85em; }
 .castform .cf-err:empty { display: none; }
 .castform .bad > .pf-input, .castform .bad .wspick { outline: 1px solid #d05050; }
-.castform .cf-sched { border: 1px solid var(--SmartThemeBorderColor); border-radius: 6px; padding: 4px 6px; margin-bottom: 4px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.castform .cf-sched { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .castform .cf-sched .pf-input, .castform .cf-sched .wspick, .castform .cf-sched label { min-width: 0; }
-.castform .cf-line1 { display: grid; grid-template-columns: minmax(8.5em, auto) 1fr auto; gap: 4px; align-items: center; }
-.castform .cf-offlabel { white-space: nowrap; }
+.castform .cf-line1 { display: grid; grid-template-columns: auto minmax(8.5em, auto) 1fr; gap: 4px; align-items: center; }
+/* The ✕ now leads the line, so the last column is the Off the map label: it wraps rather than run past the panel at the 300px side. */
+.castform .cf-offlabel { white-space: normal; }
 .castform .cf-slot { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .castform .cf-slot .wspick { display: flex; }
 .castform .cf-slot .wspick .wspick-value { flex: 1 1 10em; }
@@ -259,7 +260,7 @@ body.casting .side { width: 380px; }
 .castform .cf-line4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(7.5em, 1fr)); gap: 4px; }
 .castform .cf-picklist { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .castform .cf-chips { display: flex; flex-direction: column; gap: 3px; }
-.castform .cf-chip { display: grid; grid-template-columns: auto minmax(0, 1fr) 4.5em auto auto; gap: 4px; align-items: center; border: 1px solid var(--SmartThemeBorderColor); border-radius: 6px; padding: 2px 4px; }
+.castform .cf-chip { display: grid; grid-template-columns: auto auto minmax(0, 1fr) 4.5em auto; gap: 4px; align-items: center; }
 .castform .cf-chiptag { font-size: .7em; text-transform: uppercase; opacity: .75; border: 1px solid var(--SmartThemeBorderColor); border-radius: 4px; padding: 0 4px; white-space: nowrap; }
 .castform .cf-chiplabel { min-width: 0; overflow-wrap: anywhere; }
 .castform .cf-pct { width: 4.5em; }
@@ -274,6 +275,22 @@ body.casting .side { width: 380px; }
 .castform .cf-flags { display: flex; flex-wrap: wrap; gap: 4px 14px; }
 .castform .cf-wandlabel { white-space: nowrap; }
 .castform .cf-rel { display: grid; grid-template-columns: 7em 1fr auto; gap: 4px; margin-bottom: 4px; }
+/* LD-12: separated entries. Every entry of a list in the Cast panel is its own bordered card, so neighbours never run together:
+   the editor's schedule entries, feature, mark, carried, relation, secret and fact rows, worn items and might-be-at places, and the
+   read-only schedule lines, who-is-here lines, off-map stubs and Changes cards. */
+.castform .cf-sched, .castform .cf-item, .castform .cf-chip, .castform .cf-wornrow,
+.castpanel .cast-sched li, .castpanel .cast-wholist li, .castpanel .cast-stub, .castpanel .cast-stamps .cast-card {
+    border: 1px solid var(--SmartThemeBorderColor); border-radius: 6px; padding: 4px 6px; margin: 0; background: rgba(127, 127, 127, .06); box-sizing: border-box; }
+.castform .cf-rows, .castpanel ul.cast-sched, .castpanel ul.cast-wholist, .castpanel .cast-stamps { display: flex; flex-direction: column; gap: 4px; }
+.castpanel ul.cast-sched, .castpanel ul.cast-wholist { list-style: none; padding: 0; margin: 4px 0; }
+/* LD-12: one line per list row: the ✕ (and a fact's core box) lead on the left of the text boxes, never wrapping onto their own line. */
+.castform .cf-listrow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.castform .cf-row .cf-listrow > .pf-input, .castform .cf-listrow > .cf-zones { flex: 1 1 9em; width: auto; min-width: 0; }
+.castform .cf-listrow > .pf-x, .castform .cf-listrow > .cf-check { flex: 0 0 auto; white-space: nowrap; }
+.castform .cf-listrow > .cf-err { flex: 1 1 100%; }
+.castform .cf-wornrow .cf-worn-line > .pf-x { flex: 0 0 auto; }
+/* LD-12: the colour and material boxes share the line (as the entry lists' boxes do) instead of each taking a full-width line of its own, so a worn card stays short. */
+.castform .cf-wornrow .cf-worn-line > .pf-input { flex: 1 1 7em; width: auto; min-width: 0; }
 svg .npcmark circle { fill: #3a7bd5; stroke: #111; }
 svg .npcmark.now circle { fill: var(--SmartThemeQuoteColor); }
 svg .npcmark text { fill: #fff; font-size: 10px; font-weight: bold; pointer-events: none; }
@@ -310,7 +327,8 @@ svg .npcmark { cursor: pointer; }
 .paperdoll .pd-zonegroup { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; }
 .castform .cf-zones { display: flex; flex-direction: column; gap: 3px; }
 /* M3a: zones a garment cannot bare are greyed in the bare picker; the stack view paints each zone by what reaches the skin. */
-.paperdoll .pd-figure .pd-zone.pd-na { cursor: not-allowed; }
+.paperdoll .pd-figure .pd-zone.pd-na, .paperdoll .pd-zonelist .pd-zone.pd-na { cursor: not-allowed; }
+.paperdoll .pd-zonelist .pd-zone.pd-na { opacity: .45; border-style: dashed; }
 .paperdoll .pd-figure .pd-zone.pd-na > :not(title) { fill: rgba(128, 128, 128, .06); stroke-dasharray: 2 2; }
 .paperdoll.pd-inspect .pd-figure .pd-zone.pd-st-covered > :not(title), .pd-legend .pd-key.pd-st-covered::before { fill: rgba(90, 110, 140, .7); background: rgba(90, 110, 140, .7); }
 .paperdoll.pd-inspect .pd-figure .pd-zone.pd-st-hint > :not(title), .pd-legend .pd-key.pd-st-hint::before { fill: rgba(160, 140, 220, .55); background: rgba(160, 140, 220, .55); }
@@ -320,7 +338,7 @@ svg .npcmark { cursor: pointer; }
 .pd-legend { display: flex; flex-wrap: wrap; gap: 8px; font-size: .85em; }
 .pd-legend .pd-key::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 3px; border-radius: 2px; vertical-align: middle; }
 .castform .cf-worn .cf-worn-layerhead { font-weight: bold; margin-top: 4px; }
-.castform .cf-wornrow { display: flex; flex-direction: column; gap: 3px; border-left: 2px solid var(--SmartThemeBorderColor); padding-left: 6px; }
+.castform .cf-wornrow { display: flex; flex-direction: column; gap: 3px; }
 .castform .cf-wornrow .cf-worn-line { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .castform .cf-wornrow .cf-worn-gcell { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; }
 .castform .cf-wornrow .cf-worn-grip { cursor: grab; user-select: none; }

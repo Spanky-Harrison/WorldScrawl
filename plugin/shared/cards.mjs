@@ -85,13 +85,17 @@ export function personField(fields, target = '') {
     if (own.length === 1) return own[0] === 'body' ? 'notes' : own[0];
     return '';
 }
+/** The why a person change carries when the tracker gave no pick for it (extension/scene.mjs stamps it). */
+export const SCOPE_NOT_JUDGED = 'not judged, so the default';
+/** LD-12: an add / set / remove the engine composed itself (no model rewrite ran, and none was asked for) has no light/full pick worth showing. */
+export const engineComposed = v => !!v && v.scoped === true && !v.heavy && !!v.op && v.op !== 'full' && v.op !== 'end' && (!v.why || v.why === SCOPE_NOT_JUDGED);
 export function personReview(v) {
     const phase = v.phase || 'working';
     const notes = [];
     if (v.clockError) notes.push({ text: v.clockError, tone: 'error', cls: 'worldscrawl_clock_error' });
     // Its rewrite failed: the reason here, not on a second (job) card.
     if (phase === 'failed' && v.failReason) notes.push({ text: `⚠ ${v.failReason}`, tone: 'error', cls: 'worldscrawl_remember_failed' });
-    if (v.scoped) notes.push({ text: `${v.heavy ? 'Full rewrite' : 'Light touch'}${v.why ? `: ${v.why}` : ''}`, tone: 'scope', cls: 'worldscrawl_scope' });
+    if (v.scoped && !engineComposed(v)) notes.push({ text: `${v.heavy ? 'Full rewrite' : 'Light touch'}${v.why ? `: ${v.why}` : ''}`, tone: 'scope', cls: 'worldscrawl_scope' });
     const labelOf = f => f === 'notes' || f === 'body' ? 'Notes' : f === 'outfit' ? 'Outfit' : f === 'looks' ? 'Looks' : f === 'appearance' ? 'Appearance' : f ? f[0].toUpperCase() + f.slice(1) : '';
     const what = labelOf(v.field).toLowerCase() || 'appearance';
     const head = labelOf(v.field) ? `${labelOf(v.field)}: ` : '';
