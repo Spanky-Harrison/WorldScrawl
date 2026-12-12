@@ -294,6 +294,80 @@
     await cw.waitForTimeout(1200);
     const keptFact = await cudgel();
     check('a fact saved in the Cast editor is stamped with no duration', keptFact.length === 1 && !('lasts' in keptFact[0]) && !keptFact[0].pending, JSON.stringify(keptFact));
+    // ---- LD-23: Edit, Edit schedule and Edit outfit: three buttons and three forms, each saving only its own part, and nothing
+    // runs past the 300px side (the button bar and all three forms, the paper doll open).
+    const ld23Stamps = () => page.evaluate(() => SillyTavern.getContext().chat.flatMap(m => m.extra?.worldscrawl_npc ?? []).map(s => JSON.stringify(s)));
+    const ld23Over = () => cw.evaluate(() => {
+        const side = document.querySelector('.side'); side.style.width = '300px';
+        const sr = side.getBoundingClientRect(), right = sr.left + side.clientLeft + side.clientWidth + 1, left = sr.left - 1, out = [];
+        if (side.scrollWidth > side.clientWidth + 1) out.push('the side scrolls: ' + side.scrollWidth + ' > ' + side.clientWidth);
+        for (const root of document.querySelectorAll('.side .cast-fileacts, .side .cast-detail .tabs, .side .castform')) {
+            if (root.scrollWidth > root.clientWidth + 1) out.push(root.className + ' scrolls');
+            for (const el of [root, ...root.querySelectorAll('*')]) {
+                if (!el.offsetParent || el.closest('.wspick-results, datalist')) continue;
+                const r = el.getBoundingClientRect();
+                if (r.width && (r.right > right || r.left < left)) out.push((el.className || el.tagName) + ' ' + Math.round(r.left) + '-' + Math.round(r.right));
+            }
+        }
+        return { out: out.slice(0, 12), n: out.length, w: Math.round(sr.width) };
+    });
+    await cw.evaluate(() => wsCast.selectId('hesk', 'resolved')); await cw.waitForTimeout(300);
+    const ld23Bar = await cw.evaluate(() => [...document.querySelectorAll('.cast-fileacts button')].map(b => b.textContent + (b.disabled ? ' (off)' : '')));
+    const ld23BarOver = await ld23Over();
+    check('LD-23: the person header has Edit, Edit schedule and Edit outfit, enabled in a chat', ld23Bar.slice(0, 3).join('|') === 'Edit|Edit schedule|Edit outfit', JSON.stringify(ld23Bar));
+    check('LD-23: the header buttons wrap inside the 300px side (no horizontal overflow)', ld23BarOver.n === 0 && ld23BarOver.w === 300, JSON.stringify(ld23BarOver));
+    // Edit: no schedule, no outfit.
+    await cw.locator('.cast-edit:not([disabled])').click(); await cw.waitForTimeout(300);
+    const ld23E = await cw.evaluate(() => { const f = document.querySelector('.castform'); return { part: f.dataset.part, fields: [...f.querySelectorAll('.cf-row')].map(r => r.dataset.field), sched: f.querySelectorAll('.cf-sched, .cf-addsched').length, worn: f.querySelectorAll('.cf-wornrow, .cf-addworn, .cf-outfitview-btn').length }; });
+    const ld23EOver = await ld23Over();
+    check('LD-23: Edit omits Schedule and Outfit and keeps the profile', ld23E.part === 'profile' && ld23E.sched === 0 && ld23E.worn === 0 && ['name', 'gist', 'facts', 'memory'].every(k => ld23E.fields.includes(k)) && !['worn', 'carried', 'outfit', 'outfitview'].some(k => ld23E.fields.includes(k)), JSON.stringify(ld23E));
+    check('LD-23: Edit at the 300px side: no horizontal overflow', ld23EOver.n === 0, JSON.stringify(ld23EOver));
+    await cw.locator('.castform .cast-cancel').click(); await cw.waitForTimeout(300);
+    // Edit schedule: only the schedule; Cancel stamps nothing; a save is one npc_schedule stamp.
+    const ld23S0 = await ld23Stamps();
+    await cw.locator('.cast-editsched:not([disabled])').click(); await cw.waitForTimeout(300);
+    await cw.locator('.castform .cf-sched[data-i="0"] .cf-activity').fill('this edit is cancelled');
+    await cw.locator('.castform .cast-cancel').click(); await cw.waitForTimeout(300);
+    const ld23S1 = await ld23Stamps();
+    check('LD-23: Cancel in Edit schedule stamps nothing and goes back to the person', ld23S1.length === ld23S0.length && !(await cw.locator('.castform').count()), JSON.stringify([ld23S0.length, ld23S1.length]));
+    await cw.locator('.cast-editsched:not([disabled])').click(); await cw.waitForTimeout(300);
+    const ld23Sf = await cw.evaluate(() => { const f = document.querySelector('.castform'); return { part: f.dataset.part, fields: [...f.querySelectorAll('.cf-row')].map(r => r.dataset.field), rows: f.querySelectorAll('.cf-sched').length, worn: f.querySelectorAll('.cf-wornrow').length, eff: f.querySelectorAll('.cf-effective').length, v: f.querySelector('.cf-sched[data-i="0"] .cf-activity')?.value }; });
+    const ld23SOver = await ld23Over();
+    check('LD-23: Edit schedule shows only the schedule (the cancelled draft is gone)', ld23Sf.part === 'schedule' && ld23Sf.fields.length === 0 && ld23Sf.rows >= 3 && ld23Sf.worn === 0 && ld23Sf.eff === 0 && ld23Sf.v !== 'this edit is cancelled', JSON.stringify(ld23Sf));
+    check('LD-23: Edit schedule at the 300px side: no horizontal overflow', ld23SOver.n === 0, JSON.stringify(ld23SOver));
+    await cw.locator('.castform .cf-sched[data-i="0"] .cf-activity').fill('polishing the tankards');
+    await cw.locator('.castform .cast-save').click();
+    const ld23SRev = await cw.locator('.cast-review').innerText().catch(() => '');
+    await cw.locator('.cast-review .cast-confirm').click(); await cw.waitForTimeout(1200);
+    const ld23S2 = (await ld23Stamps()).slice(ld23S1.length);
+    check('LD-23: Edit schedule saves one npc_schedule stamp and nothing else', /schedule: .*polishing the tankards/.test(ld23SRev) && ld23S2.length === 1 && /"type":"npc_schedule"/.test(ld23S2[0]) && /polishing the tankards/.test(ld23S2[0]), JSON.stringify([ld23SRev, ld23S2]).slice(0, 600));
+    // Edit outfit: only the outfit, worn rows, paper doll, drag reorder; a save is one outfit baseline stamp.
+    await cw.evaluate(() => wsCast.selectId('hesk', 'resolved')); await cw.waitForTimeout(300);
+    await cw.locator('.cast-editoutfit:not([disabled])').click(); await cw.waitForTimeout(300);
+    await cw.locator('.castform .cf-row[data-field="outfit"] textarea').fill('this edit is cancelled');
+    await cw.locator('.castform .cast-cancel').click(); await cw.waitForTimeout(300);
+    const ld23O0 = await ld23Stamps();
+    check('LD-23: Cancel in Edit outfit stamps nothing', ld23O0.length === ld23S1.length + 1 && !(await cw.locator('.castform').count()), String(ld23O0.length));
+    await cw.locator('.cast-editoutfit:not([disabled])').click(); await cw.waitForTimeout(300);
+    const outer = () => cw.evaluate(() => [...document.querySelectorAll('.castform .cf-wornrow[data-layer="outer"]')].map(r => r.dataset.i));
+    const ld23Of = await cw.evaluate(() => { const f = document.querySelector('.castform'); return { part: f.dataset.part, fields: [...f.querySelectorAll('.cf-row')].map(r => r.dataset.field), rows: f.querySelectorAll('.cf-wornrow').length, sched: f.querySelectorAll('.cf-sched').length, v: f.querySelector('.cf-row[data-field="outfit"] textarea').value }; });
+    const o1 = await outer();
+    await cw.locator('.castform .cf-wornrow[data-i="' + o1[1] + '"] .cf-worn-grip').dragTo(cw.locator('.castform .cf-wornrow[data-i="' + o1[0] + '"]'));
+    await cw.waitForTimeout(200);
+    const o2 = await outer();
+    await cw.locator('.castform .cf-outfitview-btn').click(); await cw.waitForTimeout(200);
+    const ld23Doll = await cw.evaluate(() => document.querySelectorAll('.castform .cf-outfitview .pd-figure').length);
+    const ld23OOver = await ld23Over();
+    check('LD-23: Edit outfit shows only the outfit: worn rows, carried, the outfit note (the cancelled draft is gone)', ld23Of.part === 'outfit' && ld23Of.fields.join() === 'worn,outfitview,carried,outfit' && ld23Of.rows >= 4 && ld23Of.sched === 0 && ld23Of.v !== 'this edit is cancelled', JSON.stringify(ld23Of));
+    check('LD-23: drag reorder and the paper doll work in Edit outfit', o1.length === 2 && o2.join() === [o1[1], o1[0]].join() && ld23Doll >= 1, JSON.stringify([o1, o2, ld23Doll]));
+    check('LD-23: Edit outfit at the 300px side (paper doll open): no horizontal overflow', ld23OOver.n === 0, JSON.stringify(ld23OOver));
+    await cw.locator('.castform .cf-row[data-field="outfit"] textarea').fill('a black wool dress under a stained leather apron');
+    await cw.locator('.castform .cast-save').click();
+    const ld23ORev = await cw.locator('.cast-review').innerText().catch(() => '');
+    await cw.locator('.cast-review .cast-confirm').click(); await cw.waitForTimeout(1500);
+    const ld23O2 = (await ld23Stamps()).slice(ld23O0.length);
+    check('LD-23: Edit outfit saves one outfit stamp and nothing else (a worn reorder cannot be stamped in a chat and says so)', /outfit: a black wool dress/.test(ld23ORev) && /Can't change worn items in this chat/.test(ld23ORev) && ld23O2.length === 1 && /"type":"npc_baseline"/.test(ld23O2[0]) && /"field":"outfit"/.test(ld23O2[0]) && !/npc_schedule/.test(ld23O2.join()), JSON.stringify([ld23ORev, ld23O2]).slice(0, 800));
+    await cw.evaluate(() => { document.querySelector('.side').style.width = ''; });
     // New person: inline validation, then create and delete with a confirm.
     await cw.locator('.cast-new').click();
     await cw.locator('.cf-row[data-field="name"] input').fill('Pip');
