@@ -446,6 +446,16 @@ test('roller: layer order and alternatives; occupies blocks a clash; slots skip 
     assert.equal(two.worn.length, 2);
     assert.equal(new Set(two.worn.map(w => w.garment)).size, 2);
     assert.deepEqual(layoutOutfit(two.worn, { catalog: acc, anatomy: ANATOMY }).clashes, []);
+    // one accessory and room for three: it is worn once (accessories never clash, so only the no-repeat rule stops it)
+    const one = rollOutfit({ catalog: { ...acc, garments: { belt: CORE.garments.belt } }, anatomy: ANATOMY, style: 'anything_goes', seed: 1, template: [{ id: 'a', categories: ['accessories'], chance: 100, count: 3 }] });
+    assert.deepEqual(one.worn.map(w => w.id), ['belt']);
+    // a slot whose zones are already covered draws nothing from the random source
+    const counting = () => { let n = 0; const base = seededRng(4); return { rng: () => { n++; return base(); }, n: () => n }; };
+    const shirtOnly = { ...CORE, garments: { shirt: CORE.garments.shirt } };
+    const c1 = counting(), c2 = counting();
+    rollOutfit({ catalog: shirtOnly, anatomy: ANATOMY, style: 'anything_goes', rng: c1.rng, template: [{ id: 'a', categories: ['tops'], fills: ['chest'], chance: 100 }] });
+    rollOutfit({ catalog: shirtOnly, anatomy: ANATOMY, style: 'anything_goes', rng: c2.rng, template: [{ id: 'a', categories: ['tops'], fills: ['chest'], chance: 100 }, { id: 'b', categories: ['tops'], fills: ['chest'], chance: 100 }] });
+    assert.equal(c2.n(), c1.n());
 });
 
 test('roller: a non-humanoid anatomy gets only garments that fit it, and only its own zones are required', () => {
@@ -511,6 +521,9 @@ test('roller colours: plain undergarments, natural leather, material colour list
         const m = rollOutfit({ catalog: cat, anatomy: ANATOMY, palette: { tags: ['monochrome'], base: ['black'] }, style: 'anything_goes', seed: 'a' + i, template: tpl });
         assert.deepEqual(m.worn.map(w => w.color), ['black', 'black']);
     }
+    let same = 0;
+    for (let i = 0; i < 20; i++) { const m = rollOutfit({ catalog: cat, anatomy: ANATOMY, palette: { tags: ['monochrome'], base: ['black', 'grey'] }, style: 'anything_goes', seed: 'mo' + i, template: tpl }); if (m.worn[0].color === m.worn[1].color) same++; }
+    assert.ok(same > 0, 'a monochrome palette does not force adjacent layers apart');
     // an accent is used sometimes, never twice
     let used = 0;
     const acc = { tags: [], base: ['black'], accent: ['gold'] };
