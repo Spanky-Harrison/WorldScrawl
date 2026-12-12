@@ -307,10 +307,16 @@ export function rollOutfit({ catalog, anatomy, kind = 'human', style = 'default'
         if (gid) { place(gid, 'modesty'); continue; }
         const fb = fallbackFor(st, an, z);
         const fg = fb && isObj(garments[fb.garment]) && fitsAnatomy(garments[fb.garment], an) ? fb.garment : null;
-        const got = fg ? place(fg, 'fallback') : null;
+        let got = fg ? place(fg, 'fallback') : null;
+        if (fg && !got) { // the floor wins: what holds the fallback's layer on its zones comes off (sandals give way to shoes)
+            const g = garments[fg], cv = coversOf(g), want = Array.isArray(g.occupies) ? g.occupies : strs(g.layers).slice(0, 1);
+            const off = placed.filter(p => p.layers.some(l => want.includes(l)) && [...p.covers].some(x => cv.has(x)));
+            for (const p of off) { placed.splice(placed.indexOf(p), 1); notes.push('took off ' + p.gid + ' for the ' + fg + ' fallback'); }
+            got = place(fg, 'fallback');
+        }
         if (got) { got.fixed = fb; got.opaque = true; fallbacks.push(z); notes.push('fallback for ' + z + ': ' + fg); continue; }
         uncovered.push(z);
-        notes.push('nothing could cover ' + z + (fb ? ' (the fallback "' + fb.garment + '" ' + (fg ? 'clashes' : 'is not in the catalog or does not fit') + ')' : ' (no fallback)'));
+        notes.push('nothing could cover ' + z + (fb ? ' (the fallback "' + fb.garment + '" ' + 'is not in the catalog or does not fit' + ')' : ' (no fallback)'));
     }
 
     // Materials, then colors from the palette (§7.11).
