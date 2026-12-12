@@ -227,15 +227,20 @@ async function panelFor({ server }, { id = 'hesk', mode = '.cast-saveas', split 
 /** Every element whose whole text is a stringified nothing: what a null child becomes under a native append. */
 const nothings = root => { const out = []; const walk = n => { for (const c of n.children ?? []) { if (!c.children.length && /^(null|undefined|false)$/.test(c.textContent.trim())) out.push(c.tag + '.' + c.className); walk(c); } }; walk(root); return out; };
 
-for (const [name, opts] of [['Save as new', { mode: '.cast-saveas' }], ['New person', { id: null }], ['Edit in this chat', { mode: '.cast-edit' }]]) {
+for (const [name, opts] of [['Save as new', { mode: '.cast-saveas' }], ['New person', { id: null }], ['Edit in this chat', { mode: '.cast-edit' }], ['Edit schedule in this chat', { mode: '.cast-editsched' }], ['Edit outfit in this chat', { mode: '.cast-editoutfit' }]]) {
     test(`no literal "null" child anywhere in the Cast editor (${name}), before and after adding rows`, async () => {
         const { panel } = await panelFor(world(), opts);
         assert.ok(panel.el.querySelector('.castform'), 'the form is open');
         assert.deepEqual(nothings(panel.el), []);
         for (const add of ['.cf-addfeatures', '.cf-addmarks', '.cf-addworn', '.cf-addcarried', '.cf-addrelations', '.cf-addsecrets', '.cf-addfacts', '.cf-addsched']) panel.el.querySelectorAll(add)[0]?.click();
         assert.deepEqual(nothings(panel.el), []);
-        assert.equal(/null/.test(panel.el.querySelector('.cf-row[data-field="facts"]').textContent), false, 'the Facts section');
-        assert.equal(/null|undefined/.test(panel.el.querySelector('.cf-row[data-field="worn"]').textContent), false, 'the Worn section');
+        // LD-23: Edit has Facts and no Worn, Edit outfit has Worn and no Facts, Edit schedule has neither; the cast file forms have both.
+        const facts = panel.el.querySelector('.cf-row[data-field="facts"]'), worn = panel.el.querySelector('.cf-row[data-field="worn"]');
+        const want = { '.cast-edit': [true, false], '.cast-editsched': [false, false], '.cast-editoutfit': [false, true] }[opts.mode] ?? [true, true];
+        assert.deepEqual([!!facts, !!worn], want, 'which sections this form has');
+        if (facts) assert.equal(/null/.test(facts.textContent), false, 'the Facts section');
+        if (worn) assert.equal(/null|undefined/.test(worn.textContent), false, 'the Worn section');
+        if (opts.mode === '.cast-editsched') assert.ok(panel.el.querySelectorAll('.cf-sched').length > 0, 'the schedule rows');
     });
 }
 

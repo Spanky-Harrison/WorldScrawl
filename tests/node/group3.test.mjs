@@ -202,7 +202,7 @@ test('where slot: on the map the chooser (labelled Name - id) and no off-map box
         const p = panelFor(server, { outline: outlineOf(server), play, chatAt: at, chatEdit: async (id, stamps) => { stamped.push(...stamps); return { ok: true, count: stamps.length, msg: 0 }; } });
         await p.panel.refresh();
         p.panel.selectId('hesk', 'resolved');
-        if (mode === 'base') p.panel.el.querySelectorAll('.cast-saveas')[0].click(); else p.panel.el.querySelectorAll('.cast-edit')[0].click();
+        if (mode === 'base') p.panel.el.querySelectorAll('.cast-saveas')[0].click(); else p.panel.el.querySelectorAll('.cast-editsched')[0].click();
         const row = () => rowsOf(p.panel)[0];
         assert.ok(row().querySelectorAll('.wspick').length === 1, `${mode}: the chooser on the map`);
         assert.match(row().querySelectorAll('.wspick-value')[0].textContent, / - riverton:drowned_rat\/common_room$/);
@@ -523,7 +523,7 @@ test('LD-7 M1 grid edit (the only edit route for a kept schedule): the Cast pane
     const p = chatPanel({ c, server, outline: outlineOf(server) });
     await p.panel.refresh();
     p.panel.selectId('hesk', 'resolved');
-    click(p.panel.el.querySelectorAll('.cast-edit')[0]);
+    click(p.panel.el.querySelectorAll('.cast-editsched')[0]);
     p.picks.push(STORE);
     click(rowsOf(p.panel)[0].querySelectorAll('.wspick-choose')[0]); await flush(10);
     click(p.panel.el.querySelectorAll('.cast-save')[0]);
@@ -553,7 +553,7 @@ test('chat editor: an area chip, a second area and Nowhere in the chat form give
     const p = chatPanel({ c, server, outline: outlineOf(server) });
     await p.panel.refresh();
     p.panel.selectId('hesk', 'resolved');
-    click(p.panel.el.querySelectorAll('.cast-edit')[0]);
+    click(p.panel.el.querySelectorAll('.cast-editsched')[0]);
     assert.ok(rowsOf(p.panel).length >= 5);
     // Untouched: Nothing changed, no Confirm.
     click(p.panel.el.querySelectorAll('.cast-save')[0]);
@@ -588,7 +588,7 @@ test('a room made in play: in the chat form it is a plain room chip with no warn
     const outline = outlineOf(server, { nook: true });
     // Chat mode.
     const cp = chatPanel({ c, server, outline, picks: [[NOOK]] });
-    await cp.panel.refresh(); cp.panel.selectId('hesk', 'resolved'); click(cp.panel.el.querySelectorAll('.cast-edit')[0]);
+    await cp.panel.refresh(); cp.panel.selectId('hesk', 'resolved'); click(cp.panel.el.querySelectorAll('.cast-editsched')[0]);
     const idx = rowsOf(cp.panel).findIndex(r => r.querySelectorAll('.cf-chip').some(ch => ch.querySelectorAll('.cf-chiplabel')[0].textContent.endsWith(` - ${RAT}`)));
     click(rowsOf(cp.panel)[idx].querySelectorAll('.cf-addplace')[0]); await flush(10);
     const chip = chipsIn(cp.panel, idx).at(-1);
@@ -646,7 +646,7 @@ test('Remember with an area job -> Approve -> the chat editor shows the work blo
     c.chat[1].extra.worldscrawl_location = FORGE;
     await p.panel.refresh();
     p.panel.selectId(id, 'resolved');
-    click(p.panel.el.querySelectorAll('.cast-edit')[0]);
+    click(p.panel.el.querySelectorAll('.cast-editsched')[0]);
     const work = rowsOf(p.panel).filter(r => r.className.includes('cf-might') && r.querySelectorAll('.cf-importance')[0].value === 'high');
     assert.equal(work.length, 2, 'two work blocks');
     for (const r of work) {
