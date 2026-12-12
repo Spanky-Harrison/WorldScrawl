@@ -1,15 +1,134 @@
 {
-  "white": {},
-  "black": {},
-  "brown": {},
-  "grey": {},
-  "gray": {},
-  "red": {},
-  "green": {},
-  "blue": {},
-  "yellow": {},
-  "undyed": {},
+  "white": {
+    "tags": [
+      "cost:common",
+      "family:natural"
+    ]
+  },
+  "black": {
+    "tags": [
+      "cost:common",
+      "family:dark"
+    ]
+  },
+  "brown": {
+    "tags": [
+      "cost:cheap",
+      "family:earth"
+    ]
+  },
+  "grey": {
+    "tags": [
+      "cost:cheap",
+      "family:earth"
+    ]
+  },
+  "gray": {
+    "tags": [
+      "cost:cheap",
+      "family:earth"
+    ]
+  },
+  "red": {
+    "tags": [
+      "cost:common",
+      "family:bright"
+    ]
+  },
+  "green": {
+    "tags": [
+      "cost:common",
+      "family:bright"
+    ]
+  },
+  "blue": {
+    "tags": [
+      "cost:common",
+      "family:bright"
+    ]
+  },
+  "yellow": {
+    "tags": [
+      "cost:common",
+      "family:bright"
+    ]
+  },
+  "undyed": {
+    "tags": [
+      "cost:cheap",
+      "family:natural"
+    ]
+  },
   "octarine": {
-    "about": "the eighth colour, a fluorescent greenish-yellow purple only wizards can see"
+    "about": "the eighth colour, a fluorescent greenish-yellow purple only wizards can see",
+    "tags": [
+      "cost:luxury",
+      "family:bright"
+    ]
+  },
+  "oatmeal": {
+    "tags": [
+      "cost:cheap",
+      "family:natural"
+    ]
+  },
+  "tan": {
+    "tags": [
+      "cost:cheap",
+      "family:earth"
+    ]
+  },
+  "russet": {
+    "tags": [
+      "cost:cheap",
+      "family:earth"
+    ]
+  },
+  "madder_red": {
+    "name": "madder red",
+    "tags": [
+      "cost:common",
+      "family:bright"
+    ]
+  },
+  "woad_blue": {
+    "name": "woad blue",
+    "tags": [
+      "cost:common",
+      "family:bright"
+    ]
+  },
+  "crimson": {
+    "tags": [
+      "cost:dear",
+      "family:bright"
+    ]
+  },
+  "deep_green": {
+    "name": "deep green",
+    "tags": [
+      "cost:dear",
+      "family:dark"
+    ]
+  },
+  "midnight_blue": {
+    "name": "midnight blue",
+    "tags": [
+      "cost:dear",
+      "family:dark"
+    ]
+  },
+  "gold": {
+    "tags": [
+      "cost:luxury",
+      "family:metal"
+    ]
+  },
+  "tyrian": {
+    "name": "Tyrian purple",
+    "tags": [
+      "cost:luxury",
+      "class:royal"
+    ]
   }
 }

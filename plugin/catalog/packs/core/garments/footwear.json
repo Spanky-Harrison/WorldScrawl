@@ -9,7 +9,10 @@
       "outer"
     ],
     "tags": [
-      "warm"
+      "warm",
+      "climate:hot",
+      "formality:everyday",
+      "cost:cheap"
     ]
   },
   "boots": {
@@ -28,7 +31,34 @@
       "outer"
     ],
     "tags": [
-      "travel"
+      "travel",
+      "climate:cold",
+      "climate:wet",
+      "formality:work",
+      "role:guard",
+      "role:soldier",
+      "role:farmer"
+    ]
+  },
+  "shoes": {
+    "name": "shoes",
+    "aliases": [
+      "shoe"
+    ],
+    "covers": [
+      "foot_l",
+      "foot_r",
+      "toe_l",
+      "toe_r"
+    ],
+    "layers": [
+      "outer"
+    ],
+    "tags": [
+      "plain",
+      "formality:everyday",
+      "formality:work",
+      "cost:common"
     ]
   }
 }

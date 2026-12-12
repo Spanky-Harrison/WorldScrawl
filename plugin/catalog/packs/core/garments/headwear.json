@@ -10,6 +10,9 @@
     "layers": [
       "outer"
     ],
-    "tags": []
+    "tags": [
+      "formality:everyday",
+      "role:sailor"
+    ]
   }
 }

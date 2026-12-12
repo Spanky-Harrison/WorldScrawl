@@ -12,7 +12,9 @@ import { inheritNotes, moveNames } from './movenotes.mjs';
 import { editContext, outline, aiContext } from './editctx.mjs';
 import { resolvePosition, relocateMap } from './position.mjs';
 import { ANATOMY } from './anatomy.mjs';
-import { loadCatalog } from './catalog.mjs';
+import { CatalogError, checkCustomGarment, deleteGarment, loadCatalog, saveGarment, worldCatalogFiles } from './catalog.mjs';
+import { LAYERS, TIGHTNESS, TRANSPARENCY } from './shared/outfit.mjs';
+import { CLASS_ORDER, TAG_FACETS, outfitSeed, rollOutfit, styleOf } from './shared/outfit-roller.mjs';
 import { castFiles, deleteCastNpc, loadCast, saveCastNpc, worldPlaces, writeCastNpc } from './cast.mjs';
 import { nearIndexFrom } from './npc.mjs';
 import { GREGORIAN, advanceStart, checkCalendar, checkStart, dateAt, shortDate } from './shared/calendar.mjs';
@@ -32,7 +34,7 @@ export class HttpError extends Error {
 export function map_version(root) {
     const h = crypto.createHash('sha256');
     const elsewhere = path.join(root, 'elsewhere.json');
-    for (const p of [path.join(root, 'world.json'), ...(isFile(elsewhere) ? [elsewhere] : []), ...regionFiles(root), ...castFiles(root)]) {
+    for (const p of [path.join(root, 'world.json'), ...(isFile(elsewhere) ? [elsewhere] : []), ...regionFiles(root), ...castFiles(root), ...worldCatalogFiles(root)]) {
         h.update(Buffer.from(path.basename(p), 'utf8'));
         h.update(fs.readFileSync(p));
     }
@@ -80,7 +82,8 @@ class LoadedWorld {
             try { this.knowledge = clean_knowledge(JSON.parse(fs.readFileSync(kf, 'utf8')), this.world); } catch (e) { log.warning(`world ${wid}: ignoring knowledge.json (${e.message})`); }
         }
         this.catalog = loadCatalog(root, { worldJson: this.raw[0] }); // the packs world.json names (M3a); problems are listed, never fatal
-        for (const p of this.catalog.problems) log.warning(`world ${wid}: ${p}`);
+        for (const p of [...this.catalog.problems, ...this.catalog.warnings]) log.warning(`world ${wid}: ${p}`);
+        this.outfitStyle = styleOf(this.raw[0]); // world.json "outfit_style" (M3b): the modesty floor of rolled outfits
         this.cast = loadCast(root, this.world); // bad cast files are listed, never fatal
         for (const p of this.cast.problems) log.warning(`world ${wid}: ${p}`);
     }
@@ -133,6 +136,23 @@ function field(body, key, kind, dflt) {
         }
     }
 }
+/** The catalog as GET /catalog returns it: the merged entries, where each garment came from, the world's style, and the rule
+ *  lists the garment wizard offers (layers, transparency, tightness, tag facets, class order). */
+function catalogInfo(lw) {
+    const d = lw.catalog.data;
+    return { world: lw.id, packs: d.packs, garments: d.garments, categories: d.categories, sources: d.sources, materials: d.materials, colors: d.colors,
+        palettes: d.palettes, styles: d.styles, outfit_style: lw.outfitStyle, anatomy: ANATOMY, layers: LAYERS, transparency: TRANSPARENCY, tightness: TIGHTNESS,
+        facets: TAG_FACETS, class_order: CLASS_ORDER, problems: lw.catalog.problems, warnings: lw.catalog.warnings, map_version: lw.version };
+}
+/** {id, category, garment, original} from a save or check body. */
+function garmentReq(body) {
+    const id = field(body, 'id', 'str');
+    const category = field(body, 'category', 'str');
+    if (!isObj(body.garment)) bad('garment', 'Input should be a valid dictionary', body.garment ?? null);
+    const original = typeof body.original === 'string' && body.original ? body.original : null;
+    return { id, category, garment: body.garment, original };
+}
+const catalogHttp = e => (e instanceof CatalogError ? new HttpError(e.status, { error: e.error, problems: e.problems }) : e);
 const nowOf = body => (isObj(body) && typeof body.now === 'number' && Number.isFinite(body.now) ? body.now : null);
 const needBody = body => { if (!isObj(body)) bad(null, body === undefined ? 'Field required' : 'Input should be a valid dictionary', body ?? null); return body; };
 
@@ -366,6 +386,48 @@ export function createServer({ worldDir = null, worldsDir = null, env = process.
             const fresh = new LoadedWorld(lw.id, lw.root);
             worlds.set(lw.id, fresh);
             return { ok: true, file: gone.file, map_version: fresh.version };
+        },
+        // The garment catalog (LD-7 M3b slice 1): the merged catalog, and custom garments saved to the world's own catalog
+        // (worlds/<w>/catalog/garments/<category>.json). The Tools-menu garment wizard (slice 2) and off-screen redressing
+        // (slice 3) call these. Problems come back as {detail: {error, problems}}: 422 invalid, 409 taken, 404 missing.
+        'GET /catalog': ({ q }) => catalogInfo(get_world(q('world'))),
+        'POST /catalog/check': ({ q, body }) => {
+            needBody(body);
+            const lw = get_world(q('world'));
+            const problems = checkCustomGarment(lw.catalog.data, garmentReq(body));
+            return { ok: !problems.length, problems };
+        },
+        'POST /catalog/save': ({ q, body }) => {
+            needBody(body);
+            const lw = get_world(q('world'));
+            let saved;
+            try { saved = saveGarment(lw.root, lw.catalog.data, { ...garmentReq(body), update: body.update === true, override: body.override === true }); } catch (e) { throw catalogHttp(e); }
+            const fresh = new LoadedWorld(lw.id, lw.root);
+            worlds.set(lw.id, fresh);
+            return { ok: true, ...saved, source: fresh.catalog.data.sources[saved.id] ?? null, map_version: fresh.version };
+        },
+        'POST /catalog/delete': ({ q, body }) => {
+            needBody(body);
+            const lw = get_world(q('world'));
+            let gone;
+            try { gone = deleteGarment(lw.root, typeof body.id === 'string' ? body.id : ''); } catch (e) { throw catalogHttp(e); }
+            const fresh = new LoadedWorld(lw.id, lw.root);
+            worlds.set(lw.id, fresh);
+            return { ok: true, ...gone, restored: fresh.catalog.data.sources[gone.id] ?? null, map_version: fresh.version };
+        },
+        'POST /catalog/roll': ({ q, body }) => {
+            needBody(body);
+            const lw = get_world(q('world'));
+            const tags = [...field(body, 'tags', 'strs', []), ...(Array.isArray(lw.raw[0].outfit_tags) ? lw.raw[0].outfit_tags.filter(t => typeof t === 'string') : [])];
+            const style = field(body, 'style', 'str?', null) ?? lw.outfitStyle;
+            const palette = has(body, 'palette') ? (body.palette === false ? false : field(body, 'palette', 'str?', null)) : null;
+            const rerolls = field(body, 'rerolls', [0, 1e6], 0);
+            const npcId = field(body, 'npc', 'str?', null);
+            const seed = has(body, 'seed') && body.seed !== null ? String(field(body, 'seed', 'str')) : outfitSeed(lw.id, npcId ?? '', rerolls);
+            if (typeof style === 'string' && !lw.catalog.data.styles[style]) throw new HttpError(422, { error: 'unknown_style', problems: ['no style preset "' + style + '" (' + Object.keys(lw.catalog.data.styles).join(', ') + ')'] });
+            if (typeof palette === 'string' && !lw.catalog.data.palettes[palette]) throw new HttpError(422, { error: 'unknown_palette', problems: ['no palette "' + palette + '"'] });
+            const out = rollOutfit({ catalog: lw.catalog.data, anatomy: ANATOMY, kind: field(body, 'kind', 'str?', null) ?? 'human', style, tags, exclude: field(body, 'exclude', 'strs', []), palette, seed });
+            return { ok: true, world: lw.id, rerolls, ...out };
         },
         'GET /start': ({ q }) => { const w = get_world(q('world')).world; return w.to_dict(w.get(w.start)); },
         'GET /rooms': ({ q }) => {

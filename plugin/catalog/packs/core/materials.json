@@ -1,21 +1,145 @@
 {
-  "linen": {},
-  "wool": {},
-  "leather": {},
-  "silk": {},
-  "steel": {},
+  "linen": {
+    "tags": [
+      "cost:common",
+      "climate:hot",
+      "climate:temperate"
+    ],
+    "categories": [
+      "underwear",
+      "tops",
+      "dresses",
+      "legwear",
+      "outerwear",
+      "drapes",
+      "headwear"
+    ]
+  },
+  "wool": {
+    "tags": [
+      "cost:common",
+      "climate:cold",
+      "climate:temperate"
+    ],
+    "categories": [
+      "tops",
+      "dresses",
+      "legwear",
+      "outerwear",
+      "drapes",
+      "headwear"
+    ]
+  },
+  "homespun": {
+    "about": "coarse undyed cloth woven at home",
+    "tags": [
+      "cost:cheap",
+      "class:peasant",
+      "class:destitute"
+    ],
+    "categories": [
+      "tops",
+      "dresses",
+      "legwear",
+      "outerwear",
+      "drapes"
+    ],
+    "colors": [
+      "undyed",
+      "oatmeal",
+      "brown",
+      "grey"
+    ]
+  },
+  "leather": {
+    "tags": [
+      "cost:common",
+      "work"
+    ],
+    "categories": [
+      "footwear",
+      "accessories",
+      "outerwear",
+      "headwear"
+    ],
+    "natural": [
+      "tan",
+      "brown",
+      "black"
+    ]
+  },
+  "silk": {
+    "tags": [
+      "cost:luxury",
+      "class:noble",
+      "climate:hot"
+    ],
+    "categories": [
+      "underwear",
+      "tops",
+      "dresses",
+      "drapes",
+      "headwear",
+      "accessories"
+    ]
+  },
+  "steel": {
+    "tags": [
+      "cost:dear",
+      "armour"
+    ],
+    "categories": [
+      "armour"
+    ],
+    "natural": [
+      "grey"
+    ],
+    "colors": [
+      "grey",
+      "black"
+    ]
+  },
   "lace": {
-    "transparency": "translucent"
+    "transparency": "translucent",
+    "tags": [
+      "cost:dear",
+      "style:revealing"
+    ],
+    "categories": [
+      "underwear",
+      "tops",
+      "dresses",
+      "drapes"
+    ]
   },
   "gauze": {
-    "transparency": "sheer"
+    "transparency": "sheer",
+    "tags": [
+      "cost:common",
+      "climate:hot"
+    ],
+    "categories": [
+      "drapes",
+      "headwear"
+    ]
   },
   "chiffon": {
-    "transparency": "sheer"
+    "transparency": "sheer",
+    "tags": [
+      "cost:dear",
+      "style:revealing"
+    ],
+    "categories": [
+      "dresses",
+      "drapes"
+    ]
   },
   "star_cloth": {
-    "name": "star cloth",
+    "name": "starcloth",
     "about": "silvery fabric woven from fallen-star thread; faintly glows",
-    "transparency": "translucent"
+    "transparency": "translucent",
+    "tags": [
+      "cost:luxury"
+    ]
   }
 }

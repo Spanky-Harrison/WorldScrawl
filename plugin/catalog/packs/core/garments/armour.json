@@ -22,7 +22,12 @@
     ],
     "tightness": "obscuring",
     "tags": [
-      "armour"
+      "armour",
+      "uniform",
+      "role:guard",
+      "role:soldier",
+      "formality:work",
+      "cost:dear"
     ]
   },
   "power_armour": {
@@ -93,7 +98,10 @@
     "gait": "moves with a heavy servo whine",
     "tags": [
       "armour",
-      "sci-fi"
+      "uniform",
+      "role:soldier",
+      "genre:sci-fi",
+      "cost:luxury"
     ]
   }
 }
