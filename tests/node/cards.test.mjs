@@ -119,11 +119,11 @@ test('both reference cards are the same shared card: one skeleton, the canonical
     doc = draw([0]);
     const person = doc.querySelector('.worldscrawl_npcpending');
     assert.ok(person.className.includes('worldscrawl_card') && person.className.includes('worldscrawl_card_person'));
-    assert.deepEqual(sub(skeleton(person), ['waiting', 'title', 'summary', 'notes', 'panel', 'editor', 'row']), ['waiting', 'title', 'summary', 'notes', 'panel', 'row']);
+    assert.deepEqual(sub(skeleton(person), ['waiting', 'title', 'summary', 'notes', 'panel', 'editor', 'row']), ['waiting', 'title', 'summary', 'panel', 'row']); // LD-12: an engine-composed person change has no scope note
     assert.deepEqual(btns(person), ['Check again', 'Edit', 'Make it a full rewrite', 'Approve', 'Discard']);
     byText(person, 'Edit').click();
     const pOpen = draw([0]).querySelector('.worldscrawl_npcpending');
-    assert.deepEqual(sub(skeleton(pOpen), ['waiting', 'title', 'summary', 'notes', 'panel', 'editor', 'row']), ['waiting', 'title', 'summary', 'notes', 'panel', 'editor', 'row']);
+    assert.deepEqual(sub(skeleton(pOpen), ['waiting', 'title', 'summary', 'notes', 'panel', 'editor', 'row']), ['waiting', 'title', 'summary', 'panel', 'editor', 'row']);
     assert.deepEqual(btns(pOpen), ['Check again', 'Close editor', 'Make it a full rewrite', 'Rewrite with this', 'Approve edited', 'Discard']);
     // Same editor classes on both cards.
     assert.ok(pOpen.querySelector('.worldscrawl_card_editor .worldscrawl_card_intent'));
