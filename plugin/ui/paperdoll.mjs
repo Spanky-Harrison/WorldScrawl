@@ -119,7 +119,7 @@ export function paperDoll(doc, { anatomy, value = [], onChange = () => {}, symme
         const on = new Set(list);
         for (const [z, els] of shapesByZone) for (const el of els) { el.classList.toggle('on', on.has(z)); el.setAttribute('aria-pressed', on.has(z) ? 'true' : 'false'); }
         for (const [id, b] of regionBtns) {
-            const zs = regionHeadings(anatomy).find(r => r.id === id)?.zones ?? [];
+            const zs = (regionHeadings(anatomy).find(r => r.id === id)?.zones ?? []).filter(can); // only the zones this picker can pick
             const n = zs.filter(z => on.has(z)).length;
             b.classList.toggle('on', n > 0 && n === zs.length);
             b.classList.toggle('some', n > 0 && n < zs.length);
@@ -154,7 +154,7 @@ export function paperDoll(doc, { anatomy, value = [], onChange = () => {}, symme
     if (multi && !inspect) for (const r of regionHeadings(anatomy)) {
         if (allowed && !r.zones.some(can)) continue;
         const b = mk('button', { type: 'button', class: 'crumb pd-region', 'data-region': r.id, title: `Pick or clear every ${r.label.toLowerCase()} zone` }, r.label);
-        b.addEventListener('click', ev => { ev?.stopPropagation?.(); commit(toggleRegion(anatomy, list, r.id)); });
+        b.addEventListener('click', ev => { ev?.stopPropagation?.(); commit(toggleRegion(anatomy, list, r.id, can)); });
         regionBtns.set(r.id, b); regionRow.append(b);
     }
     const symBox = mk('input', { type: 'checkbox', class: 'pd-sym' });
@@ -166,7 +166,7 @@ export function paperDoll(doc, { anatomy, value = [], onChange = () => {}, symme
     const zoneList = mk('div', { class: 'pd-zonelist' });
     if (!humanoid) for (const r of anatomy?.regions ?? []) {
         zoneList.append(mk('div', { class: 'pd-zonegroup' }, mk('b', {}, r.label), ...r.zones.map(z => {
-            const b = mk('button', { type: 'button', class: 'crumb pd-zone', 'data-zone': z.id, 'aria-pressed': 'false' }, z.label);
+            const b = mk('button', { type: 'button', class: can(z.id) ? 'crumb pd-zone' : 'crumb pd-zone pd-na', 'data-zone': z.id, 'aria-pressed': 'false', ...(can(z.id) ? {} : { 'aria-disabled': 'true' }) }, z.label);
             b.addEventListener('click', ev => { ev?.stopPropagation?.(); pickZone(z.id); });
             (shapesByZone.get(z.id) ?? shapesByZone.set(z.id, []).get(z.id)).push(b);
             return b;

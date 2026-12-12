@@ -1029,7 +1029,11 @@ export function npcPlayState(chat, cast, env) {
                 extra.candidate = s.candidate ? s.candidate.phase : '';
                 extra.candidateToken = s.candidate?.token || '';
                 if (s.type === 'npc_baseline' || s.committed?.kind === 'baseline') extra.baseField = s.committed?.field || 'body';
-                if (s.candidate?.phase === 'review') extra.diffs = reviewFields(s.candidate, { all: true });
+                if (s.candidate?.phase === 'review') {
+                    extra.diffs = reviewFields(s.candidate, { all: true });
+                    // LD-12: the same summary lines the chat card shows ("Hesk: hair changed (for 2h)"), not "appearance proposal"
+                    if (s.candidate.lastingPreview && s.candidate.livePreview) extra.reviewLines = reviewSummary(s.candidate, last.get(s.id)?.name ?? s.record?.name ?? s.id, reviewFields(s.candidate));
+                }
                 const sc = s.candidate ?? s.committed;
                 if (sc && sc.kind !== 'baseline' && s.kind !== 'baseline') extra.scopeLevel = sc.scope === 'heavy' ? 'heavy' : 'light', extra.scope = `${sc.scope === 'heavy' ? 'full rewrite' : 'light touch'}${sc.why ? `: ${sc.why}` : ''}`;
             }

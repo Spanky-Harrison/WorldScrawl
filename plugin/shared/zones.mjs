@@ -61,12 +61,14 @@ export function toggleZone(anatomy, list, zone, { symmetrical = false } = {}) {
 }
 
 /** Toggle a whole region heading: all its zones on unless they all already are. */
-export function toggleRegion(anatomy, list, regionId) {
+export function toggleRegion(anatomy, list, regionId, can = null) {
     const region = anatomy?.regions.find(r => r.id === regionId);
     if (!region) return normalizeZones(anatomy, list);
     const cur = new Set(Array.isArray(list) ? list : []);
-    const all = region.zones.every(z => cur.has(z.id));
-    for (const z of region.zones) { if (all) cur.delete(z.id); else cur.add(z.id); }
+    // `can`: only these zones count (a picker limited to some zones: a second click clears the zones it could pick, never waits on ones it cannot)
+    const zones = typeof can === 'function' ? region.zones.filter(z => can(z.id)) : region.zones;
+    const all = zones.length > 0 && zones.every(z => cur.has(z.id));
+    for (const z of zones) { if (all) cur.delete(z.id); else cur.add(z.id); }
     return normalizeZones(anatomy, [...cur]);
 }
 

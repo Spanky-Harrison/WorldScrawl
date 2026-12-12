@@ -20,9 +20,13 @@ import { renderCard, cardButton, noticeRow } from './card.mjs';
 import { openCardEditor, closeCardEditor, editorOpen, editorValues } from './cardedit.mjs';
 
 const s = v => (typeof v === 'string' ? v.trim() : '');
+/** The mouseover on a fact's core box: what a core fact is, as the narrator feed treats it (npc-design.md, Feeding tiers). */
+export const CORE_HELP = "Core fact: an essential fact about this person. Core facts are kept short (240 characters in all) and are not added again when a [lore] request names them; the non-core facts are the extras that [lore] pulls in. Every fact, core or not, is fed when they are the focus.";
 
 export function castPanel(doc, io) {
-    const $ = (tag, attrs = {}, ...kids) => { const e = doc.createElement(tag); for (const [k, v] of Object.entries(attrs)) { if (k === 'class') e.className = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (v !== false && v !== null && v !== undefined) e.setAttribute(k, v === true ? '' : v); } e.append(...kids.flat().filter(x => x !== null && x !== undefined && x !== false)); return e; };
+    // Native append/replaceChildren write a null, undefined or false child as the text "null": every child list goes through `kept` first.
+    const kept = (...xs) => xs.flat().filter(x => x !== null && x !== undefined && x !== false);
+    const $ = (tag, attrs = {}, ...kids) => { const e = doc.createElement(tag); for (const [k, v] of Object.entries(attrs)) { if (k === 'class') e.className = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (v !== false && v !== null && v !== undefined) e.setAttribute(k, v === true ? '' : v); } e.append(...kept(kids)); return e; };
     let data = null, outline = null, rows = [], selKey = null, tab = 'resolved', editing = null, view = 'people', narrSel = null;
     const drafts = new Map(); // personKey:mode -> {f, seed, el}. Closing a tab keeps the draft; Cancel drops it.
     const filt = { q: '', place: '', status: '', disposition: '' };
@@ -184,7 +188,7 @@ export function castPanel(doc, io) {
         const app = cardAppearance(r.rec, r.play);
         const landedLooks = ['Looks', app.looks];
         const card = resolvedCard(r.rec, r.play).map(row => row.key === 'Looks' && row.landed ? { ...row, value: landedLooks[1] } : row);
-        pane.append(...[sourcedTable(card), appearanceRetry(r.play), ...scheduleBlock(r)].filter(Boolean)); // native append writes null as "null"
+        pane.append(...kept(sourcedTable(card), appearanceRetry(r.play), ...scheduleBlock(r)));
     }
     function paintEffective(box, play, rec) {
         if (!play) { box.hidden = true; box.replaceChildren(); return; }
@@ -192,10 +196,10 @@ export function castPanel(doc, io) {
         const app = cardAppearance(rec, play);
         const pending = play.appearanceHow === 'pending';
         const line = (label, text) => $('div', {}, $('b', {}, label), ' ', pending ? 'pending rewrite' : (text || '—'), label === 'Looks' && play.staleGist && !pending ? $('span', { class: 'cast-stale' }, ' stale') : null);
-        box.replaceChildren(...[$('b', {}, 'Narrator now (read-only)'), line('Looks', app.looks), line('Notes', app.body), line('Outfit', app.outfit),
+        box.replaceChildren(...kept($('b', {}, 'Narrator now (read-only)'), line('Looks', app.looks), line('Notes', app.body), line('Outfit', app.outfit),
             pending ? $('div', { class: 'cast-pending' }, 'pending rewrite — not narrator text yet') : null,
             appearanceRetry(play),
-            play.staleGist && !pending ? $('button', { type: 'button', class: 'crumb cast-rewrite-gist', onclick: () => io.rewriteGist?.({ id: play.id }) }, 'Rewrite gist') : null].filter(Boolean)); // native replaceChildren writes null as "null"
+            play.staleGist && !pending ? $('button', { type: 'button', class: 'crumb cast-rewrite-gist', onclick: () => io.rewriteGist?.({ id: play.id }) }, 'Rewrite gist') : null));
     }
     function permanentBox(r) {
         const founds = r.play ? activeFounds(r.play) : [];
@@ -399,13 +403,16 @@ export function castPanel(doc, io) {
         const rowList = (key, cols, blank, addLabel) => {
             const box = $('div', { class: `cf-rows cf-${key}` });
             const cell = (r, c) => {
-                if (c.kind === 'check') { const cb = $('input', { type: 'checkbox', class: `cf-${key}-${c.k}` }); cb.checked = !!r[c.k]; cb.addEventListener('change', () => { r[c.k] = cb.checked; check(); }); return $('label', { class: 'cf-check' }, cb, ` ${c.label}`); }
+                if (c.kind === 'check') { const cb = $('input', { type: 'checkbox', class: `cf-${key}-${c.k}`, title: c.title ?? '' }); cb.checked = !!r[c.k]; cb.addEventListener('change', () => { r[c.k] = cb.checked; check(); }); return $('label', { class: 'cf-check', title: c.title ?? '' }, cb, ` ${c.label}`); }
                 if (c.kind === 'select') { const e = $('select', { class: `pf-input cf-${key}-${c.k}` }, ...c.options.map(o => $('option', { value: o }, o || c.blank))); e.value = r[c.k] ?? ''; e.addEventListener('change', () => { r[c.k] = e.value; check(); }); return e; }
                 if (c.kind === 'zones') return zonesCell(r, c, key);
                 const i = $('input', { type: 'text', class: `pf-input cf-${key}-${c.k}`, placeholder: c.ph ?? '', title: c.title ?? c.ph ?? '' }); i.value = r[c.k] ?? ''; i.addEventListener('input', () => { c.onEdit?.(r, i.value); r[c.k] = i.value; check(); }); return i;
             };
-            const draw = () => box.replaceChildren(...(f[key] ?? []).map((r, i) => $('div', { class: `cf-item cf-${key}row`, 'data-i': i }, ...cols.map(c => cell(r, c)),
-                $('button', { type: 'button', class: 'pf-x', title: 'Remove', onclick: () => { f[key].splice(i, 1); draw(); check(); } }, '✕'), ...cols.map(c => err(`${key}.${i}.${c.k}`)))),
+            // One line per entry: the ✕ leads, then any checkbox (core), then the text boxes; the errors drop under the line.
+            const draw = () => box.replaceChildren(...(f[key] ?? []).map((r, i) => $('div', { class: `cf-item cf-listrow cf-${key}row`, 'data-i': i },
+                $('button', { type: 'button', class: 'pf-x cf-rowx', title: 'Remove', onclick: () => { f[key].splice(i, 1); draw(); check(); } }, '✕'),
+                ...cols.filter(c => c.kind === 'check').map(c => cell(r, c)), ...cols.filter(c => c.kind !== 'check').map(c => cell(r, c)),
+                ...cols.map(c => err(`${key}.${i}.${c.k}`)))),
             $('button', { type: 'button', class: `crumb cf-add${key}`, onclick: () => { (f[key] ??= []).push(structuredClone(blank)); draw(); check(); } }, addLabel));
             draw();
             return box;
@@ -485,11 +492,11 @@ export function castPanel(doc, io) {
                             gistFromDirty = false;
                             ed.el = buildForm(ed); drawDetail();
                         };
-                        preview.replaceChildren(
+                        preview.replaceChildren(...kept(
                             $('div', { class: 'muted' }, 'Proposed feature keys (nothing is written until you approve):'), body,
                             $('button', { type: 'button', class: 'crumb cf-split-approve', onclick: apply }, 'Approve'),
                             editing ? null : $('button', { type: 'button', class: 'crumb cf-split-adjust', onclick: () => render(true) }, 'Adjust'),
-                            $('button', { type: 'button', class: 'crumb cf-split-discard', onclick: () => preview.replaceChildren() }, 'Discard'));
+                            $('button', { type: 'button', class: 'crumb cf-split-discard', onclick: () => preview.replaceChildren() }, 'Discard')));
                     };
                     render(false);
                 } finally { btn.disabled = false; btn.textContent = 'Split into features'; }
@@ -606,22 +613,24 @@ export function castPanel(doc, io) {
                 // only the grip drags (the row's text boxes stay selectable); any row of the same layer takes the drop
                 const grip = group.layer ? $('span', { class: 'cf-worn-grip', draggable: 'true', title: 'Drag onto another item in this layer to choose which sits on top' }, '⠿') : null;
                 const el = $('div', { class: 'cf-item cf-wornrow', 'data-i': i, 'data-layer': group.layer || '' },
-                    $('div', { class: 'cf-worn-line' }, grip,
-                        garmentCell, textIn('color', 'color', { list: colorList.id }), textIn('material', 'material', { list: materialList.id }), up, down, x),
+                    $('div', { class: 'cf-worn-line' }, x, grip,
+                        garmentCell, textIn('color', 'color', { list: colorList.id }), textIn('material', 'material', { list: materialList.id }), up, down),
                     $('div', { class: 'cf-worn-line' }, layerCell, ...toggleCells, bareCell, textIn('note', 'note (sleeves rolled to the elbow)'), more),
                     warn, err(`worn.${i}.garment`));
                 if (group.layer) {
                     grip.addEventListener('dragstart', ev => { dragFrom = i; try { ev.dataTransfer?.setData('text/plain', String(i)); ev.dataTransfer.effectAllowed = 'move'; } catch { /* fine */ } });
                     grip.addEventListener('dragend', () => { dragFrom = null; });
-                    el.addEventListener('dragover', ev => { if (dragFrom !== null && dragFrom !== i && rows[dragFrom] && group.rows.includes(dragFrom)) ev.preventDefault?.(); });
+                    // dragenter must be cancelled too, or a quick drop right after the pointer enters a text box in the row is refused
+                    const takes = ev => { if (dragFrom !== null && dragFrom !== i && rows[dragFrom] && group.rows.includes(dragFrom)) ev.preventDefault?.(); };
+                    el.addEventListener('dragenter', takes); el.addEventListener('dragover', takes);
                     el.addEventListener('drop', ev => { ev.preventDefault?.(); const from = dragFrom; dragFrom = null; if (from !== null && dropOn(rows, from, i, wctx())) again(); });
                 }
                 return el;
             };
-            wornBox.replaceChildren(colorList, materialList,
+            wornBox.replaceChildren(...kept(colorList, materialList,
                 ...groups.flatMap(gr => [$('div', { class: 'cf-worn-layerhead muted', 'data-layer': gr.layer }, gr.layer ? `${gr.label}${gr.also.length ? ` (also ${gr.also.map(l => LAYER_LABEL[l].toLowerCase()).join(', ')})` : ''}` : gr.label), ...gr.rows.map(i => rowEl(i, gr))]),
                 !cat ? $('div', { class: 'muted' }, 'The garment catalog did not load; reload the cast.') : null,
-                $('button', { type: 'button', class: 'crumb cf-addworn', onclick: () => { rows.push({ garment: '', text: '', color: '', material: '', note: '', where: '', rest: {} }); again(); } }, 'Add worn item'));
+                $('button', { type: 'button', class: 'crumb cf-addworn', onclick: () => { rows.push({ garment: '', text: '', color: '', material: '', note: '', where: '', rest: {} }); again(); } }, 'Add worn item')));
         }
         /** The paper doll's stack view: each zone painted covered / shows through / bare / clash; a click lists what is stacked there. */
         const outfitViewRow = () => {
@@ -726,14 +735,14 @@ export function castPanel(doc, io) {
             });
             return $('label', { class: 'cf-check cf-include', title: 'Write the temporary changes in force now, with the time they have left, as a separate list. The base stays as it is.' }, cb, ` Include active effects (${n ? `${n} temporary change${n === 1 ? '' : 's'} now` : 'none right now'})`);
         })() : null;
-        form.append(section('relations', 'Relations', 'Toward the player is fed while they are here; bonds are fed when they are the focus of a deep question.'),
+        form.append(...kept(section('relations', 'Relations', 'Toward the player is fed while they are here; bonds are fed when they are the focus of a deep question.'),
             fieldRow('disposition', 'Starts toward the player', dsel), fieldRow('reason', 'Because', text('reason')), fieldRow('playerBond', 'Bond with the player', text('playerBond')),
             labelled('relations', 'Others', rowList('relations', [{ k: 'who', ph: 'who (a name)' }, { k: 'attitude', kind: 'select', options: ['', ...DISPOSITIONS], blank: '(attitude)' }, { k: 'reason', ph: 'because' }, { k: 'bond', ph: 'bond (late husband…)' }], { who: '', attitude: '', reason: '', bond: '' }, 'Add relation')),
             section('secrets', 'Secrets', 'The truth is fed only when they are the focus of a deep question.'),
             labelled('secrets', 'Secrets', rowList('secrets', [{ k: 'text', ph: 'the truth' }, { k: 'cover', ph: 'what they say instead' }], { id: '', text: '', cover: '' }, 'Add secret')),
             section('facts', 'Facts', 'Every fact is fed when they are the focus; the non-core ones also when a lore request names them ([lore] Hesk).'),
-            labelled('facts', 'Facts', rowList('facts', [{ k: 'text', ph: 'a fact with no end date' }, { k: 'core', kind: 'check', label: 'core' }], { text: '', core: false }, 'Add fact')),
-            includeBox, effectsBox);
+            labelled('facts', 'Facts', rowList('facts', [{ k: 'text', ph: 'a fact with no end date' }, { k: 'core', kind: 'check', label: 'core', title: CORE_HELP }], { text: '', core: false }, 'Add fact')),
+            includeBox, effectsBox)); // includeBox and effectsBox are null outside Update
         const schedBox = $('div', { class: 'cf-schedule' });
         // The resolver knows the world files (data) and this chat's changes (outline); rebuilt whenever either is reloaded.
         let rcMade = null, rcFn = null;
@@ -767,7 +776,7 @@ export function castPanel(doc, io) {
             const act = $('input', { type: 'text', class: 'pf-input cf-activity', placeholder: 'What they are doing', title: 'What they are doing during these hours.' });
             act.value = e.activity; act.addEventListener('input', () => { e.activity = act.value; check(); });
             return $('div', { class: `cf-sched${e.kind === 'might' ? ' cf-might' : ''}`, 'data-i': i },
-                $('div', { class: 'cf-line1' }, kindSel(e, i), mid ?? $('span', { class: 'cf-line1gap' }), xBtn(i)),
+                $('div', { class: 'cf-line1' }, xBtn(i), kindSel(e, i), mid ?? $('span', { class: 'cf-line1gap' })),
                 $('div', { class: 'cf-slot' }, ...slot), err(errKey),
                 $('div', { class: 'cf-line3' }, act), err(`schedule.${i}.activity`),
                 $('div', { class: 'cf-line4' }, capped('From', tm(e, 'from')), capped('To', tm(e, 'to')), capped('Importance', impSel(e))),

@@ -174,7 +174,7 @@ export function pickList(doc, spec) {
             }
             const x = mk('button', { type: 'button', class: 'pf-x cf-chipx', title: 'Remove this one', onclick: () => { chips.splice(i, 1); rewrite(); draw(); } }, '✕');
             return mk('div', { class: `cf-chip cf-chip-${c.kind}${c.dup ? ' dup' : ''}${['unknown', 'ambiguous', 'bad'].includes(c.kind) ? ' bad' : ''}`, 'data-kind': c.kind, 'data-i': i },
-                mk('span', { class: 'cf-chiptag', title: 'What kind of place this is' }, c.tag), label, ...(pct ? [pct, '%'] : []), x);
+                x, mk('span', { class: 'cf-chiptag', title: 'What kind of place this is' }, c.tag), label, ...(pct ? [pct, '%'] : []));
         }));
         meta();
     };
