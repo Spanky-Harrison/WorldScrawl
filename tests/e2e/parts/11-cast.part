@@ -256,6 +256,31 @@
     check('the Cast editor fact rows have no duration control (a text and a core box each)', factCtl.length > 0 && factCtl.every(x => /^INPUT\|text\|pf-input cf-facts-text\|/.test(x) || /^INPUT\|checkbox\|cf-facts-core\|/.test(x)) && !/lasts|duration|hour|minute/i.test(factCtl.join(' ')), JSON.stringify(factCtl));
     await cw.locator('.cf-row[data-field="facts"] .cf-addfacts').click();
     await cw.locator('.cf-row[data-field="facts"] .cf-facts-text').last().fill('keeps a cudgel under the bar');
+    // LD-12: nothing after Facts but the next section (no literal "null" text), every list entry is its own bordered card, the ✕ (and a
+    // fact's core box) lead the text box on the same line, and the core box says what a core fact is.
+    const ld12 = await cw.evaluate(() => {
+        const form = document.querySelector('.castform');
+        const tw = document.createTreeWalker(form, NodeFilter.SHOW_TEXT);
+        const texts = []; for (let n = tw.nextNode(); n; n = tw.nextNode()) if (/^\s*(null|undefined)\s*$/.test(n.data) && !n.parentElement.closest('pre, textarea')) texts.push(n.parentElement.tagName + '.' + n.parentElement.className + ':' + n.data.trim());
+        const R = e => e.getBoundingClientRect();
+        const sameLine = (lead, next) => { const a = R(lead), b = R(next); const mid = (a.top + a.bottom) / 2; return a.width > 0 && b.width > 0 && mid >= b.top && mid <= b.bottom && a.right <= b.left + 1; };
+        const rows = [...form.querySelectorAll('.cf-listrow')];
+        const lead = rows.map(r => { const next = r.querySelector('input[type=text], .cf-zones, select'); return { cls: r.className, ok: !!next && r.firstElementChild.classList.contains('pf-x') && sameLine(r.firstElementChild, next) }; });
+        const facts = [...form.querySelectorAll('.cf-factsrow')];
+        const f0 = facts[0], core = f0?.querySelector('.cf-facts-core'), txt = f0?.querySelector('.cf-facts-text');
+        const box = e => { const s = getComputedStyle(e); return { w: s.borderTopWidth, st: s.borderTopStyle, rad: parseFloat(s.borderTopLeftRadius) > 0 }; };
+        const cards = [...form.querySelectorAll('.cf-factsrow, .cf-featuresrow, .cf-wornrow, .cf-sched, .cf-marksrow, .cf-relationsrow, .cf-secretsrow')];
+        return { texts, rows: rows.length, lead, factRows: facts.length,
+            order: f0 ? [R(f0.querySelector('.pf-x')).left, R(core.parentElement).left, R(txt).left] : null, coreTitle: core?.getAttribute('title') ?? '', coreLabelTitle: core?.parentElement.getAttribute('title') ?? '',
+            sameLine: f0 ? sameLine(f0.querySelector('.pf-x'), txt) && sameLine(core.parentElement, txt) : false,
+            bad: cards.filter(c => { const b = box(c); return b.w !== '1px' || b.st !== 'solid' || !b.rad; }).map(c => c.className),
+            cardKinds: [...new Set(cards.map(c => c.className.split(' ').pop()))],
+            apart: facts.length > 1 ? R(facts[1]).top >= R(facts[0]).bottom : null };
+    });
+    check('LD-12: no literal "null" text in the Cast editor (the Facts section ends at its last row)', ld12.texts.length === 0, JSON.stringify(ld12.texts));
+    check('LD-12: every list entry is its own bordered card (schedule, features, marks, worn, relations, secrets, facts), and entries do not touch', ld12.bad.length === 0 && ld12.cardKinds.length >= 4 && ld12.apart !== false, JSON.stringify(ld12));
+    check('LD-12: the ✕ and the core box lead their text box on the same line, left to right (✕, core, text)', ld12.rows >= 4 && ld12.lead.every(l => l.ok) && ld12.factRows >= 2 && ld12.sameLine && ld12.order[0] < ld12.order[1] && ld12.order[1] < ld12.order[2], JSON.stringify(ld12));
+    check('LD-12: the core box has a tooltip that says what a core fact is', /^Core fact: /.test(ld12.coreTitle) && /\[lore\]/.test(ld12.coreTitle) && ld12.coreLabelTitle === ld12.coreTitle, ld12.coreTitle);
     await cw.evaluate(() => { const post = BroadcastChannel.prototype.postMessage; window.__wsPost = post; BroadcastChannel.prototype.postMessage = function (d) { return post.call(this, d?.type === 'npc_chat_edit' ? { ...d, stamps: (d.stamps ?? []).map(s => (s.type === 'npc_fact' ? { ...s, lasts: 180 } : s)) } : d); }; });
     await cw.locator('.cast-save').click();
     await cw.locator('.cast-review .cast-confirm').click();
@@ -324,6 +349,8 @@
             found.join() === ',cloak' && /clashes with the cloak on the drape layer/.test(clashTxt.row) && /both take the drape layer/.test(clashTxt.form) && d0.join() === '4,5', JSON.stringify([found, clashTxt, d0]));
         await cw.locator(`${W(5)} .cf-worn-up`).click();
         const d1 = await drapeOrder();
+        // ▲ leaves the tabard's card at the top of the scroller, partly under its edge; dragTo scrolls its target into view AFTER the button is down, which would cancel the drag. Bring both into view first.
+        await cw.locator(W(5)).scrollIntoViewIfNeeded();
         await cw.locator(`${W(4)} .cf-worn-grip`).dragTo(cw.locator(W(5)));
         await cw.waitForTimeout(200);
         const d2 = await drapeOrder();
