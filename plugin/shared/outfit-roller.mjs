@@ -213,6 +213,7 @@ export const DEFAULT_TEMPLATE = [
     { id: 'top', categories: ['tops', 'dresses'], fills: ['chest', 'abdomen'], chance: 100 },
     { id: 'legs', categories: ['legwear'], fills: ['upper_thigh_l', 'upper_thigh_r'], chance: 100 },
     { id: 'feet', categories: ['footwear'], fills: ['foot_l', 'foot_r'], chance: 85 },
+    { id: 'armour', categories: ['armour'], chance: 70 }, // only uniform wearers and their era reach it (allowedFor)
     { id: 'outer', categories: ['outerwear'], chance: 30, climate: { cold: 80, wet: 50, hot: 10 } },
     { id: 'drape', categories: ['drapes'], chance: 20, climate: { cold: 70, wet: 60, hot: 5 } },
     { id: 'head', categories: ['headwear'], chance: 25, climate: { hot: 50, cold: 50 } },
