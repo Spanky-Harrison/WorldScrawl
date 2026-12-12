@@ -322,12 +322,19 @@ Two read-only views are recomputed from the chat: **What the narrator was told**
 memories went in) and **Not saved yet** (names the story repeats that nobody has saved, with their reply count
 against the Remember card threshold of 3, and any "no" for the scene).
 
-**Edit** sits in the header, like Edit place. It is disabled with no chat. It opens one form in the pane (what used to
-be Edit: In this chat). The appearance fields start from the base, the file plus lasting changes, and the narrator's
-current text is shown beside them, read-only. Submit diffs the form against that opening seed and stamps only what
-changed, on the latest message, so a personality edit does not copy a temporary transformation into a fact or
-overwrite an effect that arrived while the form was open. Schedule changes in that form are stamped too, and stay in
-this chat. Removing a fact or memory cannot be stamped; turn its stamp off in the chat instead.
+**Edit**, **Edit schedule** and **Edit outfit** sit in the header, like Edit place. They are disabled with no chat.
+Each opens its own form in the pane and stamps only this chat. **Edit** is the person without their schedule and
+outfit: identity, looks, engaged detail, background, relations, secrets, facts and this chat's memories. The appearance
+fields start from the base, the file plus lasting changes, and the narrator's current text is shown beside them,
+read-only. **Edit schedule** is the schedule editor on its own (the same entries, checks, Save and Cancel), and its
+changes stay in this chat. **Edit outfit** is the outfit editor on its own: the worn items (grouped by layer, up/down
+and drag to reorder, the paper doll), carried items and the outfit note. Submit diffs the form against that opening seed
+and stamps only what changed, on the latest message, so a personality edit does not copy a temporary transformation
+into a fact or overwrite an effect that arrived while the form was open. Each form saves only its own fields, so
+saving Edit never touches the schedule or outfit, and saving Edit schedule or Edit outfit never touches anything
+else; a problem in a field a form does not show never blocks its Save. Cancel drops that form's draft and goes back
+to the person. Removing a fact or memory cannot be stamped; turn its stamp off in the chat instead. Worn and carried
+items cannot be stamped in a chat yet (the review says so); write them to the cast file with Update or Save as new.
 
 **Save as new NPC**, **Update <name>** (only when lasting play differs from the file) and **New person** write a cast
 file. Each opens an authoring form seeded from the base plus lasting chat changes, not from the resolved card, so a
@@ -339,7 +346,7 @@ The forms follow the v2 cast file (`docs/npc-design.md`, *The card: the v2 cast 
 "fed when" caption: Identity (name, pronouns, kind, role, who; always fed), Looks, Engaged detail (age, size, height,
 build, gait, feature rows, mark rows with an area, notes, worn and carried items as plain rows, outfit note, manner,
 speech, says), Background (wants, memories from before the game), Relations (toward the player, then plain rows with
-attitude, reason and bond), Secrets (truth and cover), Facts (each with a core box, with a tooltip saying what core means) and Schedule. Every list entry is its own bordered card with its ✕ leading on the left of its text boxes (the core box next to it on a fact). A field the Remember
+attitude, reason and bond), Secrets (truth and cover), Facts (each with a core box, with a tooltip saying what core means) and Schedule. The cast file forms (Save as new, Update, New person) are one whole form with every section, the outfit and the schedule included. Every list entry is its own bordered card with its ✕ leading on the left of its text boxes (the core box next to it on a fact). A field the Remember
 card made up shows ⚠; Confirm clears the mark. **Update** has an **Include this playthrough** box, off by default:
 this chat's memories and attitudes are written to the file only when it is ticked. Update and Export write the lasting look, features, marks, worn and carried, never a temporary change. A second box, **Include active effects** (off by default), also writes the temporary changes in force now as a separate `activeEffects` list with the time each has left; the base stays lasting only. Reading a file with that list into a fresh chat restores them as temporary effects that run out on their own and never merge into the base. A file without `"schema": 2` is
 refused with an error naming the file; there is no converter.
