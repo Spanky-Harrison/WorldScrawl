@@ -120,7 +120,7 @@ test('through the real tracker read: the model\'s JSON answer (item, colour, unc
     const at = h.c.chat.length - 1;
     await H.discovery.onReplyForFlags(at);
     await H.flush(40);
-    assert.match(reads[0], /belt, armour vest, power armour, cloak, tabard, veil, peasant dress, sandals, boots, eyepatch, trousers, apron, t-shirt, shirt, chemise, bodysuit/);
+    assert.match(reads[0], /belt, armour vest, power armour, cloak, tabard, veil, peasant dress, gown, sandals, boots, shoes, eyepatch, trousers, skirt, apron, t-shirt, shirt, tunic, chemise, bodysuit, loincloth, breast band/);
     const [a, b] = H.ownersOn(h.c, at);
     assert.equal(H.ownersOn(h.c, at).length, 2, JSON.stringify(h.c.chat[at].extra.worldscrawl_calls));
     assert.deepEqual([a.candidate.target, a.candidate.text], ['outfit.worn.apron', { text: 'torn', bare: ['knee_r'], transparency: 'translucent' }]);
