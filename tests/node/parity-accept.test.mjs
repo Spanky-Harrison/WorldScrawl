@@ -1022,7 +1022,7 @@ test('real tracker JSON keeps scope and why all the way to the owner, the rewrit
     assert.ok(byText(doc, '.worldscrawl_card_btn', 'Make it a light touch'));
 });
 
-test('a tracker answer with no scope is a light touch that says it was not judged, not a reason nobody gave', async () => {
+test('a tracker answer with no scope is a light touch that is stored as not judged; an engine-composed add shows no scope line for it (LD-12)', async () => {
     const { c } = boot();
     c.chat = [msg([])];
     await applyTrackerResult(0, readTrackerAnswer('{"people": [{"id": "hesk", "action": "appearance", "intent": "hair dyed blue", "fields": "body", "why": "only her hair"}]}'));
@@ -1032,7 +1032,8 @@ test('a tracker answer with no scope is a light touch that says it was not judge
     const doc = makeDoc();
     globalThis.document = doc;
     renderPatchCards();
-    assert.equal(doc.querySelector('.worldscrawl_scope').textContent, 'Light touch: not judged, so the default');
+    assert.equal(doc.querySelector('.worldscrawl_scope'), null, 'no model rewrite ran, so the card has no Light touch line');
+    assert.equal(/not judged/.test(doc.textContent), false);
 });
 
 test('prompts: the tracker names op and target, and a full rewrite rebuilds the appearance from scratch as JSON', () => {

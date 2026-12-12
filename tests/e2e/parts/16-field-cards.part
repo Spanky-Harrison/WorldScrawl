@@ -43,6 +43,8 @@
         check('deleted: a leftover no longer opens two Body/Outfit field cards',
             !s1.cards.some(t => /Body: Proposed person change:/.test(t)), JSON.stringify(s1.cards));
         const asked = (await reqsOf()).filter(r => r.messages.some(m => /^(Edit|Rewrite) (body|outfit) for /m.test(String(m.content)) || /Looks line/.test(String(m.content))));
+        check('LD-12: the targeted add cards name what changed and carry no "Light touch: not judged" line (the engine composed them)',
+            s1.cards.length === 2 && s1.cards.every(t => !/Light touch|not judged|Full rewrite|rewritten/.test(t)) && s1.cards.some(t => /Hesk: notes changed/.test(t)) && s1.cards.some(t => /Hesk: outfit note changed/.test(t)), JSON.stringify(s1.cards));
         check('M2: a set/add with text is engine-composed (no fields rewrite, no Looks-summary call)', asked.length === 0, JSON.stringify(asked.map(r => r.messages.map(m => String(m.content).slice(0, 80)))));
         await page.locator('.worldscrawl_npcpending', { hasText: 'Outfit: Proposed person change:' }).locator('.worldscrawl_card_btn', { hasText: 'Approve' }).click(); await settle(2000);
         const s2 = await fcState();
@@ -53,6 +55,13 @@
         const looksCalls = fcAll.filter(r => r.messages.some(m => /Looks line/.test(String(m.content)))).length;
         const moreCompose = fcAll.filter(r => r.messages.some(m => /^(Edit|Rewrite) (body|outfit) for /m.test(String(m.content)) || /full-scope rewrite/.test(String(m.content)))).length;
         check('M2: one Approve keeps the Notes card; Looks is assembled (no Looks-summary or rewrite call)', s3.os.every(o => o.kept) && looksCalls === 0 && moreCompose === 0, JSON.stringify({ s3, looksCalls, moreCompose }));
+        // LD-12: a temporary add on a named body part: "Hesk: hair changed (for 2h)", titled Hair, never "body rewritten", no Light touch line.
+        const HAIR = JSON.stringify({ place: null, people: [{ id: 'hesk', action: 'appearance', intent: 'her hair is soaked', op: 'add', target: 'hair', text: 'soaked with rain', lasts: '2h', why: 'her hair' }], wait: null });
+        await fcTurn('I glance at her hair.', [{ content: 'Rain runs from her braids.' }, { kind: 'tracker', content: HAIR }]);
+        const h1 = await fcState();
+        check('LD-12: a temporary add on hair says "Hesk: hair changed (for 2h)" (never "body rewritten"), is titled Hair, and has no Light touch line',
+            h1.cards.length === 1 && /Hair: Proposed person change:/.test(h1.cards[0]) && /Hesk: hair changed \(for 2h\)/.test(h1.cards[0]) && !/rewritten|Light touch|not judged/.test(h1.cards[0]), JSON.stringify(h1.cards));
+        await page.locator('.worldscrawl_npcpending', { hasText: 'Hair: Proposed person change:' }).locator('.worldscrawl_card_btn', { hasText: 'Discard' }).click(); await settle(1500);
         // LD-7 M3a: a worn-item change through the tracker's outfit action (Riverton names the core garment pack): one
         // "Worn:" card, approved, then its kept card's Undo takes the change back. "doublet" is no catalog garment: dropped.
         const TORN = JSON.stringify({ place: null, people: [
