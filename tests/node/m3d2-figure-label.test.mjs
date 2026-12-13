@@ -262,3 +262,19 @@ test('mutant pins: whitespace disguise, a message without swipe_id, trimmed kind
     assert.doesNotMatch(rowsOf({ height: undefined }), /undefined/);
 });
 
+
+test('in view reads a message with no swipe_id as swipe 0 (its swipe-0 stamps count), like the redress scan', async () => {
+    const { h, i } = await shrouded();
+    const p = play(h.c);
+    assert.equal(h.c.chat[i].swipe_id, 0);
+    const stamps = h.c.chat[i].extra.worldscrawl_npc ?? [];
+    assert.ok(stamps.length && stamps.every(s => s.swipe === 0), JSON.stringify(stamps.map(s => s.swipe)));
+    const noSwipe = h.c.chat.map((m, k) => { if (k !== i) return m; const { swipe_id, ...rest } = m; return rest; });
+    assert.equal('swipe_id' in noSwipe[i], false);
+    assert.deepEqual(figureOf(p, { chat: noSwipe, playerAt: () => 'inn' }), { label: 'a bulky shrouded figure', word: 'shrouded', inView: true, disguise: false });
+    const nullSwipe = h.c.chat.map((m, k) => (k === i ? { ...m, swipe_id: null } : m));
+    assert.equal(figureOf(p, { chat: nullSwipe, playerAt: () => 'inn' }).inView, true);
+    // a stamp of another swipe (not shown) does not count when the message has no swipe_id
+    const other = noSwipe.map((m, k) => (k === i ? { ...m, extra: { ...m.extra, worldscrawl_npc: stamps.map(s => ({ ...s, swipe: 1 })) } } : m));
+    assert.equal(figureOf(p, { chat: other, playerAt: () => 'inn' }).inView, false);
+});
