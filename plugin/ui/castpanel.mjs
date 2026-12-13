@@ -520,6 +520,8 @@ export function castPanel(doc, io) {
         const colorList = $('datalist', { id: `${listId}-color`, class: 'cf-colorlist' });
         const materialList = $('datalist', { id: `${listId}-material`, class: 'cf-materiallist' });
         let dragFrom = null;
+        // a garment saved or deleted in Tools > Garment wizard: the open rows pick from the fresh catalog (castPanel refresh)
+        ed.catalogChanged = () => { if (shows('outfit')) { drawWorn(); check(); } };
         function drawWorn() {
             const ctx = wctx(), cat = ctx.catalog;
             colorList.replaceChildren(...colorWords(cat).map(w => $('option', { value: w })));
@@ -895,6 +897,7 @@ export function castPanel(doc, io) {
         try { data = await io.load(); } catch (e) { say(`Could not load the cast: ${e.message}`, true); return; }
         if (!outline) try { outline = await io.outline(); } catch { outline = null; }
         rows = castRows(data.npcs ?? [], io.play?.() ?? []);
+        for (const d of new Set([editing, ...drafts.values()])) d?.catalogChanged?.(); // open forms read the fresh catalog
         placeFilterField();
         if (selectKey !== undefined) { selKey = selectKey && rows.some(r => r.key === selectKey) ? selectKey : null; editing = null; }
         drawList(); drawDetail();

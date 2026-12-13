@@ -136,11 +136,13 @@ function field(body, key, kind, dflt) {
         }
     }
 }
-/** The catalog as GET /catalog returns it: the merged entries, where each garment came from, the world's style, and the rule
- *  lists the garment wizard offers (layers, transparency, tightness, tag facets, class order). */
+/** The catalog as GET /catalog returns it: the merged entries, where each garment came from (overrides: a world garment that
+ *  replaces a pack garment by id -> that pack), the world's style, and the rule lists the Tools-menu garment wizard offers
+ *  (layers, transparency, tightness, tag facets, class order). */
 function catalogInfo(lw) {
     const d = lw.catalog.data;
-    return { world: lw.id, packs: d.packs, garments: d.garments, categories: d.categories, sources: d.sources, materials: d.materials, colors: d.colors,
+    return { world: lw.id, packs: d.packs, garments: d.garments, categories: d.categories, sources: d.sources,
+        overrides: Object.fromEntries(Object.entries(d.overridden ?? {}).map(([id, o]) => [id, o.pack])), materials: d.materials, colors: d.colors,
         palettes: d.palettes, styles: d.styles, outfit_style: lw.outfitStyle, anatomy: ANATOMY, layers: LAYERS, transparency: TRANSPARENCY, tightness: TIGHTNESS,
         facets: TAG_FACETS, class_order: CLASS_ORDER, problems: lw.catalog.problems, warnings: lw.catalog.warnings, map_version: lw.version };
 }
@@ -388,7 +390,7 @@ export function createServer({ worldDir = null, worldsDir = null, env = process.
             return { ok: true, file: gone.file, map_version: fresh.version };
         },
         // The garment catalog (LD-7 M3b slice 1): the merged catalog, and custom garments saved to the world's own catalog
-        // (worlds/<w>/catalog/garments/<category>.json). The Tools-menu garment wizard (slice 2) and off-screen redressing
+        // (worlds/<w>/catalog/garments/<category>.json). The Tools-menu garment wizard (slice 2, plugin/ui/garmentwizard.mjs) and off-screen redressing
         // (slice 3) call these. Problems come back as {detail: {error, problems}}: 422 invalid, 409 taken, 404 missing.
         'GET /catalog': ({ q }) => catalogInfo(get_world(q('world'))),
         'POST /catalog/check': ({ q, body }) => {

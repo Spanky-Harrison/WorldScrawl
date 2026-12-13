@@ -7,6 +7,7 @@ import { setPrompts } from '../shared/prompts.mjs';
 import { buildMenu, openToolView, choose, guardViewButtons } from './menus.mjs';
 import { activityView } from './activitylog.mjs';
 import { promptEditor } from './prompteditor.mjs';
+import { garmentWizard } from './garmentwizard.mjs';
 import { actionsFor, openAction } from './mapactions.mjs';
 import { renderDiff } from './diffview.mjs';
 import { renderCard } from './card.mjs';
@@ -703,6 +704,7 @@ function createMapWindow(win) {
         splitFeatures: async ({ name, notes, features } = {}) => (state?.chatId ? (await askST('npc_split_features', { chatId: state.chatId, name, notes, features })) ?? { ok: false, error: 'No answer from SillyTavern. Is the chat open in a tab?' } : { ok: false, error: 'Open the chat in SillyTavern first.' }),
         highlight: (addrs, now) => { castHl = { addrs, now }; paintHl(); },
     });
+    catalogChanged = () => cast.refresh();
     let castHl = { addrs: [], now: null };
     const hlHit = (id, a) => !!id && !!a && (a === id || a.startsWith(`${id}/`) || a.startsWith(`${id}:`));
     function paintHl() {
@@ -918,10 +920,18 @@ const getJson = async path => { const r = await fetch(`${API}${path}`); if (!r.o
 let unlockPrompts = false; // Debug > Unlock locked prompts (off by default; remembered in this browser)
 try { unlockPrompts = localStorage.getItem('worldscrawl_unlock_prompts') === '1'; } catch {}
 let promptView = null;
+// The Garment wizard refreshes the Cast pane's cached catalog after a save or delete (set where the cast panel is made).
+let catalogChanged = () => {};
+const toolWorldQ = () => (state?.world ? '?world=' + encodeURIComponent(state.world) : '');
 export const TOOLS = [
     { id: 'prompts', label: 'Prompt Editor', open: () => openToolView('prompts', 'Prompt Editor', body => (promptView = promptEditor(body, {
         get: getJson, post: (path, b) => postJson(`${API}${path}`, b), changed: () => channel.postMessage({ type: 'prompts_changed' }),
     }, { unlocked: () => unlockPrompts, choose }))) },
+    { id: 'garments', label: 'Garment wizard', open: () => openToolView('garments', 'Garment wizard', body => garmentWizard(document, body, {
+        load: () => getJson('/catalog' + toolWorldQ()), check: b => postJson(API + '/catalog/check' + toolWorldQ(), b),
+        save: b => postJson(API + '/catalog/save' + toolWorldQ(), b), del: b => postJson(API + '/catalog/delete' + toolWorldQ(), b),
+        changed: () => { catalogChanged(); channel.postMessage({ type: 'cast_changed' }); }, choose,
+    })) },
 ];
 const pendingReveals = new Map();
 async function askReveal(what) {

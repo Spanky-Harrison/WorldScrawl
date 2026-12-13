@@ -43,9 +43,10 @@ export function worldCatalogFiles(root) {
 }
 
 /**
- * The world's catalog: {data: {packs, garments, categories, sources, materials, colors, palettes, styles, words, parts},
- * problems, warnings}. categories maps a garment id to its category (its file name); sources maps a garment id to the pack or
- * "world" it came from. Never throws: a missing pack, a bad file or a bad entry is a problem, and a bad entry is left out.
+ * The world's catalog: {data: {packs, garments, categories, sources, overridden, materials, colors, palettes, styles, words,
+ * parts}, problems, warnings}. categories maps a garment id to its category (its file name); sources maps a garment id to the
+ * pack or "world" it came from; overridden maps a world garment that replaces a pack garment by id to {pack, garment}: the pack
+ * entry it hides (it shows again when the world entry is deleted or renamed). Never throws: a missing pack, a bad file or a bad entry is a problem, and a bad entry is left out.
  */
 export function loadCatalog(root, { packsDir = PACKS_DIR, anatomy = ANATOMY, worldJson = null } = {}) {
     const problems = [], warnings = [];
@@ -53,7 +54,7 @@ export function loadCatalog(root, { packsDir = PACKS_DIR, anatomy = ANATOMY, wor
     if (!wj) { try { wj = readJson(path.join(root, 'world.json')); } catch { wj = {}; } }
     const packs = packsOf(wj);
     if (wj?.catalog_packs !== undefined && !Array.isArray(wj.catalog_packs)) problems.push('world.json: "catalog_packs" must be a list of pack names');
-    const data = { packs: [], garments: {}, categories: {}, sources: {}, materials: {}, colors: {}, palettes: {}, styles: {}, words: {}, parts: {} };
+    const data = { packs: [], garments: {}, categories: {}, sources: {}, overridden: {}, materials: {}, colors: {}, palettes: {}, styles: {}, words: {}, parts: {} };
     const readObj = (file, label) => {
         let obj;
         try { obj = readJson(file); } catch (e) { problems.push(label + ': ' + e.message); return null; }
@@ -67,7 +68,10 @@ export function loadCatalog(root, { packsDir = PACKS_DIR, anatomy = ANATOMY, wor
             const cat = f.slice(0, -5);
             if (!CATEGORY_ID.test(cat)) { problems.push(source + '/garments/' + f + ': not a category name'); continue; }
             const obj = readObj(path.join(gdir, f), source + '/garments/' + f);
-            if (obj) for (const [id, e] of Object.entries(obj)) { data.garments[id] = e; data.categories[id] = cat; data.sources[id] = source; }
+            if (obj) for (const [id, e] of Object.entries(obj)) {
+                if (source === WORLD_SOURCE && data.sources[id] && data.sources[id] !== WORLD_SOURCE) data.overridden[id] = { pack: data.sources[id], garment: data.garments[id] };
+                data.garments[id] = e; data.categories[id] = cat; data.sources[id] = source;
+            }
         }
         for (const [k, f] of TABLES) if (fs.existsSync(path.join(dir, f))) { const obj = readObj(path.join(dir, f), source + '/' + f); if (obj) Object.assign(data[k], obj); }
     };
@@ -98,7 +102,7 @@ export function loadCatalog(root, { packsDir = PACKS_DIR, anatomy = ANATOMY, wor
     for (const p of bad) problems.push('catalog: ' + p);
     for (const kind of ['garments', 'materials', 'colors']) for (const id of Object.keys(data[kind])) {
         const word = kind === 'garments' ? 'garment' : kind === 'materials' ? 'material' : 'color';
-        if (bad.some(p => p.startsWith(word + ' "' + id + '"'))) { delete data[kind][id]; delete data.categories[id]; delete data.sources[id]; }
+        if (bad.some(p => p.startsWith(word + ' "' + id + '"'))) { delete data[kind][id]; delete data.categories[id]; delete data.sources[id]; delete data.overridden[id]; }
     }
     for (const [id, p] of Object.entries(data.palettes)) { const b = checkPalette(id, p, data.colors); if (b.length) { problems.push(...b.map(x => 'catalog: ' + x)); delete data.palettes[id]; } }
     for (const [id, s] of Object.entries(data.styles)) {
@@ -116,7 +120,8 @@ export class CatalogError extends Error {
 
 /**
  * The problems with a garment the wizard is about to save as "id" in "category", against the merged catalog (empty when it
- * can be saved). "original": the id it had before a rename (its own names never collide with itself).
+ * can be saved). "original": the id it had before a rename (its own names never collide with itself). Renaming a world
+ * override brings the pack garment it hid back under its own id, so the new names are checked against that pack entry.
  */
 export function checkCustomGarment(catalog, { id, category, garment, original = null }, anatomy = ANATOMY) {
     const p = [];
@@ -126,10 +131,12 @@ export function checkCustomGarment(catalog, { id, category, garment, original = 
     if (!isObj(garment)) return p;
     const forms = new Set([id, garment.name, ...(Array.isArray(garment.aliases) ? garment.aliases : [])].filter(x => typeof x === 'string').map(normName).filter(Boolean));
     for (const [other, g] of Object.entries(catalog?.garments ?? {}).sort(([a], [b]) => (a < b ? -1 : 1))) {
-        if (other === id || other === original) continue;
-        const theirs = [other, g?.name, ...(Array.isArray(g?.aliases) ? g.aliases : [])].filter(x => typeof x === 'string').map(normName);
+        if (other === id) continue;
+        let entry = g;
+        if (other === original) { entry = catalog?.overridden?.[original]?.garment; if (!isObj(entry)) continue; }
+        const theirs = [other, entry?.name, ...(Array.isArray(entry?.aliases) ? entry.aliases : [])].filter(x => typeof x === 'string').map(normName);
         const hit = theirs.find(f => forms.has(f));
-        if (hit) p.push('garment "' + other + '" already answers to "' + hit + '"');
+        if (hit) p.push(other === original ? 'garment "' + other + '" from the pack "' + catalog.overridden[original].pack + '" comes back when this override is renamed, and it already answers to "' + hit + '"' : 'garment "' + other + '" already answers to "' + hit + '"');
     }
     return p;
 }

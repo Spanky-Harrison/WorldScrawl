@@ -379,6 +379,17 @@ Every prompt WorldScrawl sends to the model lives in `plugin/prompts/default.jso
 
 Server routes (under `/api/plugins/worldscrawl`): `GET /prompts/active` (`{profile, prompts: {id: text}}`), `GET /prompts` (everything the editor needs), `POST /prompts/select {profile}`, `POST /prompts/profile {action: new|duplicate|rename|delete, name, from}`, `POST /prompts/override {profile, id, text}` (saving the default text removes the override), `POST /prompts/reset {profile, id}`.
 
+## Tools > Garment wizard
+
+The garment catalog has its own tool in the map window's **Tools** menu (it is not part of the Cast editor; the Cast pane's **Edit outfit** only picks garments). It lists every garment the world has, with where it comes from: a pack (e.g. core), **world** (a custom garment saved in `worlds/<world>/catalog/garments/<category>.json`) or **override of <pack>** (a world garment that replaces a pack garment by id). Search by name, alias, id or category, and filter by source and category.
+
+**New garment** or a click on a garment opens the form: name (the id is made from it until you edit the id), aliases, category (the garment file), an optional note, the layers (worn at one of them, or taking all of them at once like full armour), strict, transparency and tightness, the zones it covers picked on the paper doll (plain zones only, never groups; region headings and Symmetrical are shortcuts), and tags by facet (class, role, climate, era, genre, formality, cost, cut, faction, region, family, style, plus free tags) as chips with the values the world already uses offered. Every edit is checked live and the problems are listed under the form; Save stays off until there are none.
+
+- Saving a pack garment keeps your version as this world's override (the pack file never changes); **Delete override (restore pack)** brings the pack garment back.
+- Changing a world garment's id renames it; renaming an override brings the pack garment back under its own id, so the new names may not reuse the pack garment's id, name or aliases.
+- **Copy as new** starts a new garment from the open one.
+- After a save or delete the Cast pane reloads the catalog, so the garment is in **Edit outfit**'s garment picker right away (an open form included). Closing the tool with unsaved edits asks first.
+
 ## Menus: Tools and Debug (adding a tool)
 
 The map window's top bar has a **Tools** menu right after "WorldScrawl" and a **Debug** menu at the far right. Both are built from lists in `plugin/ui/app.js`:

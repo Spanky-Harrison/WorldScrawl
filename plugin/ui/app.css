@@ -352,3 +352,33 @@ svg .npcmark { cursor: pointer; }
 .castform .cf-zonestack .cf-stackitems { margin: 2px 0 2px 18px; padding: 0; }
 .castform .cf-zonestack .cf-stackitem[data-mode="hidden"] { opacity: .65; }
 .castform .cf-zonestack .cf-stackmark[data-shows="hidden"] { opacity: .7; }
+
+/* Tools > Garment wizard (garmentwizard.mjs): one column that wraps down to a 300px pane; list and editor side by side when wide. */
+.gw { display: flex; flex-direction: column; gap: 8px; min-width: 0; max-width: 100%; }
+.gw-msg.bad, .gw-problems.bad { color: var(--SmartThemeQuoteColor); }
+.gw-cols { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; min-width: 0; }
+.gw-browse { flex: 1 1 240px; min-width: 0; max-width: 100%; display: flex; flex-direction: column; gap: 6px; }
+.gw-editor { flex: 3 1 260px; min-width: 0; max-width: 100%; display: flex; flex-direction: column; gap: 8px; }
+.gw-filters { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.gw-filters > * { flex: 1 1 110px; min-width: 0; max-width: 100%; box-sizing: border-box; }
+.gw-list { list-style: none; margin: 0; padding: 0; max-height: 60vh; overflow-y: auto; overflow-x: hidden; min-width: 0; }
+.gw-row .gw-pick { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: baseline; width: 100%; box-sizing: border-box; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--SmartThemeBorderColor); color: inherit; padding: 4px; cursor: pointer; min-width: 0; }
+.gw-row.active .gw-pick { background: rgba(128, 128, 128, .18); }
+.gw-rowname { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.gw-src { font-size: .8em; padding: 0 4px; border: 1px solid var(--SmartThemeBorderColor); border-radius: 4px; white-space: normal; overflow-wrap: anywhere; }
+.gw-src-world, .gw-src-override { border-color: var(--SmartThemeQuoteColor, #3a7bd5); }
+.gw-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; min-width: 0; }
+.gw-head h3 { margin: 0; overflow-wrap: anywhere; min-width: 0; }
+.gw-sec { border: 1px solid var(--SmartThemeBorderColor); border-radius: 6px; padding: 6px; margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.gw-field { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.gw-field .pf-input, .gw-layers .pf-input { width: 100%; max-width: 100%; box-sizing: border-box; min-width: 0; }
+.gw-hint, .gw-note { font-size: .85em; margin: 0; overflow-wrap: anywhere; }
+.gw-layers, .gw-layerboxes, .gw-buttons { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; min-width: 0; }
+.gw-facet { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; min-width: 0; }
+.gw-facet > .gw-label { flex: 0 0 80px; font-size: .9em; }
+.gw-facet .gw-tagin { flex: 1 1 100px; min-width: 0; max-width: 100%; box-sizing: border-box; }
+.gw-chips { display: contents; }
+.gw-chip { display: inline-flex; gap: 2px; align-items: center; max-width: 100%; overflow-wrap: anywhere; }
+.gw-problems ul { margin: 2px 0; padding-left: 18px; }
+.gw-problem { overflow-wrap: anywhere; }
+.gw .paperdoll { max-width: 100%; box-sizing: border-box; }
