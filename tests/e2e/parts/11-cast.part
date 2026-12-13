@@ -514,7 +514,7 @@
         await cw.waitForFunction(() => /Ready to save/.test(document.querySelector('#tool-garments .gw-problems')?.textContent ?? '') && !document.querySelector('#tool-garments .gw-save').disabled, null, { timeout: 5000 }).catch(() => {});
         const gwP2 = await cw.evaluate(() => ({ on: [...document.querySelectorAll('#tool-garments .gw-cover .pd-front .pd-zone.on')].map(z => z.dataset.zone).sort(), chips: [...document.querySelectorAll('#tool-garments .gw-chip')].map(c => c.dataset.tag), probs: document.querySelectorAll('#tool-garments .gw-problem').length, off: document.querySelector('#tool-garments .gw-save').disabled }));
         const gwEditOver = await gwOver();
-        check('M3b2: paper-doll zones (both ears by Symmetrical) and facet tags; the live check clears', gwP2.on.join() === 'ear_l,ear_r,scalp' && gwP2.chips.join() === 'hot,farmer' && gwP2.probs === 0 && !gwP2.off, JSON.stringify(gwP2));
+        check('M3b2: paper-doll zones (both ears by Symmetrical) and facet tags; the live check clears', gwP2.on.join() === 'ear_l,ear_r,scalp' && gwP2.chips.join() === 'farmer,hot' && gwP2.probs === 0 && !gwP2.off, JSON.stringify(gwP2));
         check('M3b2: every section of the Garment wizard at 300px: no horizontal overflow', gwEditOver.n === 0 && gwEditOver.w === 300, JSON.stringify(gwEditOver));
         await cw.locator('#tool-garments .gw-save').click();
         await cw.waitForFunction(() => /Saved "Wizard Straw Hat"/.test(document.querySelector('#tool-garments .gw-msg')?.textContent ?? ''), null, { timeout: 8000 }).catch(() => {});
