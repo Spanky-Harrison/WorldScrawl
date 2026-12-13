@@ -11,6 +11,8 @@ import { loadCatalog, checkCustomGarment, saveGarment } from '../../plugin/catal
 import { garmentWizard, garmentList, filterGarmentList, garmentSlug, splitTags, joinTags, draftFrom, newDraft, copyDraft, garmentFromDraft, saveAction, saveBody, checkBody,
     sourceKind, facetSuggestions, tagValue, savedLine, deletedLine, errorProblems, categoriesOf } from '../../plugin/ui/garmentwizard.mjs';
 import { TAG_FACETS } from '../../plugin/shared/outfit-roller.mjs';
+import { ANATOMY } from '../../plugin/anatomy.mjs';
+import { anatomyFor, normalizeZones } from '../../plugin/shared/zones.mjs';
 
 const world = () => { const d = path.join(tmpPath(), 'w'); copytree(ROOT, d); return d; };
 const flush = (ms = 5) => new Promise(r => setTimeout(r, ms));
@@ -291,4 +293,28 @@ test('a bad world override is left out and is not listed as overriding its pack'
     const c = loadCatalog(d);
     assert.equal(c.data.overridden.tshirt, undefined);
     assert.equal(c.data.garments.tshirt, undefined);
+});
+
+test('the id follows the name only on a new garment until edited; strict; opening a garment is not an edit (zones in the doll order)', async () => {
+    const { d, io, body, w } = await boot();
+    body.querySelector('.gw-row[data-id="tshirt"]').querySelector('.gw-pick').click(); await flush();
+    type(body.querySelector('.gw-name'), 'Tee shirt');
+    assert.deepEqual([w.draft().id, body.querySelector('.gw-id').value], ['tshirt', 'tshirt']);
+    io.answers.push('Discard');
+    body.querySelector('.gw-new').click(); await flush();
+    type(body.querySelector('.gw-id'), 'my_hat');
+    type(body.querySelector('.gw-name'), 'Other Name');
+    assert.equal(w.draft().id, 'my_hat');
+    tick(body.querySelector('.gw-strict'), true);
+    assert.equal(saveBody(w.draft()).garment.strict, true);
+    tick(body.querySelector('.gw-strict'), false);
+    assert.equal(saveBody(w.draft()).garment.strict, undefined);
+    io.answers.push('Discard');
+    await io.save({ id: 'odd_hat', category: 'headwear', garment: { name: 'odd hat', covers: ['ear_r', 'scalp', 'ear_l'], layers: ['outer'] } });
+    await w.refresh();
+    body.querySelector('.gw-row[data-id="odd_hat"]').querySelector('.gw-pick').click(); await flush();
+    const order = normalizeZones(anatomyFor(ANATOMY, 'human'), ['ear_r', 'scalp', 'ear_l']);
+    assert.deepEqual(w.draft().covers, order);
+    assert.equal(w.dirty(), false);
+    assert.deepEqual(saveBody(w.draft()).garment.covers, order);
 });
