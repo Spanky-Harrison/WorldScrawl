@@ -703,6 +703,7 @@ function createMapWindow(win) {
         rewriteGist: async ({ id } = {}) => (state?.chatId && id ? (await askST('npc_rewrite_gist', { chatId: state.chatId, id })) ?? { ok: false, error: 'No answer from SillyTavern. Is the chat open in a tab?' } : { ok: false, error: 'Open the chat in SillyTavern first.' }),
         splitFeatures: async ({ name, notes, features } = {}) => (state?.chatId ? (await askST('npc_split_features', { chatId: state.chatId, name, notes, features })) ?? { ok: false, error: 'No answer from SillyTavern. Is the chat open in a tab?' } : { ok: false, error: 'Open the chat in SillyTavern first.' }),
         highlight: (addrs, now) => { castHl = { addrs, now }; paintHl(); },
+        roll: body => postJson(`${API}/catalog/roll${worldQ()}`, body), // M3b slice 3: Roll outfit (never saves)
     });
     catalogChanged = () => cast.refresh();
     let castHl = { addrs: [], now: null };

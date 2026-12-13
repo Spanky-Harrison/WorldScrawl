@@ -162,7 +162,7 @@ export function garmentWizard(doc, body, io) {
     const catSel = $('select', { class: 'pf-input gw-cat', title: 'Garment category' });
     catSel.addEventListener('change', () => { filt.category = catSel.value; drawList(); });
     const newBtn = $('button', { type: 'button', class: 'crumb gw-new', title: 'Add a garment to this world\'s catalog' }, 'New garment');
-    newBtn.addEventListener('click', () => { open(null); });
+    newBtn.addEventListener('click', () => { pick(null); });
     const count = $('div', { class: 'gw-count muted' });
     const list = $('ul', { class: 'gw-list' });
     const browse = $('section', { class: 'gw-browse' }, $('div', { class: 'gw-filters' }, q, kindSel, catSel, newBtn), count, list);

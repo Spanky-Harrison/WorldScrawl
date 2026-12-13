@@ -255,3 +255,32 @@ export function stackLine(e) {
     const props = [e.transparency, e.tightness !== 'loose' ? e.tightness.replace(/_/g, '-') : ''].filter(Boolean).join(', ');
     return `${LAYER_LABEL[e.layer] ?? e.layer}${e.layers.length > 1 ? ` (+${e.layers.length - 1})` : ''} · ${e.name}${props ? ` (${props})` : ''} — ${how}`;
 }
+
+// ---- M3b slice 3: Roll outfit (POST /catalog/roll) into the form's worn rows. Pure; castpanel.mjs does the call.
+const ROLL_TEXT = ['garment', 'text', 'color', 'material', 'note', 'where'];
+/** A rolled worn list as form rows (the same shape castdata.mjs reads a file's items into; other keys ride in rest). */
+export function rolledRows(worn) {
+    return (Array.isArray(worn) ? worn : []).filter(x => x && typeof x === 'object').map(x => ({
+        ...Object.fromEntries(ROLL_TEXT.map(k => [k, String(x[k] ?? '').trim()])),
+        rest: Object.fromEntries(Object.entries(x).filter(([k]) => !ROLL_TEXT.includes(k)).map(([k, v]) => [k, JSON.parse(JSON.stringify(v))])),
+        order: Object.keys(x),
+    }));
+}
+/** The roll's request: this person's id (the seed), the reroll count, their kind and the typed tags (space or comma separated). */
+export function rollBody({ npc = '', rerolls = 0, kind = '', tags = '' } = {}) {
+    const list = String(tags ?? '').split(/[\s,]+/).map(t => t.trim()).filter(Boolean);
+    return { ...(String(npc).trim() ? { npc: String(npc).trim() } : {}), rerolls: Math.max(0, Math.floor(Number(rerolls) || 0)), ...(String(kind).trim() ? { kind: String(kind).trim() } : {}), ...(list.length ? { tags: list } : {}) };
+}
+/** The line under Roll outfit after an answer: what was rolled, from which style and palette, and that nothing is saved yet. */
+export function rollLine(res) {
+    const n = Array.isArray(res?.worn) ? res.worn.length : 0;
+    if (!n) return "The roll found nothing this person can wear in this world's catalog; the worn items are unchanged.";
+    const bits = [res.style ? `style ${res.style}` : '', res.palette ? `palette ${res.palette}` : ''].filter(Boolean).join(', ');
+    const bare = Array.isArray(res.uncovered) && res.uncovered.length ? ` Still bare where the style wants cover: ${res.uncovered.join(', ')}.` : '';
+    return `Rolled ${n} item${n === 1 ? '' : 's'}${bits ? ` (${bits})` : ''}.${bare} Not saved: edit the pieces, Roll again, or Cancel.`;
+}
+/** A refused or failed roll, in words (the server's problems when it gave any). */
+export function rollError(e) {
+    const p = e?.detail?.problems;
+    return `Roll failed: ${Array.isArray(p) && p.length ? p.join('; ') : (e?.message || 'no answer')}. The worn items are unchanged.`;
+}

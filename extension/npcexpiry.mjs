@@ -5,7 +5,7 @@
 import { liveNpcStamps } from './npc.mjs';
 import { render as P } from './shared.mjs';
 import { capFirst, handleOf, knows, shownName } from './names.mjs';
-import { importedOwners, isOwnerStamp, readBaselineMap, targetLabel } from './replay.mjs';
+import { importedOwners, isOwnerStamp, readBaselineMap, redressCutOf, redressed, targetLabel } from './replay.mjs';
 
 export const NPC_EXPIRED_KIND = 'npc_expired';
 /** LD-20 item 7: one notice per turn for everything that ran out, people and places (both lists on it). */
@@ -55,7 +55,9 @@ export function personExpiriesBetween(chat, before, after, clock) {
         if (endedAt.has(s.owner) && endedAt.get(s.owner) < ends) return;
         if (ends > before && ends <= after) out.push({ key, id: s.id, kind: 'appearance', what: effectWhat(s.committed, s.intent), ends, msg });
     };
-    (chat ?? []).forEach((m, i) => { for (const s of stampsOf(m)) push(s, `own:${s.owner || s.identity?.owner}`, i); });
+    const cuts = new Map(); const cutOf = id => { if (!cuts.has(id)) cuts.set(id, redressCutOf(chat, id)); return cuts.get(id); };
+    // M3b slice 3: a temporary clothing change a redress already cleared never runs out later.
+    (chat ?? []).forEach((m, i) => { for (const s of stampsOf(m)) if (!redressed(s, i, cutOf(s.id))) push(s, `own:${s.owner || s.identity?.owner}`, i); });
     for (const id of Object.keys(readBaselineMap(chat))) for (const s of importedOwners(chat, id)) push(s, s.owner, 0);
     return out.sort((a, b) => a.ends - b.ends);
 }

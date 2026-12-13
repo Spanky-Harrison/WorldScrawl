@@ -340,6 +340,9 @@ svg .npcmark { cursor: pointer; }
 .castform .cf-worn .cf-worn-layerhead { font-weight: bold; margin-top: 4px; }
 .castform .cf-wornrow { display: flex; flex-direction: column; gap: 3px; }
 .castform .cf-wornrow .cf-worn-line { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.castform .cf-roll-line { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; min-width: 0; }
+.castform .cf-roll-tags { flex: 1 1 140px; min-width: 0; max-width: 100%; box-sizing: border-box; }
+.castform .cf-roll-msg { overflow-wrap: anywhere; }
 .castform .cf-wornrow .cf-worn-gcell { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; }
 .castform .cf-wornrow .cf-worn-grip { cursor: grab; user-select: none; }
 .castform .cf-wornrow .cf-worn-warn:empty { display: none; }

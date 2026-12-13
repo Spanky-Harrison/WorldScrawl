@@ -588,7 +588,7 @@ export function renderPatchCards() {
         const kept = patchesOn(msg);
         const wc = msg.extra?.[WAITCARD_KEY], waitCard = wc && (wc.swipe ?? 0) === swipeOf(msg);
         const remember = msg.extra?.[REMEMBER_KEY], rememberCard = remember && remember.status === 'review' && (remember.swipe ?? 0) === swipeOf(msg);
-        const npcStamps = liveNpcStamps(msg, swipeOf(msg), { off: true }).filter(s => !['npc_appear', 'npc_decline'].includes(s.type)); // D3: v1 stamps draw no card
+        const npcStamps = liveNpcStamps(msg, swipeOf(msg), { off: true }).filter(s => !['npc_appear', 'npc_decline', 'npc_redress'].includes(s.type)); // D3: v1 stamps draw no card
         const foundNotes = (msg.extra?.[FOUND_KEY] ?? []).filter(x => x && (x.swipe ?? 0) === swipeOf(msg));
         const npcWarns = (msg.extra?.[NPC_WARN_KEY] ?? []).filter(w => w && (w.swipe ?? 0) === swipeOf(msg));
         const placeWarn = f && (f.swipe ?? 0) === swipeOf(msg) && f.personWarning ? f.personWarning : '';
