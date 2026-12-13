@@ -134,7 +134,7 @@ export const SAVE_LABEL = { new: 'Save new garment', update: 'Save changes', ove
 /** The line after a save. */
 export function savedLine(res, action) {
     const name = s(res?.garment?.name) || res?.id;
-    if (action === 'override' || res?.overrides) return 'Saved "' + name + '" as this world\'s override of the ' + (res.overrides ?? 'pack') + ' garment. The pack file is unchanged.';
+    if (action === 'override' || res?.overrides) return 'Saved "' + name + '" as this world\'s override of the ' + (res.overrides ?? 'pack') + ' pack garment. The pack file is unchanged.';
     if (action === 'rename') return 'Saved "' + name + '" as ' + res.id + ' (renamed).';
     return 'Saved "' + name + '" to this world\'s catalog (' + res.category + ').';
 }
@@ -147,7 +147,7 @@ export const errorProblems = e => (Array.isArray(e?.detail?.problems) && e.detai
 
 let lists = 0;
 export function garmentWizard(doc, body, io) {
-    const kept = (...xs) => xs.flat().filter(x => x !== null && x !== undefined && x !== false);
+    const kept = (...xs) => xs.flat(Infinity).filter(x => x !== null && x !== undefined && x !== false);
     const $ = (tag, attrs = {}, ...kids) => { const e = doc.createElement(tag); for (const [k, v] of Object.entries(attrs)) { if (k === 'class') e.className = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (v !== false && v !== null && v !== undefined) e.setAttribute(k, v === true ? '' : v); } e.append(...kept(kids)); return e; };
     const uid = 'gw' + (++lists);
     let info = null, rows = [], draft = null, base = '', checkSeq = 0, checkTimer = null, problems = [], checking = false, busy = false;
