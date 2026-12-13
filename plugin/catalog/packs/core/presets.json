@@ -1,0 +1,231 @@
+{
+  "peasant_woman_working": {
+    "name": "peasant woman, working",
+    "about": "a chemise, a plain dress, an apron and a kerchief, in cheap homespun cloth",
+    "tags": [
+      "class:peasant",
+      "formality:work",
+      "era:medieval",
+      "cut:feminine"
+    ],
+    "slots": [
+      {
+        "garment": "chemise",
+        "material": "linen",
+        "color": "undyed"
+      },
+      {
+        "query": {
+          "category": "dresses",
+          "tags": [
+            "class:peasant"
+          ]
+        }
+      },
+      {
+        "query": {
+          "category": "outerwear",
+          "tags": [
+            "work"
+          ]
+        },
+        "chance": 60
+      },
+      {
+        "query": {
+          "category": "headwear",
+          "tags": [
+            "class:peasant"
+          ]
+        },
+        "chance": 50
+      },
+      {
+        "query": {
+          "category": "footwear",
+          "tags": [
+            "formality:work",
+            "cost:common"
+          ]
+        }
+      }
+    ]
+  },
+  "town_guard": {
+    "name": "town guard",
+    "about": "a watchman in a steel cuirass and open helm under the town tabard, with boots and a belt",
+    "tags": [
+      "role:guard",
+      "class:commoner",
+      "formality:work",
+      "era:medieval",
+      "cut:masculine"
+    ],
+    "slots": [
+      {
+        "garment": "loincloth",
+        "material": "linen",
+        "color": "undyed"
+      },
+      {
+        "garment": "shirt",
+        "material": "wool"
+      },
+      {
+        "garment": "trousers",
+        "material": "wool"
+      },
+      {
+        "garment": "cuirass",
+        "material": "steel"
+      },
+      {
+        "garment": "open_helm",
+        "material": "steel",
+        "chance": 80
+      },
+      {
+        "garment": "tabard"
+      },
+      {
+        "garment": "boots",
+        "material": "leather",
+        "color": "brown"
+      },
+      {
+        "garment": "belt",
+        "material": "leather",
+        "color": "black"
+      }
+    ]
+  },
+  "noble_court_dress": {
+    "name": "noble's court dress",
+    "about": "a silk chemise and corset under a gown, with a cape or lace mantle, a silk-ribbon necklace and black shoes",
+    "tags": [
+      "class:noble",
+      "formality:formal",
+      "era:medieval",
+      "cut:feminine"
+    ],
+    "slots": [
+      {
+        "garment": "chemise",
+        "material": "silk",
+        "color": "white"
+      },
+      {
+        "garment": "corset",
+        "material": "silk"
+      },
+      {
+        "garment": "gown",
+        "material": "silk"
+      },
+      {
+        "query": {
+          "category": "drapes",
+          "tags": [
+            "class:noble",
+            "formality:formal"
+          ]
+        },
+        "chance": 50
+      },
+      {
+        "garment": "necklace",
+        "color": "gold",
+        "chance": 80
+      },
+      {
+        "garment": "shoes",
+        "material": "leather",
+        "color": "black"
+      }
+    ]
+  },
+  "sailor": {
+    "name": "sailor",
+    "about": "a linen shirt and wool trousers, a leather belt and sandals; sometimes an eyepatch, and a waterproof cloak when it rains",
+    "tags": [
+      "role:sailor",
+      "class:commoner",
+      "formality:work",
+      "era:medieval",
+      "cut:masculine"
+    ],
+    "slots": [
+      {
+        "garment": "loincloth",
+        "material": "linen",
+        "color": "undyed"
+      },
+      {
+        "garment": "shirt",
+        "material": "linen"
+      },
+      {
+        "garment": "trousers",
+        "material": "wool"
+      },
+      {
+        "garment": "belt",
+        "material": "leather"
+      },
+      {
+        "garment": "sandals"
+      },
+      {
+        "garment": "eyepatch",
+        "chance": 15
+      },
+      {
+        "query": {
+          "category": "drapes",
+          "tags": [
+            "waterproof"
+          ]
+        },
+        "chance": 30
+      }
+    ]
+  },
+  "beggar": {
+    "name": "beggar",
+    "about": "patched homespun, barefoot more often than not",
+    "tags": [
+      "class:destitute",
+      "formality:ragged",
+      "era:medieval"
+    ],
+    "slots": [
+      {
+        "garment": "loincloth",
+        "material": "linen",
+        "color": "undyed"
+      },
+      {
+        "garment": "shirt",
+        "material": "homespun"
+      },
+      {
+        "query": {
+          "category": "legwear",
+          "tags": [
+            "plain"
+          ]
+        },
+        "chance": 80
+      },
+      {
+        "garment": "cloak",
+        "material": "homespun",
+        "chance": 50
+      },
+      {
+        "garment": "sandals",
+        "chance": 25
+      }
+    ]
+  }
+}

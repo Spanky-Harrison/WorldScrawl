@@ -119,5 +119,23 @@
       "black"
     ],
     "accent": []
+  },
+  "sailor": {
+    "name": "sailor",
+    "tags": [
+      "role:sailor"
+    ],
+    "base": [
+      "woad_blue",
+      "white",
+      "oatmeal",
+      "grey"
+    ],
+    "accent": [
+      "red"
+    ],
+    "under": [
+      "undyed"
+    ]
   }
 }

@@ -1,0 +1,111 @@
+{
+  "piercing": {
+    "name": "piercing",
+    "aliases": [
+      "ear stud"
+    ],
+    "about": "a small ring or stud through the ear",
+    "covers": [],
+    "at": [
+      "ear_l"
+    ],
+    "where": "in the left ear",
+    "layers": [
+      "skin"
+    ],
+    "tags": [
+      "accessory",
+      "formality:everyday",
+      "cost:common"
+    ]
+  },
+  "brooch": {
+    "name": "brooch",
+    "aliases": [
+      "pin"
+    ],
+    "about": "a pin that fastens a cloak or mantle at the shoulder",
+    "covers": [],
+    "at": [
+      "shoulder_l"
+    ],
+    "where": "pinned at the left shoulder",
+    "layers": [
+      "drape"
+    ],
+    "tags": [
+      "accessory",
+      "class:merchant",
+      "class:noble",
+      "formality:formal",
+      "cost:dear"
+    ]
+  },
+  "necklace": {
+    "name": "necklace",
+    "aliases": [
+      "chain"
+    ],
+    "about": "worn at the throat: under the clothes or over them",
+    "covers": [],
+    "at": [
+      "neck_front"
+    ],
+    "where": "at the throat",
+    "layers": [
+      "skin",
+      "inner",
+      "middle",
+      "outer"
+    ],
+    "tags": [
+      "accessory",
+      "formality:everyday",
+      "cost:common",
+      "cost:dear"
+    ]
+  },
+  "ring": {
+    "name": "ring",
+    "aliases": [
+      "finger ring"
+    ],
+    "about": "a ring on a finger of the left hand",
+    "covers": [],
+    "at": [
+      "finger_l"
+    ],
+    "where": "on a finger of the left hand",
+    "layers": [
+      "skin"
+    ],
+    "tags": [
+      "accessory",
+      "formality:everyday",
+      "cost:common"
+    ]
+  },
+  "keys": {
+    "name": "keys",
+    "aliases": [
+      "key ring",
+      "ring of keys"
+    ],
+    "about": "a ring of keys that hangs from a belt",
+    "covers": [],
+    "at": [
+      "abdomen"
+    ],
+    "where": "hanging at the hip",
+    "layers": [
+      "outer"
+    ],
+    "tags": [
+      "accessory",
+      "uniform",
+      "role:innkeeper",
+      "role:jailer",
+      "formality:work"
+    ]
+  }
+}

@@ -14,5 +14,68 @@
       "formality:everyday",
       "role:sailor"
     ]
+  },
+  "half_mask": {
+    "name": "half-mask",
+    "aliases": [
+      "half mask"
+    ],
+    "about": "a mask across the lower half of the face",
+    "covers": [
+      "nose",
+      "lower_face"
+    ],
+    "layers": [
+      "outer"
+    ],
+    "tags": [
+      "mask",
+      "uniform",
+      "role:thief",
+      "formality:ceremonial"
+    ]
+  },
+  "domino_mask": {
+    "name": "domino mask",
+    "aliases": [
+      "eye mask"
+    ],
+    "about": "a small mask over both eyes",
+    "covers": [
+      "eye_l",
+      "eye_r"
+    ],
+    "layers": [
+      "outer"
+    ],
+    "tags": [
+      "mask",
+      "uniform",
+      "role:thief",
+      "formality:ceremonial"
+    ]
+  },
+  "kerchief": {
+    "name": "kerchief",
+    "aliases": [
+      "headscarf"
+    ],
+    "about": "a square of cloth tied over the hair",
+    "covers": [
+      "scalp",
+      "ear_l",
+      "ear_r"
+    ],
+    "layers": [
+      "outer"
+    ],
+    "tags": [
+      "plain",
+      "class:peasant",
+      "class:commoner",
+      "formality:work",
+      "cut:feminine",
+      "cost:cheap"
+    ]
   }
 }
