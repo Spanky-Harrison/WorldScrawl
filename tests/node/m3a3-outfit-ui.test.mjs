@@ -57,7 +57,7 @@ test('garment picker list: the catalog by name, searched over names, aliases and
     assert.equal(all.length, Object.keys(CAT.garments).length);
     assert.deepEqual(all.map(o => o.name), [...all.map(o => o.name)].sort((a, b) => a.localeCompare(b)));
     assert.deepEqual(searchGarments(CAT, 'frock').map(o => o.id), ['peasant_dress'], 'an alias finds it');
-    assert.deepEqual(searchGarments(CAT, 'MANTLE').map(o => o.id), ['cloak']);
+    assert.deepEqual(searchGarments(CAT, 'MANTLE').map(o => o.id), ['cloak', 'lace_mantle']);
     assert.ok(searchGarments(CAT, 'power armour').some(o => o.id === 'power_armour'));
     assert.deepEqual(searchGarments(CAT, 'zzz'), []);
     assert.equal(searchGarments(CAT, '').length, all.length);
@@ -295,7 +295,7 @@ test('editor: add a cloak and a tabard, hood up, reorder, bare a sleeve, lace; s
     panel.el.querySelector('.cf-addworn').click();
     let r = wornRow(panel, 4);
     input(r.querySelector('.cf-worn-gsearch'), 'mantle');
-    assert.deepEqual(r.querySelector('.cf-worn-garment').querySelectorAll('option').map(o => o.getAttribute('value')), ['', 'cloak'], 'the search narrows the list');
+    assert.deepEqual(r.querySelector('.cf-worn-garment').querySelectorAll('option').map(o => o.getAttribute('value')), ['', 'cloak', 'lace_mantle'], 'the search narrows the list');
     change(r.querySelector('.cf-worn-garment'), 'cloak');
     r = wornRow(panel, 4);
     assert.equal(r.getAttribute('data-layer'), 'drape');
