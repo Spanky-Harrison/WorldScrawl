@@ -421,8 +421,8 @@
         await cw.locator(`${W(5)} .cf-worn-garment`).selectOption('tabard');
         const clashTxt = await cw.evaluate(sel => ({ row: document.querySelector(`${sel} .cf-worn-warn`)?.textContent ?? '', form: document.querySelector('.castform .cf-warn[data-for="worn.warn"]')?.textContent ?? '' }), W(5));
         const d0 = await drapeOrder();
-        check('the garment search narrows the catalog list (an alias finds the cloak); a tabard over the cloak is flagged as a drape-layer clash, and the cloak covering more sits on top',
-            found.join() === ',cloak' && /clashes with the cloak on the drape layer/.test(clashTxt.row) && /both take the drape layer/.test(clashTxt.form) && d0.join() === '4,5', JSON.stringify([found, clashTxt, d0]));
+        check('the garment search narrows the catalog list (an alias finds the cloak and the lace mantle); a tabard over the cloak is flagged as a drape-layer clash, and the cloak covering more sits on top',
+            found.join() === ',cloak,lace_mantle' && /clashes with the cloak on the drape layer/.test(clashTxt.row) && /both take the drape layer/.test(clashTxt.form) && d0.join() === '4,5', JSON.stringify([found, clashTxt, d0]));
         await cw.locator(`${W(5)} .cf-worn-up`).click();
         const d1 = await drapeOrder();
         // ▲ leaves the tabard's card at the top of the scroller, partly under its edge; dragTo scrolls its target into view AFTER the button is down, which would cancel the drag. Bring both into view first.
