@@ -196,8 +196,9 @@ export function garmentWizard(doc, body, io) {
     function open(id, keep = null) {
         draft = keep ?? (id ? draftFrom(info, id) : newDraft());
         if (!draft) { say('No garment "' + id + '" in this world\'s catalog.', true); draft = null; drawEditor(); drawList(); return; }
-        base = keep ? base : JSON.stringify(saveBody(draft));
-        problems = []; drawEditor(); drawList(); scheduleCheck(0);
+        problems = []; drawEditor(); drawList();
+        if (!keep) base = JSON.stringify(saveBody(draft)); // after the paper doll put the zones in its order: opening is not an edit
+        scheduleCheck(0);
     }
     function close() { draft = null; base = ''; problems = []; drawEditor(); drawList(); }
 
