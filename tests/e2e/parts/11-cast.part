@@ -472,6 +472,70 @@
         }
         check('the outfit editor raised no page errors', uiErrors.length === uiErrs0, JSON.stringify(uiErrors.slice(uiErrs0)));
     }
+    // ---- LD-7 M3b slice 2: Tools > Garment wizard, a tool of its own: a new garment with paper-doll zones and tags, the live
+    // check, Save, the garment in Cast > Edit outfit at once, Delete, and nothing past a 300px wide tool.
+    {
+        const uiErrs0 = uiErrors.length;
+        if (await cw.locator('.castform .cast-cancel').count()) { await cw.locator('.castform .cast-cancel').click(); await cw.waitForTimeout(300); }
+        const gwOpen = async () => { await cw.click('#menu-tools .menu-title'); await cw.click('#menu-tools [data-item="garments"]'); await cw.waitForSelector('#tool-garments .gw-row', { timeout: 10000 }); };
+        await cw.click('#menu-tools .menu-title');
+        const gwItems = await cw.locator('#menu-tools .menu-item').allTextContents();
+        await cw.keyboard.press('Escape');
+        check('M3b2: the Tools menu lists Garment wizard', gwItems.some(t => t.includes('Garment wizard')), JSON.stringify(gwItems));
+        await gwOpen();
+        const gwOver = () => cw.evaluate(() => {
+            const v = document.querySelector('#tool-garments'); v.style.width = '300px'; v.style.flex = '0 0 300px';
+            const vr = v.getBoundingClientRect(), right = vr.right + 1, left = vr.left - 1, out = [];
+            for (const el of [v, ...v.querySelectorAll('*')]) {
+                if (el !== v && el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== 'visible' && el.clientWidth) out.push((el.className?.baseVal ?? el.className) + ' scrolls');
+                if (!el.getClientRects().length || el.closest('datalist')) continue;
+                const r = el.getBoundingClientRect();
+                if (r.width && (r.right > right || r.left < left)) out.push(((el.className?.baseVal ?? el.className) || el.tagName) + ' ' + Math.round(r.left) + '-' + Math.round(r.right));
+            }
+            return { out: out.slice(0, 12), n: out.length, w: Math.round(vr.width) };
+        });
+        const gw0 = await cw.evaluate(() => ({ rows: document.querySelectorAll('#tool-garments .gw-row').length, tee: document.querySelector('#tool-garments .gw-row[data-id="tshirt"]')?.dataset.kind, inCast: !!document.querySelector('.castpanel .gw') }));
+        const gwListOver = await gwOver();
+        check('M3b2: the Garment wizard opens from Tools with the pack garments listed (not inside the Cast pane)', gw0.rows > 20 && gw0.tee === 'pack' && !gw0.inCast, JSON.stringify(gw0));
+        check('M3b2: the garment list at 300px: no horizontal overflow', gwListOver.n === 0 && gwListOver.w === 300, JSON.stringify(gwListOver));
+        await cw.locator('#tool-garments .gw-new').click();
+        await cw.locator('#tool-garments .gw-name').fill('Wizard Straw Hat');
+        await cw.waitForSelector('#tool-garments .gw-problem', { timeout: 5000 }).catch(() => {});
+        const gwP1 = await cw.evaluate(() => ({ id: document.querySelector('#tool-garments .gw-id').value, probs: [...document.querySelectorAll('#tool-garments .gw-problem')].map(x => x.textContent), off: document.querySelector('#tool-garments .gw-save').disabled }));
+        check('M3b2: the id follows the name and the live check lists problems before Save', gwP1.id === 'wizard_straw_hat' && gwP1.probs.some(p => /category/.test(p)) && gwP1.off, JSON.stringify(gwP1));
+        await cw.locator('#tool-garments .gw-category').fill('headwear');
+        await cw.locator('#tool-garments .gw-layer[data-layer="outer"]').check();
+        await cw.locator('#tool-garments .gw-cover .pd-front [data-zone="scalp"]').dispatchEvent('click');
+        await cw.locator('#tool-garments .gw-cover .pd-front [data-zone="ear_r"]').dispatchEvent('click');
+        await cw.locator('#tool-garments .gw-facet[data-facet="climate"] .gw-tagin').fill('hot');
+        await cw.locator('#tool-garments .gw-facet[data-facet="climate"] .gw-tagin').press('Enter');
+        await cw.locator('#tool-garments .gw-facet[data-facet="role"] .gw-tagin').fill('farmer');
+        await cw.locator('#tool-garments .gw-facet[data-facet="role"] .gw-tagin').press('Enter');
+        await cw.waitForFunction(() => /Ready to save/.test(document.querySelector('#tool-garments .gw-problems')?.textContent ?? '') && !document.querySelector('#tool-garments .gw-save').disabled, null, { timeout: 5000 }).catch(() => {});
+        const gwP2 = await cw.evaluate(() => ({ on: [...document.querySelectorAll('#tool-garments .gw-cover .pd-front .pd-zone.on')].map(z => z.dataset.zone).sort(), chips: [...document.querySelectorAll('#tool-garments .gw-chip')].map(c => c.dataset.tag), probs: document.querySelectorAll('#tool-garments .gw-problem').length, off: document.querySelector('#tool-garments .gw-save').disabled }));
+        const gwEditOver = await gwOver();
+        check('M3b2: paper-doll zones (both ears by Symmetrical) and facet tags; the live check clears', gwP2.on.join() === 'ear_l,ear_r,scalp' && gwP2.chips.join() === 'farmer,hot' && gwP2.probs === 0 && !gwP2.off, JSON.stringify(gwP2));
+        check('M3b2: every section of the Garment wizard at 300px: no horizontal overflow', gwEditOver.n === 0 && gwEditOver.w === 300, JSON.stringify(gwEditOver));
+        await cw.locator('#tool-garments .gw-save').click();
+        await cw.waitForFunction(() => /Saved "Wizard Straw Hat"/.test(document.querySelector('#tool-garments .gw-msg')?.textContent ?? ''), null, { timeout: 8000 }).catch(() => {});
+        const gwS = await cw.evaluate(() => ({ msg: document.querySelector('#tool-garments .gw-msg')?.textContent, kind: document.querySelector('#tool-garments .gw-row[data-id="wizard_straw_hat"]')?.dataset.kind }));
+        check('M3b2: Save writes a world garment and lists it as world', /Saved "Wizard Straw Hat" to this world's catalog \(headwear\)/.test(gwS.msg) && gwS.kind === 'world', JSON.stringify(gwS));
+        await cw.locator('#tool-garments .toolview-close').click(); await cw.waitForTimeout(500);
+        await cw.evaluate(() => wsCast.selectId('hesk', 'resolved')); await cw.waitForTimeout(300);
+        await cw.locator('.cast-editoutfit:not([disabled])').click(); await cw.waitForTimeout(400);
+        const gwInCast = await cw.evaluate(() => [...document.querySelectorAll('.castform .cf-worn-garment option')].some(o => o.value === 'wizard_straw_hat'));
+        check('M3b2: the new garment is in Cast > Edit outfit at once (no reload)', gwInCast, String(gwInCast));
+        await cw.locator('.castform .cast-cancel').click(); await cw.waitForTimeout(300);
+        await gwOpen();
+        await cw.locator('#tool-garments .gw-row[data-id="wizard_straw_hat"] .gw-pick').click(); await cw.waitForTimeout(300);
+        await cw.locator('#tool-garments .gw-delete').click();
+        await cw.locator('.ws-choose [data-choice="Delete"]').click();
+        await cw.waitForFunction(() => /Deleted "Wizard Straw Hat"/.test(document.querySelector('#tool-garments .gw-msg')?.textContent ?? ''), null, { timeout: 8000 }).catch(() => {});
+        const gwD = await cw.evaluate(() => ({ msg: document.querySelector('#tool-garments .gw-msg')?.textContent, row: !!document.querySelector('#tool-garments .gw-row[data-id="wizard_straw_hat"]') }));
+        check('M3b2: Delete removes it from the world catalog', /Deleted "Wizard Straw Hat" from this world's catalog/.test(gwD.msg) && !gwD.row, JSON.stringify(gwD));
+        await cw.locator('#tool-garments .toolview-close').click(); await cw.waitForTimeout(300);
+        check('M3b2: the Garment wizard raised no page errors', uiErrors.length === uiErrs0, JSON.stringify(uiErrors.slice(uiErrs0)));
+    }
     await cw.screenshot({ path: '/tmp/ws-e2e-cast.png' });
     await cw.close();
     await page.evaluate(() => { SillyTavern.getContext().extensionSettings.worldscrawl.world = ''; });
