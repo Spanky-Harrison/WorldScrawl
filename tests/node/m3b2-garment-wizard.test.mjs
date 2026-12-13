@@ -118,7 +118,7 @@ test('browse: every garment with its source, search and filters, then a new garm
     pick(body.querySelector('.gw-kind'), '');
     assert.ok(body.querySelector('.gw-empty'));
     // New garment: the id follows the name until edited
-    body.querySelector('.gw-new').click();
+    body.querySelector('.gw-new').click(); await flush(); // New garment asks first when there are unsaved edits (async)
     type(body.querySelector('.gw-name'), 'Straw Hat');
     assert.equal(body.querySelector('.gw-id').value, 'straw_hat');
     assert.equal(w.draft().id, 'straw_hat');
