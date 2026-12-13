@@ -1045,6 +1045,38 @@ export function stampSig(s) {
  * Where everyone stands at the end of the chat, for the map's cast browser: the folded NPC, where they are and why,
  * whether they are in the player's scene, and every stamp about them (with its message index). `cast` is the cast list.
  */
+/**
+ * M3d: the figure label the name portal shows for p after message end (null when there is none): an explicit disguise label
+ * (appearance.disguise, set by the author) wins; else the computed label at full concealment. inView: a clothing change for them
+ * was committed in the player's current scene, after any off-screen redress (the player saw the covering go on): someone the
+ * player knows keeps the name with the figure word ("Hesk, cloaked"). The word is the outermost concealing garment's figure,
+ * or words.disguised for a disguise.
+ */
+export function figureOf(p, { chat = [], end = (chat?.length ?? 1) - 1, playerAt = null } = {}) {
+    if (!p) return null;
+    const disguise = String(p.appearance?.disguise ?? '').trim();
+    const sil = disguise ? null : dressView(p)?.silhouette;
+    if (!disguise && sil?.level !== 'full') return null;
+    const label = disguise || sil.figureLabel;
+    const word = disguise ? String(outfitData().silhouette?.words?.disguised ?? '') : sil.figureWord;
+    let inView = false;
+    if (chat?.length && typeof playerAt === 'function') {
+        const last = Math.max(0, Math.min(end, chat.length - 1));
+        const from = Math.max(sceneStartOf(chat, last, playerAt), redressCutOf(chat, p.id, last));
+        for (let k = from; k <= last && !inView; k++) for (const s of stampsOn(chat[k], chat[k]?.swipe_id ?? 0)) {
+            if (s.id !== p.id || !s.committed || s.committed.op === 'end') continue;
+            if (isSceneOutfit(s)) { inView = true; break; }
+        }
+    }
+    return { label, word, inView, disguise: !!disguise };
+}
+/** M3d: the inspector's concealment readout for a folded person (silhouette.mjs concealmentSummary), or null with no silhouette table. */
+function concealmentOf(n, chat, end, env) {
+    const sil = dressView(n)?.silhouette;
+    if (!sil || !SIL?.concealmentSummary) return null;
+    const f = figureOf(n, { chat, end, playerAt: env?.playerAt });
+    return SIL.concealmentSummary(sil, { data: outfitData().silhouette ?? null, label: f?.label ?? '', word: f?.word ?? '', disguise: String(n.appearance?.disguise ?? '').trim(), inView: !!f?.inView });
+}
 export function npcPlayState(chat, cast, env) {
     const end = (chat?.length ?? 0) - 1;
     if (end < 0) return [];
@@ -1114,7 +1146,7 @@ export function npcPlayState(chat, cast, env) {
         let due = null;
         try { due = duePlace(n, end, env); } catch { /* no clock */ }
         out.push({ ...publicNpc(n), held: n.held ? { ...n.held } : null, position: due ? { place: due.address, kind: due.kind, activity: due.activity ?? '' } : null,
-            present: present.has(n.id), stamps: stamps.get(n.id) ?? [], foundAttempts: attempts.get(n.id) ?? [], record: exportRecord(n), why: { ...npcWhy(n, end, env, { declined }), droppedGarments: dropped.get(n.id) ?? [] } });
+            present: present.has(n.id), stamps: stamps.get(n.id) ?? [], foundAttempts: attempts.get(n.id) ?? [], record: exportRecord(n), why: { ...npcWhy(n, end, env, { declined }), droppedGarments: dropped.get(n.id) ?? [], concealment: concealmentOf(n, chat, end, env) } });
     }
     out.sort((a, b) => a.name.localeCompare(b.name));
     return out;
@@ -1701,7 +1733,7 @@ export function recordDiff(before, after, { includePlay = false } = {}) {
     for (const k of ['name', 'unknownAs', 'pronouns', 'kind']) diffLine(k, show(a[k]), show(b[k]), lines);
     diffLine('aliases', (a.aliases ?? []).join('; '), (b.aliases ?? []).join('; '), lines);
     for (const k of ['role', 'gist']) diffLine(`identity.${k}`, show(a.identity?.[k]), show(b.identity?.[k]), lines);
-    for (const k of ['gist', 'age', 'size', 'height', 'build', 'build_detail', 'gait', 'features', 'marks', 'gistFrom', 'notes']) diffLine(`appearance.${k}`, show(a.appearance?.[k]), show(b.appearance?.[k]), lines);
+    for (const k of ['gist', 'age', 'size', 'height', 'build', 'build_detail', 'gait', 'disguise', 'features', 'marks', 'gistFrom', 'notes']) diffLine(`appearance.${k}`, show(a.appearance?.[k]), show(b.appearance?.[k]), lines);
     for (const k of ['worn', 'carried', 'note', 'dress_as']) diffLine(`outfit.${k}`, show(a.outfit?.[k]), show(b.outfit?.[k]), lines);
     for (const k of ['manner', 'speech', 'says', 'wants']) diffLine(`personality.${k}`, show(a.personality?.[k]), show(b.personality?.[k]), lines);
     const whos = new Set([...Object.keys(a.relations ?? {}), ...Object.keys(b.relations ?? {})]);

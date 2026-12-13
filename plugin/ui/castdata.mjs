@@ -1,7 +1,7 @@
 // The cast browser and editor's data side (pure, no DOM): the list (cast files plus people created in play), search and
 // filters, the editor form <-> cast record, inline validation, the in-play view's rows, and the map's NPC markers.
 // The server validates again on save (plugin/npc.mjs validateRecord); these checks are for showing problems inline.
-import { BUILDS, CAPS, GIST_FIELDS, NPC_ID, RESERVED_FEATURE_KEYS, SIZES, authorRecord, exportRecord, gistKeyOfTarget, isNowhere, mightTable, normName, parseHm, parseMightOption, renameGistKey, suggestGistFrom, windowsOverlap, wornWarnings } from '../shared/npc.mjs';
+import { BUILDS, CAPS, GIST_FIELDS, formatHeight, parseHeight, NPC_ID, RESERVED_FEATURE_KEYS, SIZES, authorRecord, exportRecord, gistKeyOfTarget, isNowhere, mightTable, normName, parseHm, parseMightOption, renameGistKey, suggestGistFrom, windowsOverlap, wornWarnings } from '../shared/npc.mjs';
 export { suggestGistFrom, renameGistKey };
 import * as C from '../shared/cards.mjs';
 import { ITEM_KEYS, itemLabel } from '../shared/outfit.mjs';
@@ -123,7 +123,7 @@ export function formFromRecord(rec = null) {
     return {
         id: s(raw.id) || s(rec?.id), name: s(raw.name), unknownAs: s(raw.unknownAs), aliases: Array.isArray(raw.aliases) ? raw.aliases.map(String).join(', ') : '',
         pronouns: s(raw.pronouns), kind: s(raw.kind), role: s(ident.role), gist: s(ident.gist),
-        looks: s(app.gist), age: s(app.age), size: s(app.size), height: Number.isInteger(app.height) ? String(app.height) : s(app.height), build: s(app.build), build_detail: s(app.build_detail), gait: s(app.gait),
+        looks: s(app.gist), age: s(app.age), size: s(app.size), height: Number.isInteger(app.height) ? formatHeight(app.height) : s(app.height), build: s(app.build), build_detail: s(app.build_detail), gait: s(app.gait), disguise: s(app.disguise),
         features: Object.entries(isObjF(app.features) ? app.features : {}).map(([key, v]) => ({ key, text: typeof v === 'string' ? v : s(v?.text), ...(isObjF(v) && s(v.at) ? { at: s(v.at) } : {}) })),
         marks: (Array.isArray(app.marks) ? app.marks : []).map(m => ({ id: s(m?.id), at: Array.isArray(m?.at) ? m.at.filter(z => typeof z === 'string' && z.trim()).map(z => z.trim()) : [], text: s(m?.text), ...(s(m?.where) ? { where: s(m.where) } : {}), ...(s(m?.hint) ? { hint: s(m.hint) } : {}) })),
         gistFrom: Array.isArray(app.gistFrom) ? app.gistFrom.map(String) : [],
@@ -234,8 +234,9 @@ export function recordFromForm(f, ctx = {}) {
     const app = {};
     if (s(f.looks)) app.gist = s(f.looks);
     for (const k of ['age', 'size']) if (s(f[k])) app[k] = s(f[k]);
-    if (s(f.height)) app.height = /^\d+$/.test(s(f.height)) ? Number(s(f.height)) : s(f.height);
-    for (const k of ['build', 'build_detail', 'gait']) if (s(f[k])) app[k] = s(f[k]);
+    // Height is typed as feet and inches (6'2") or whole inches; the file keeps whole inches.
+    if (s(f.height)) app.height = parseHeight(s(f.height)) ?? s(f.height);
+    for (const k of ['build', 'build_detail', 'gait', 'disguise']) if (s(f[k])) app[k] = s(f[k]);
     const features = {};
     for (const r of f.features ?? []) if (s(r.key) && s(r.text)) features[s(r.key)] = r.at ? { text: s(r.text), at: s(r.at) } : s(r.text);
     if (Object.keys(features).length) app.features = features;
@@ -315,7 +316,7 @@ export function formProblems(f, { places = null, ids = new Set(), resolve = null
     else if (s(f.gist).length > CAPS.gist) p.gist = `At most ${CAPS.gist} characters.`;
     if (s(f.size) && !SIZES.includes(s(f.size))) p.size = `One of ${SIZES.join(', ')}.`;
     if (s(f.build) && !BUILDS.includes(s(f.build))) p.build = `One of ${BUILDS.join(', ')}.`;
-    if (s(f.height) && !(/^\d+$/.test(s(f.height)) && Number(s(f.height)) <= CAPS.height)) p.height = 'Whole inches, like 71.';
+    if (s(f.height) && !(parseHeight(s(f.height)) && parseHeight(s(f.height)) <= CAPS.height)) p.height = `Feet and inches, like 5'11", or whole inches.`;
     (f.features ?? []).forEach((r, i) => { if (s(r.text) && !s(r.key)) p[`features.${i}.key`] = 'Which feature (hair, eyes, …)?'; });
     (f.marks ?? []).forEach((m, i) => { if (!s(m.text) && ((m.at ?? []).length || s(m.id) || s(m.where))) p[`marks.${i}.text`] = 'What does the mark look like?'; });
     (f.worn ?? []).forEach((r, i) => { if (!s(r.garment) && !s(r.text) && ['color', 'material', 'note'].some(k => s(r[k]))) p[`worn.${i}.garment`] = 'Name the garment.'; });
@@ -550,7 +551,7 @@ const itemText = x => itemLabel(x);
 function plainValues(src) {
     const a = src?.appearance ?? {};
     return {
-        age: a.age, size: a.size, height: a.height != null && a.height !== '' ? `${a.height} in` : '', build: [a.build, a.build_detail].filter(Boolean).join(', '), gait: a.gait,
+        age: a.age, size: a.size, height: Number.isInteger(a.height) ? formatHeight(a.height) : a.height != null && a.height !== '' ? String(a.height) : '', build: [a.build, a.build_detail].filter(Boolean).join(', '), gait: a.gait,
         features: Object.entries(a.features ?? {}).map(([k, v]) => `${k}: ${typeof v === 'string' ? v : v?.text ?? ''}`).join('; '),
         marks: (a.marks ?? []).map(m => `${m.text}${markWhere(m) ? ` (${markWhere(m)})` : ''}`).join('; '),
         worn: (src?.worn ?? []).map(itemText).join('; '), carried: (src?.carried ?? []).map(itemText).join('; '),
@@ -713,7 +714,7 @@ export function unconfirmedKey(path) {
     const direct = { 'identity.role': 'role', 'identity.gist': 'gist', 'appearance.gist': 'looks', 'appearance.notes': 'body', 'outfit.note': 'outfit', 'relations.player': 'disposition', attitude: 'disposition' };
     if (direct[p]) return direct[p];
     const [a, b] = p.split(/[.[]/);
-    if (a === 'appearance' && b) return b === 'features' || b === 'marks' ? b : ['age', 'size', 'height', 'build', 'build_detail', 'gait'].includes(b) ? b : '';
+    if (a === 'appearance' && b) return b === 'features' || b === 'marks' ? b : ['age', 'size', 'height', 'build', 'build_detail', 'gait', 'disguise'].includes(b) ? b : '';
     if (a === 'outfit' && (b === 'worn' || b === 'carried')) return b;
     if (a === 'personality' && b) return b;
     if (a === 'relations') return b === 'player' ? 'disposition' : 'relations';
@@ -849,6 +850,16 @@ export function whyRows(play, placeName = a => a) {
     rows.push(['Memory', w.memory?.length ? w.memory.join('; ') : '(none)']);
     if (w.declined) rows.push(['Scene', 'a "no" to remembering them was said in this scene']);
     // M3a: clothes the tracker named that this world's catalog does not have (the outfit action dropped them).
+    // M3d: how covered they are (silhouette.mjs concealmentSummary): the level, the body share hidden, the face, the figure
+    // label the name portal shows (and whether the covering went on in view), and what reads through (height as T2 says it).
+    const c = w.concealment;
+    if (c) {
+        rows.push(['Concealment', [c.level, c.bodyShare + '% of the body covered', c.faceHidden ? 'face hidden' : 'face shown'].join('; ')]);
+        if (c.label) rows.push(['Figure label', c.label + (c.disguise ? ' (disguise)' : '') + (c.inView ? ' (covered in view: a known name stays, with "' + c.word + '")' : '')]);
+        else if (c.figureLabel) rows.push(['Figure label', c.figureLabel + ' (not used below full)']);
+        const reads = [c.heightText, c.sizeWord, c.build, c.gait].filter(Boolean);
+        if (reads.length) rows.push(['Reads through', reads.join('; ')]);
+    }
     if (w.droppedGarments?.length) rows.push(['Dropped clothes', w.droppedGarments.map(d => `"${d.name}"${d.op ? ` (${d.op})` : ''}, message #${d.msg}`).join('; ')]);
     return rows;
 }

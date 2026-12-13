@@ -17,7 +17,7 @@ export const NPC_ID = /^[a-z0-9]+(?:[-_][a-z0-9]+)*$/;
 export const SCHEMA = 2;
 /** The field caps of the v2 record (docs/npc-design.md, "Field caps"). Text caps are characters; list caps are entries. */
 export const CAPS = {
-    pronouns: 20, kind: 40, role: 80, gist: 160, looks: 160, age: 160, build_detail: 160, gait: 120, height: 1200, notes: 800,
+    pronouns: 20, kind: 40, role: 80, gist: 160, looks: 160, age: 160, build_detail: 160, gait: 120, disguise: 80, height: 1200, notes: 800,
     features: 12, feature: 200, marks: 12, mark: 200, where: 80, gistFrom: 12, worn: 16, carried: 12, item: 200, outfitNote: 400, dressAs: 120, wearing: 4,
     manner: 400, speech: 400, says: 200, wants: 200, coreFacts: 240, facts: 24, fact: 240, relations: 24, relText: 240, secrets: 12, secret: 240,
     unconfirmed: 24, aliases: 12, effects: 12, effect: 200, effectMinutes: 525600,
@@ -85,7 +85,7 @@ export function suggestGistFrom(gist, features, appearance = {}) {
 }
 
 /** Feature keys that are also appearance field names. A feature of that name wins in Written from (so the field is shadowed): the validator and the editor warn. */
-export const RESERVED_FEATURE_KEYS = ['age', 'size', 'height', 'build', 'build_detail', 'gait', 'notes', 'marks', 'gist', 'gistFrom'];
+export const RESERVED_FEATURE_KEYS = ['age', 'size', 'height', 'build', 'build_detail', 'gait', 'disguise', 'notes', 'marks', 'gist', 'gistFrom'];
 
 /**
  * The appearance a model sees (a full-scope rewrite's base): no `gistFrom`, and each mark is `{id, text, where}` with no `at`.
@@ -746,7 +746,8 @@ export function readRecordFields(raw, { file = 'npc', fail = () => {}, warn = ()
     const looks = text(app, 'gist', CAPS.looks, 'appearance.gist');
     const body = text(app, 'notes', CAPS.notes, 'appearance.notes');
     const appearance = {};
-    for (const k of ['age', 'build_detail', 'gait']) { const t = text(app, k, CAPS[k], `appearance.${k}`); if (t) appearance[k] = t; }
+    // disguise (M3d): an explicit disguise label ("a palace guard"); set, it is the figure label the name portal shows.
+    for (const k of ['age', 'build_detail', 'gait', 'disguise']) { const t = text(app, k, CAPS[k], `appearance.${k}`); if (t) appearance[k] = t; }
     if (app.size != null && app.size !== '') { const v = matchEnum(app.size, SIZES); if (v && normName(v) === normName(app.size)) appearance.size = v; else fail(`${file}: "appearance.size" must be one of ${SIZES.join(', ')}`); }
     if (app.build != null && app.build !== '') { const v = matchEnum(app.build, BUILDS); if (v && normName(v) === normName(app.build)) appearance.build = v; else fail(`${file}: "appearance.build" must be one of ${BUILDS.join(', ')}`); }
     if (app.height != null && app.height !== '') { if (Number.isInteger(app.height) && app.height >= 1 && app.height <= CAPS.height) appearance.height = app.height; else fail(`${file}: "appearance.height" must be whole inches, 1 to ${CAPS.height}`); }
@@ -984,7 +985,7 @@ export function readFact(f) {
 const KEEP = v => v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && !v.length) && !(isObj(v) && !Object.keys(v).length);
 const pickKeys = (obj, keys) => { const out = {}; for (const k of keys) if (KEEP(obj?.[k])) out[k] = JSON.parse(JSON.stringify(obj[k])); return out; };
 /** The v2 file's appearance keys, in file (tier) order, besides gist and notes. */
-export const APPEARANCE_KEYS = ['age', 'size', 'height', 'build', 'build_detail', 'gait', 'features', 'marks', 'gistFrom'];
+export const APPEARANCE_KEYS = ['age', 'size', 'height', 'build', 'build_detail', 'gait', 'disguise', 'features', 'marks', 'gistFrom'];
 
 /**
  * A v2 cast file from a folded or validated NPC, keys in tier order (docs/npc-design.md). The schedule is its full entries

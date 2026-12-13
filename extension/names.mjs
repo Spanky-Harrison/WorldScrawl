@@ -11,7 +11,8 @@ export const PLAYER = 'player';
 
 // The wiring scene.mjs gives the portal: the chat's Reveal names switch, the handle salt (the chat), the map's
 // place names (left untouched by masking: "Hesk's Room" is a place, not a person), and the cast as it is now (people).
-let wiring = { reveal: () => false, salt: () => '', places: () => [], people: () => [] };
+// figure (M3d): the figure label for a person, from npc.mjs figureOf ({label, word, inView} or null).
+let wiring = { reveal: () => false, salt: () => '', places: () => [], people: () => [], figure: () => null };
 export function configureNames(w = {}) { wiring = { ...wiring, ...w }; }
 const safe = (f, d) => { try { return f() ?? d; } catch { return d; } };
 export const revealNames = () => !!safe(wiring.reveal, false);
@@ -32,9 +33,25 @@ export function knows(n, who = PLAYER) {
 }
 const isKnown = p => (revealNames() ? true : p?.known && typeof p.known === 'object' ? p.known.known !== false : knows(p).known);
 
-/** The name the model may use for p: the real name once the player knows it, else unknownAs. */
+/** M3d: the figure label the portal has for p (an explicit disguise, or full concealment): {label, word, inView}, or null. */
+export const figureFor = p => (p ? safe(() => wiring.figure(p), null) : null);
+/**
+ * M3d: the words p's real names are masked behind, or null when they are not: the figure label while concealed (unless the
+ * player knows them and saw the covering go on: the in-view rule), else unknownAs while the name is unknown.
+ */
+export function maskedAs(p) {
+    const f = figureFor(p);
+    if (f?.label && !(isKnown(p) && f.inView)) return f.label;
+    return p?.unknownAs && !isKnown(p) ? p.unknownAs : null;
+}
+/**
+ * The name the model may use for p: the real name once the player knows it, else unknownAs. M3d: concealed (or disguised),
+ * the figure label replaces it, or, known and covered in view, the name with the figure word ("Hesk, cloaked").
+ */
 export function shownName(p) {
     if (!p) return 'someone';
+    const f = figureFor(p);
+    if (f?.label) return isKnown(p) && f.inView ? [p.name || 'someone', f.word].filter(Boolean).join(', ') : f.label;
     return isKnown(p) || !p.unknownAs ? (p.name || 'someone') : p.unknownAs;
 }
 
@@ -214,12 +231,14 @@ export function maskText(text, people, { onUnknown = null, keepGate = false } = 
         tokens.push(v);
         return `\u0001${tokens.length - 1}\u0001`;
     });
-    for (const p of list.filter(p => p.unknownAs && !isKnown(p))) {
+    for (const p of list) {
+        const as = maskedAs(p);
+        if (!as) continue;
         for (const n of namesOf(p)) {
             out = out.replace(nameRe(n, 'g'), (m, at, all) => {
                 if (inPlace(all, at, m)) return m;
                 const before = all.slice(0, at);
-                return !before.trim() || /[.!?:]\s*$|\n\s*$/.test(before) ? capFirst(p.unknownAs) : p.unknownAs;
+                return !before.trim() || /[.!?:]\s*$|\n\s*$/.test(before) ? capFirst(as) : as;
             });
         }
     }
@@ -237,7 +256,7 @@ export function nameLeaks(text, people) {
     const t = String(text ?? '');
     const out = [];
     for (const p of people ?? []) {
-        if (!p?.unknownAs || isKnown(p)) continue;
+        if (!maskedAs(p)) continue;
         const hit = namesOf(p).find(n => [...t.matchAll(nameRe(n, 'g'))].some(m => !inPlace(t, m.index, m[0])));
         if (hit) out.push({ id: p.id, name: hit });
     }

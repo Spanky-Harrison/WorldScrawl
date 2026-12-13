@@ -728,10 +728,11 @@ export function castPanel(doc, io) {
                 ? 'These fields start from the base (the file plus lasting changes). The narrator text above is not copied into a fact unless you change a field.'
                 : 'These fields are what will be written. They start from the base plus lasting chat changes, not from a temporary transformation.'),
             fieldRow('looks', 'Looks', text('looks', { ph: 'big woman with copper braids, in plain work clothes' }), 'A short first impression.'),
-            section('engaged', 'Engaged detail', 'Fed when the player looks at or deals with them: features, notes, what they wear, manner, speech and what they say. Age, size, height, build, gait and marks are saved; a later update feeds them.'),
+            section('engaged', 'Engaged detail', 'Fed when the player looks at or deals with them: features, notes, what they wear, manner, speech and what they say. Age, size, height, build, gait and marks are saved; size, height, build and gait read through clothes as the silhouette.'),
             fieldRow('age', 'Age', text('age', { ph: 'late forties' })), fieldRow('size', 'Size', sel('size', SIZES, '(not set)')),
-            fieldRow('height', 'Height (inches)', text('height', { ph: '71' })), fieldRow('build', 'Build', sel('build', BUILDS, '(not set)')),
+            fieldRow('height', 'Height', text('height', { ph: `5'11"` }), 'Feet and inches, or whole inches.'), fieldRow('build', 'Build', sel('build', BUILDS, '(not set)')),
             fieldRow('build_detail', 'Build detail', text('build_detail', { ph: 'broad through the shoulders' })), fieldRow('gait', 'Gait', text('gait', { ph: 'a heavy, unhurried walk' })),
+            fieldRow('disguise', 'Disguise', text('disguise', { ph: 'a palace guard' }), 'Set, this is the figure label shown instead of the name.'),
             labelled('features', 'Features', $('div', {}, rowList('features', [{ k: 'key', ph: 'hair', onEdit: renameFeatureKey }, { k: 'text', ph: 'two thick copper braids' }], { key: '', text: '' }, 'Add feature'), warnEl('features.warn'))),
             gistFromRow(),
             labelled('marks', 'Marks', rowList('marks', [{ k: 'at', kind: 'zones', label: 'Where', empty: 'anywhere', title: 'Pick where on the body on the paper doll (left and right are separate zones)' }, { k: 'text', ph: 'a thin white scar' }], { id: '', at: [], text: '' }, 'Add mark')),

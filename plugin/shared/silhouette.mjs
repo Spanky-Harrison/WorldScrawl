@@ -76,6 +76,8 @@ export function checkSilhouette(data, anatomy) {
     else {
         for (const k of ['figure', 'uncertain_age', 'height_about']) if (!isStr(w[k]) || !w[k].trim()) p.push('"words.' + k + '" must be text');
         if (!isObj(w.person) || !isStr(w.person.default) || !w.person.default.trim() || Object.values(w.person).some(v => !isStr(v))) p.push('"words.person" must map pronouns to a noun, with a "default"');
+        if (!isObj(w.kinds) || Object.values(w.kinds).some(v => !isStr(v) || !v.trim())) p.push('"words.kinds" must map kinds to the noun people read');
+        if (!isStr(w.disguised) || !w.disguised.trim()) p.push('"words.disguised" must be text');
     }
     return p;
 }
@@ -186,8 +188,10 @@ export function silhouetteOf(person, view, { catalog = null, data = null } = {})
         .sort((x, y) => topOf(y) - topOf(x) || y.covers.size - x.covers.size || y.order - x.order)[0];
     const gait = gaitBy ? defOf(gaitBy).gait.trim() : String(a.gait ?? '').trim();
     // Age: any visible face, scalp or hand zone; only through something translucent, a hint; else dropped.
-    let ageMode = 'none';
-    for (const z of expandZones(data?.age_zones, data)) {
+    // A zone the kind's anatomy does not have is skipped (a kind with no face or hands keeps its age unless what it has is hidden).
+    const ageZones = expandZones(data?.age_zones, data).filter(z => !layout.an || layout.an.byId.has(z));
+    let ageMode = ageZones.length ? 'none' : 'full';
+    for (const z of ageZones) {
         const m = view?.zones?.get?.(z)?.skin?.mode ?? (layout.an ? 'none' : 'full');
         if (m === 'full') { ageMode = 'full'; break; }
         if (m === 'hint') ageMode = 'hint';
@@ -205,23 +209,36 @@ export function silhouetteOf(person, view, { catalog = null, data = null } = {})
     };
 }
 
+/** The noun people read for a kind: the table's words.kinds entry, else the id with its underscores as spaces ("half orc"). */
+export const kindNoun = (kind, data) => { const k = String(kind ?? '').trim().toLowerCase(); return String(data?.words?.kinds?.[k] ?? k.replace(/_/g, ' ')).trim(); };
+const pct = x => Math.round((Number(x) || 0) * 100);
+/**
+ * The inspector's concealment readout (plain data, no item objects): level, body share (a whole percent), face hidden, the
+ * figure label and word, the label the portal uses and its word ("label", "word": a disguise reads "disguised"), the T2 height phrase ("about 6'2\""), shape per region and
+ * the silhouette fields as they read through the clothes.
+ */
+export function concealmentSummary(sil, { data = null, label = '', word = '', disguise = '', inView = false } = {}) {
+    if (!sil) return null;
+    return {
+        level: sil.level, bodyShare: pct(sil.bodyShare), faceHidden: !!sil.faceHidden, figureLabel: sil.figureLabel, figureWord: sil.figureWord, label: String(label ?? ''), word: String(word ?? ''), disguise: String(disguise ?? ''), inView: !!inView,
+        heightText: sil.heightText ? String(data?.words?.height_about ?? '{height}').replace('{height}', sil.heightText) : '',
+        sizeWord: sil.sizeWord, shownSize: sil.shownSize, tightness: { ...sil.tightness }, build: sil.build, buildDetail: sil.buildDetail, gait: sil.gait, age: sil.age.mode,
+    };
+}
+
 /**
  * The Looks line under heavy or full concealment (null otherwise: the caller keeps its normal line). Full: silhouette only
- * ("a short, thin figure in a grey cloak, moves quickly"). Heavy: the silhouette leads ("a tall, bulky woman in a grey
+ * (the figure label and the gait: "a large armoured figure, moves heavily"). Heavy: the silhouette leads ("a tall, bulky woman in a grey
  * cloak"), then the normal looks (what still shows) and the rest of the outermost clothing. say renders prompt pieces.
  */
 export function concealedLooks(person, sil, { looks = '', clothing = '', say, data = null } = {}) {
     if (!sil || (sil.level !== 'full' && sil.level !== 'heavy')) return null;
     const outer = sil.figureItem ? say('npc.outfit_brief', { clothes: article(itemWords(sil.figureItem, { material: false })) }) : '';
-    if (sil.level === 'full') {
-        const adj = [sil.sizeWord, sil.coarseBuild].filter(Boolean).slice(0, 2).join(', ');
-        const lead = article([adj, String(data?.words?.figure ?? 'figure')].filter(Boolean).join(' '));
-        return [[lead, outer].filter(Boolean).join(' '), sil.gait].filter(Boolean).join(', ');
-    }
+    if (sil.level === 'full') return [sil.figureLabel, sil.gait].filter(Boolean).join(', ');
     const pron = String(person?.pronouns ?? '').trim().toLowerCase().split('/')[0];
     const kind = String(person?.npcKind ?? person?.kind ?? '').trim().toLowerCase();
     const nouns = data?.words?.person ?? {};
-    const noun = kind && kind !== 'human' && kind !== 'humanoid' ? kind : String(nouns[pron] ?? nouns.default ?? '');
+    const noun = kind && kind !== 'human' && kind !== 'humanoid' ? kindNoun(kind, data) : String(nouns[pron] ?? nouns.default ?? '');
     const adj = [sil.sizeWord, sil.build].filter(Boolean).slice(0, 2).join(', ');
     const lead = [article([adj, noun].filter(Boolean).join(' ')), outer].filter(Boolean).join(' ');
     return [lead, looks, clothing].filter(Boolean).join(', ');
