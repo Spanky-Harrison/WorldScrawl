@@ -12,6 +12,7 @@ import { validateRecord } from '../../plugin/npc.mjs';
 import { NPC_KEY, framesOf, redressDue, presentAt, stampSummary } from '../../extension/npc.mjs';
 import { isSceneOutfit, redressCutOf, redressed } from '../../extension/replay.mjs';
 import { personExpiriesBetween } from '../../extension/npcexpiry.mjs';
+import { activeEffects } from '../../extension/owners.mjs';
 import { RIVERTON, ROOT, client, clientDir, copytree, tmpPath } from './helpers.mjs';
 import { makeDoc } from './fakedom.mjs';
 
@@ -256,4 +257,33 @@ test('redress: a temporary clothing change a redress cleared posts no expiry lat
     assert.equal(personExpiriesBetween(chat, 0, at(9, 0).elapsed).length, 1);
     chat[1].extra[NPC_KEY] = [redress()];
     assert.equal(personExpiriesBetween(chat, 0, at(9, 0).elapsed).length, 0);
+});
+
+test('redress: only committed scene changes after the last redress count; a pending card or an end does not trigger one', () => {
+    const rows = [
+        { clock: at(1, 10), place: UP },
+        { clock: at(1, 10, 30), place: UP, stamps: [{ ...off(at(1, 10, 30).elapsed), committed: null, candidate: { target: 'outfit.worn.dress', op: 'remove' } }] },
+        { clock: at(2, 10), place: FORGE },
+    ];
+    let { chat, env } = chatOf(rows);
+    assert.deepEqual(redressDue(chat, 2, [hesk()], env), [], 'a pending card is not a change in force');
+    rows[1].stamps = [owner('end', 'outfit.note', at(1, 10, 30).elapsed, { committed: { kind: 'appearance', op: 'end', target: 'outfit.note', endsOwner: 'x' } })];
+    ({ chat, env } = chatOf(rows));
+    assert.deepEqual(redressDue(chat, 2, [hesk()], env), [], 'an end is not a clothing change');
+    // already redressed: the old change does not redress her again on the next day away
+    rows[1].stamps = [off(at(1, 10, 30).elapsed)];
+    rows[2].stamps = [redress()];
+    ({ chat, env } = chatOf([...rows, { clock: at(3, 10), place: FORGE }]));
+    assert.deepEqual(redressDue(chat, 3, [hesk()], env), []);
+    // a change but no clock: nothing (never a guess)
+    assert.deepEqual(redressDue(chatOf(rows.slice(0, 2)).chat, 1, [hesk()], {}), []);
+    assert.deepEqual(redressDue(chatOf(rows.slice(0, 2)).chat, 1, [hesk()], { clock: () => at(1, 1) }), []);
+});
+
+test('redress: the active effects a cast file export carries leave out a clothing change a redress cleared (owners.mjs personOps)', () => {
+    const tmp = owner('set', 'outfit.note', at(1, 10).elapsed, { text: 'soaked', lasts: 24 * 60 * 3 });
+    const { chat } = chatOf([{ clock: at(1, 10), place: UP, stamps: [tmp] }, { clock: at(2, 10), place: FORGE }]);
+    assert.equal(activeEffects(chat, 'hesk', at(2, 10).elapsed).effects.length, 1);
+    chat[1].extra[NPC_KEY] = [redress()];
+    assert.deepEqual(activeEffects(chat, 'hesk', at(2, 10).elapsed), { ok: true, effects: [] });
 });
