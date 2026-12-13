@@ -17,7 +17,7 @@ export const TIGHTNESS = ['skin_tight', 'loose', 'obscuring'];
  * adds while on; transparency is the garment's cap; figure, bulk, height_add and gait are read from M3d on (stored now).
  */
 export const GARMENT_KEYS = ['name', 'aliases', 'about', 'covers', 'layers', 'occupies', 'strict', 'toggles', 'tightness', 'transparency', 'figure', 'bulk', 'height_add', 'gait', 'tags', 'at', 'where'];
-export const MATERIAL_KEYS = ['name', 'about', 'transparency', 'tags'];
+export const MATERIAL_KEYS = ['name', 'about', 'transparency', 'tags', 'categories', 'natural', 'colors']; // categories: the garment files it suits; natural: its natural tones; colors: the only colors it takes (§7.11)
 export const COLOR_KEYS = ['name', 'about', 'tags'];
 /** The keys a worn item may carry (file or composed): what it is, and its own state over the garment. */
 export const ITEM_KEYS = ['id', 'garment', 'text', 'color', 'material', 'layer', 'bare', 'cover', 'toggled', 'transparency', 'tightness', 'note', 'where', 'on', 'above', 'mods',

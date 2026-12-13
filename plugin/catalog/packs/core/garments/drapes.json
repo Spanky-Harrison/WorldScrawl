@@ -30,7 +30,11 @@
     "tightness": "obscuring",
     "figure": "cloaked",
     "tags": [
-      "travel"
+      "travel",
+      "climate:cold",
+      "climate:wet",
+      "formality:everyday",
+      "waterproof"
     ]
   },
   "tabard": {
@@ -48,7 +52,11 @@
       "drape"
     ],
     "tags": [
-      "livery"
+      "livery",
+      "uniform",
+      "role:guard",
+      "role:herald",
+      "formality:formal"
     ]
   },
   "veil": {
@@ -65,7 +73,12 @@
       "drape"
     ],
     "tags": [
-      "modest"
+      "modest",
+      "religious",
+      "role:clergy",
+      "formality:formal",
+      "cut:feminine",
+      "climate:hot"
     ]
   }
 }

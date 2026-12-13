@@ -1,0 +1,123 @@
+{
+  "muted_earth": {
+    "name": "muted earth",
+    "about": "the pack default: plain, cheap, earthy",
+    "tags": [
+      "default"
+    ],
+    "base": [
+      "undyed",
+      "oatmeal",
+      "brown",
+      "russet",
+      "grey",
+      "tan"
+    ],
+    "accent": [
+      "madder_red",
+      "woad_blue"
+    ]
+  },
+  "peasant_drab": {
+    "name": "peasant drab",
+    "tags": [
+      "class:peasant",
+      "class:destitute"
+    ],
+    "base": [
+      "undyed",
+      "oatmeal",
+      "brown",
+      "russet",
+      "grey"
+    ],
+    "accent": [
+      "madder_red",
+      "woad_blue"
+    ],
+    "under": [
+      "undyed"
+    ]
+  },
+  "workwear": {
+    "name": "workwear",
+    "tags": [
+      "role:smith",
+      "role:farmer",
+      "role:servant",
+      "formality:work"
+    ],
+    "base": [
+      "brown",
+      "grey",
+      "tan",
+      "oatmeal"
+    ],
+    "accent": [
+      "red"
+    ]
+  },
+  "tavern": {
+    "name": "tavern",
+    "tags": [
+      "role:innkeeper"
+    ],
+    "base": [
+      "brown",
+      "russet",
+      "oatmeal",
+      "green"
+    ],
+    "accent": [
+      "madder_red",
+      "yellow"
+    ]
+  },
+  "martial": {
+    "name": "martial",
+    "tags": [
+      "role:guard",
+      "role:soldier"
+    ],
+    "base": [
+      "grey",
+      "black",
+      "brown"
+    ],
+    "accent": [
+      "red",
+      "yellow"
+    ]
+  },
+  "noble_rich": {
+    "name": "noble rich",
+    "tags": [
+      "class:noble",
+      "class:royal"
+    ],
+    "base": [
+      "crimson",
+      "deep_green",
+      "black",
+      "midnight_blue"
+    ],
+    "accent": [
+      "gold",
+      "tyrian"
+    ],
+    "under": [
+      "white"
+    ]
+  },
+  "widow_black": {
+    "name": "widow's black",
+    "tags": [
+      "monochrome",
+      "role:mourner"
+    ],
+    "base": [
+      "black"
+    ],
+    "accent": []
+  }
+}

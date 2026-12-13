@@ -27,7 +27,9 @@
     ],
     "tags": [
       "underwear",
-      "plain"
+      "plain",
+      "formality:everyday",
+      "cut:feminine"
     ]
   },
   "bodysuit": {
@@ -69,7 +71,50 @@
     ],
     "tightness": "skin_tight",
     "tags": [
-      "underwear"
+      "underwear",
+      "era:modern",
+      "style:revealing"
+    ]
+  },
+  "loincloth": {
+    "name": "loincloth",
+    "aliases": [
+      "breechcloth"
+    ],
+    "covers": [
+      "groin",
+      "privates",
+      "anus",
+      "buttocks"
+    ],
+    "layers": [
+      "skin"
+    ],
+    "tags": [
+      "underwear",
+      "plain",
+      "cut:neutral",
+      "cost:cheap"
+    ]
+  },
+  "breast_band": {
+    "name": "breast band",
+    "aliases": [
+      "breastband",
+      "band of cloth"
+    ],
+    "covers": [
+      "breasts",
+      "nipples"
+    ],
+    "layers": [
+      "skin"
+    ],
+    "tags": [
+      "underwear",
+      "plain",
+      "cut:feminine",
+      "cost:cheap"
     ]
   }
 }

@@ -26,7 +26,10 @@
     ],
     "tags": [
       "modern",
-      "plain"
+      "plain",
+      "era:modern",
+      "formality:everyday",
+      "cut:neutral"
     ]
   },
   "shirt": {
@@ -53,7 +56,42 @@
       "inner"
     ],
     "tags": [
-      "plain"
+      "plain",
+      "formality:everyday",
+      "formality:work",
+      "cut:neutral"
+    ]
+  },
+  "tunic": {
+    "name": "tunic",
+    "covers": [
+      "upper_chest",
+      "chest",
+      "breasts",
+      "nipples",
+      "abdomen",
+      "upper_back",
+      "mid_back",
+      "lower_back",
+      "shoulder_l",
+      "shoulder_r",
+      "bicep_l",
+      "bicep_r",
+      "groin",
+      "buttocks"
+    ],
+    "layers": [
+      "middle"
+    ],
+    "tags": [
+      "plain",
+      "era:medieval",
+      "class:peasant",
+      "class:commoner",
+      "formality:work",
+      "formality:everyday",
+      "cut:masculine",
+      "cut:neutral"
     ]
   }
 }

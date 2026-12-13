@@ -16,7 +16,12 @@
       "outer"
     ],
     "tags": [
-      "work"
+      "work",
+      "role:innkeeper",
+      "role:servant",
+      "role:smith",
+      "formality:work",
+      "cost:cheap"
     ]
   }
 }

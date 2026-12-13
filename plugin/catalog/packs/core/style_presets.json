@@ -1,0 +1,148 @@
+{
+  "default": {
+    "name": "standard",
+    "about": "groin, privates, anus, buttocks and nipples always covered opaquely; both feet shod (toes may show) unless barefoot",
+    "modesty": {
+      "cover_opaque": [
+        "groin",
+        "privates",
+        "anus",
+        "buttocks",
+        "nipples"
+      ],
+      "feet": {
+        "cover": [
+          "feet"
+        ],
+        "unless": [
+          "class:destitute",
+          "role:monk",
+          "barefoot"
+        ]
+      }
+    },
+    "fallbacks": {
+      "groin": {
+        "garment": "loincloth",
+        "material": "linen",
+        "color": "undyed"
+      },
+      "privates": {
+        "garment": "loincloth",
+        "material": "linen",
+        "color": "undyed"
+      },
+      "anus": {
+        "garment": "loincloth",
+        "material": "linen",
+        "color": "undyed"
+      },
+      "buttocks": {
+        "garment": "loincloth",
+        "material": "linen",
+        "color": "undyed"
+      },
+      "nipples": {
+        "garment": "breast_band",
+        "material": "linen",
+        "color": "undyed"
+      },
+      "feet": {
+        "garment": "shoes",
+        "material": "leather",
+        "color": "brown"
+      },
+      "toes": {
+        "garment": "shoes",
+        "material": "leather",
+        "color": "brown"
+      }
+    }
+  },
+  "conservative": {
+    "name": "conservative",
+    "about": "as standard, plus the chest and shoulders, and toes must be covered too",
+    "modesty": {
+      "cover_opaque": [
+        "groin",
+        "privates",
+        "anus",
+        "buttocks",
+        "nipples",
+        "breasts",
+        "chest",
+        "upper_chest",
+        "shoulders"
+      ],
+      "feet": {
+        "cover": [
+          "feet",
+          "toes"
+        ],
+        "unless": [
+          "class:destitute",
+          "role:monk",
+          "barefoot"
+        ]
+      }
+    },
+    "fallbacks": {
+      "groin": {
+        "garment": "loincloth",
+        "material": "linen",
+        "color": "undyed"
+      },
+      "privates": {
+        "garment": "loincloth",
+        "material": "linen",
+        "color": "undyed"
+      },
+      "anus": {
+        "garment": "loincloth",
+        "material": "linen",
+        "color": "undyed"
+      },
+      "buttocks": {
+        "garment": "loincloth",
+        "material": "linen",
+        "color": "undyed"
+      },
+      "nipples": {
+        "garment": "breast_band",
+        "material": "linen",
+        "color": "undyed"
+      },
+      "feet": {
+        "garment": "shoes",
+        "material": "leather",
+        "color": "brown"
+      },
+      "toes": {
+        "garment": "shoes",
+        "material": "leather",
+        "color": "brown"
+      }
+    }
+  },
+  "relaxed": {
+    "name": "relaxed",
+    "about": "only the privates must be covered; feet optional",
+    "modesty": {
+      "cover_opaque": [
+        "privates"
+      ]
+    },
+    "fallbacks": {
+      "privates": {
+        "garment": "loincloth",
+        "material": "linen",
+        "color": "undyed"
+      }
+    }
+  },
+  "anything_goes": {
+    "name": "anything goes",
+    "about": "nothing is required of a roll",
+    "modesty": {}
+  }
+}
