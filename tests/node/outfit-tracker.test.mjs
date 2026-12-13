@@ -120,7 +120,7 @@ test('through the real tracker read: the model\'s JSON answer (item, colour, unc
     const at = h.c.chat.length - 1;
     await H.discovery.onReplyForFlags(at);
     await H.flush(40);
-    assert.match(reads[0], /belt, armour vest, power armour, cuirass, full plate, open helm, full helm, visored helm, cloak, tabard, veil, cape, lace mantle, full veil robe, peasant dress, gown, robe, backless dress, chiffon overdress, sandals, boots, shoes, single bracer, fingerless gloves, eyepatch, half-mask, domino mask, kerchief, trousers, skirt, hose, apron, jacket, t-shirt, shirt, tunic, fishnet top, tube top, cutout top, crop top, sleeveless tunic, piercing, brooch, necklace, ring, keys, chemise, bodysuit, loincloth, breast band, bra, pasties, thong, crotchless panties, bodystocking, corset/);
+    assert.match(reads[0], /belt, armour vest, power armour, cuirass, full plate, open helm, full helm, visored helm, cloak, tabard, veil, cape, lace mantle, full veil robe, peasant dress, gown, robe, backless dress, chiffon overdress, sandals, boots, shoes, single bracer, fingerless gloves, eyepatch, half-mask, domino mask, blindfold, mesh eye-veil, kerchief, trousers, skirt, hose, apron, jacket, t-shirt, shirt, tunic, fishnet top, tube top, cutout top, crop top, sleeveless tunic, piercing, brooch, necklace, ring, keys, chemise, bodysuit, loincloth, breast band, bra, pasties, thong, crotchless panties, bodystocking, corset/);
     const [a, b] = H.ownersOn(h.c, at);
     assert.equal(H.ownersOn(h.c, at).length, 2, JSON.stringify(h.c.chat[at].extra.worldscrawl_calls));
     assert.deepEqual([a.candidate.target, a.candidate.text], ['outfit.worn.apron', { text: 'torn', bare: ['knee_r'], transparency: 'translucent' }]);
