@@ -367,3 +367,118 @@ test('the people block: an unconcealed person reads exactly the same with or wit
     assert.equal(b, a);
     assert.match(b, /Looks: heavy build, raw-boned, broad through the shoulders/);
 });
+
+// ------------------------------------------------------------------ edges the planted-bug sweep asked for
+const inl = (id, covers, more = {}) => ({ id, text: id, covers, layers: ['outer'], tightness: 'loose', ...more });
+test('checkSilhouette messages, exactly', () => {
+    const probs = mut => { const d = structuredClone(D); mut(d); return checkSilhouette(d, ANATOMY); };
+    assert.deepEqual(probs(d => { d.size_words = 'x'; }), ['"size_words" must be an object']);
+    assert.deepEqual(probs(d => { d.height_defaults.sizes.fine = 0; }), ['"height_defaults.sizes.fine" must be inches above 0']);
+    assert.deepEqual(probs(d => { d.height_defaults.sizes.fine = Infinity; }), ['"height_defaults.sizes.fine" must be inches above 0']);
+    assert.deepEqual(probs(d => { d.height_defaults.sizes.fine = 1; }), []);
+    assert.deepEqual(probs(d => { d.height_defaults = { kinds: {} }; }), ['"height_defaults.sizes" must give inches for every size']);
+    assert.deepEqual(probs(d => { delete d.height_defaults; }), ['"height_defaults.sizes" must give inches for every size']);
+    assert.deepEqual(probs(d => { delete d.height_defaults.kinds; }), []);
+    assert.deepEqual(probs(d => { d.height_thresholds.short_below = 1; }), ['"height_thresholds.short_below" must be a fraction between 0 and 1']);
+    assert.deepEqual(probs(d => { d.height_thresholds.towering_above = d.height_thresholds.tall_above; }), ['"height_thresholds.towering_above" must be above "tall_above"']);
+    assert.deepEqual(probs(d => { delete d.concealment_thresholds.full; }), ['"concealment_thresholds.full" must be a fraction between 0 and 1']);
+    assert.deepEqual(probs(d => { d.concealment_thresholds.full = d.concealment_thresholds.heavy; }), ['"concealment_thresholds.full" must be above "heavy"']);
+    assert.deepEqual(probs(d => { d.face_zones = ['forehead', 3]; }), ['"face_zones" must be a list of zones']);
+    assert.deepEqual(probs(d => { delete d.zone_groups; d.age_zones = ['scalp']; }), []);
+    assert.deepEqual(probs(d => { d.age_zones = 'face'; }), ['"age_zones" must be a list of zones or zone groups']);
+    assert.deepEqual(probs(d => { d.zone_weights.chest = -1; }), ['"zone_weights.chest" must be a number above 0']);
+    assert.deepEqual(probs(d => { d.default_figure_word = '  '; }), ['"default_figure_word" must be text']);
+    assert.deepEqual(probs(d => { d.words.figure = ' '; }), ['"words.figure" must be text']);
+    const person = '"words.person" must map pronouns to a noun, with a "default"';
+    assert.deepEqual(probs(d => { d.words.person.default = ' '; }), [person]);
+    assert.deepEqual(probs(d => { d.words.person.she = 3; }), [person]);
+});
+test('size, height and kind edges', () => {
+    assert.equal(shownSize('small'), 'small'); assert.equal(shownSize('small', 1.5), 'small');
+    assert.equal(kindSize(' Ogre ', D), 'large'); assert.equal(typicalHeight('small', ' halfling ', D), 36);
+    assert.equal(heightClass(1, 10, D), 'short'); assert.equal(heightClass(2, 1, D), 'towering');
+    assert.equal(sil([], { size: 'small', height: 34 }, { npcKind: 'halfling' }).sizeWord, '');
+    assert.equal(sil([], { size: 'small', height: 34 }, { kind: 'halfling' }).sizeWord, '');
+    assert.equal(sil([], { size: 'small', height: 34 }).sizeWord, 'short');
+    assert.equal(sil([], { height: 0 }).height, null); assert.equal(sil([], { height: 1 }).height, 1); assert.equal(sil([], { height: '74' }).height, null);
+    assert.equal(sil([], { build_detail: '  wiry  ' }).buildDetail, 'wiry');
+    assert.equal(blurClause('  raw-boned , broad'), 'raw-boned');
+    assert.equal(sil([], { gait: ' quick ' }).gait, 'quick');
+    assert.equal(sil([], { age: '  ' }).age.text, '');
+});
+test('region tightness stops at exactly half, and not before', () => {
+    const t = worn => regionTightness(view(worn).layout, D.region_zones.torso);
+    // 3 skin-tight + 2 loose + 2 bare + 1 skin-tight: the loose item is needed to reach half
+    assert.equal(t([inl('a', ['upper_chest', 'chest', 'breasts'], { tightness: 'skin_tight' }), inl('b', ['nipples', 'abdomen']), inl('c', ['lower_back'], { tightness: 'skin_tight' })]), 'loose');
+    // 4 skin-tight already hold half: the loose item after it does not count
+    assert.equal(t([inl('a', ['upper_chest', 'chest', 'breasts', 'nipples'], { tightness: 'skin_tight' }), inl('b', ['abdomen', 'upper_back'])]), 'skin_tight');
+});
+test('concealment weighs only the zones the table weighs, and a one-zone face works', () => {
+    const lay = view([inl('o', ['chest'], { tightness: 'obscuring' })]).layout;
+    assert.equal(concealment(lay, { ...D, zone_weights: { chest: 0.5, scalp: 0.5 } }).bodyShare, 0.5);
+    assert.equal(concealment(view([{ id: 'h', garment: 'half_mask' }]).layout, { ...D, face_zones: ['nose'] }).faceHidden, true);
+});
+test('gait and figure: the outermost item wins, then the one covering more, then the newer', () => {
+    const legs = ['upper_thigh_l', 'upper_thigh_r'];
+    const g = (worn, app = { gait: 'walks' }) => sil(worn, app).gait;
+    assert.equal(g([inl('b', legs, { tightness: 'obscuring', gait: 'B' }), inl('a', legs, { tightness: 'obscuring', gait: 'A', layers: ['drape'] })]), 'A');
+    assert.equal(g([inl('a', legs, { tightness: 'obscuring', gait: 'A', layers: ['drape'] }), inl('b', legs, { tightness: 'obscuring', gait: 'B' })]), 'A');
+    assert.equal(g([inl('a', legs, { tightness: 'obscuring', gait: 'A' }), inl('b', [...legs, 'knee_l', 'knee_r'], { tightness: 'obscuring', gait: 'B' })]), 'B');
+    assert.equal(g([inl('b', [...legs, 'knee_l', 'knee_r'], { tightness: 'obscuring', gait: 'B' }), inl('a', legs, { tightness: 'obscuring', gait: 'A' })]), 'B');
+    assert.equal(g([inl('a', legs, { tightness: 'obscuring', gait: 'A' }), inl('b', legs, { tightness: 'obscuring', gait: 'B' })]), 'B');
+    assert.equal(g([inl('a', legs, { tightness: 'obscuring', gait: '  ' })]), 'walks');
+    assert.equal(g([inl('a', legs, { tightness: 'obscuring', gait: ' stomps ' })]), 'stomps');
+    const f = worn => sil(worn).figureWord;
+    assert.equal(f([inl('b', legs, { tightness: 'obscuring', figure: 'B' }), inl('a', legs, { tightness: 'obscuring', figure: 'A', layers: ['drape'] })]), 'A');
+    assert.equal(f([inl('a', legs, { tightness: 'obscuring', figure: 'A', layers: ['drape'] }), inl('b', legs, { tightness: 'obscuring', figure: 'B' })]), 'A');
+    assert.equal(f([inl('a', legs, { tightness: 'obscuring', figure: 'A' }), inl('b', [...legs, 'knee_l'], { tightness: 'obscuring', figure: 'B' })]), 'B');
+    assert.equal(f([inl('b', [...legs, 'knee_l'], { tightness: 'obscuring', figure: 'B' }), inl('a', legs, { tightness: 'obscuring', figure: 'A' })]), 'B');
+    assert.equal(f([inl('a', legs, { tightness: 'obscuring', figure: 'A' }), inl('b', legs, { tightness: 'obscuring', figure: 'B' })]), 'B');
+    assert.equal(f([inl('a', legs, { tightness: 'obscuring', figure: ' ' })]), 'covered');
+    assert.equal(f([inl('a', legs, { tightness: 'obscuring', figure: ' robed ' })]), 'robed');
+});
+test('age: a bare face shows the age even with translucent gloves; Looks nouns read trimmed pronouns and kinds', () => {
+    assert.equal(sil([inl('g', ['hand_l', 'hand_r', 'finger_l', 'finger_r'], { transparency: 'translucent' })], { age: 'old' }).age.mode, 'full');
+    const d = sil([DRESS, VEIL, CLOAK(false)], { ...HEAVY, height: 76 });
+    assert.equal(concealedLooks({ pronouns: ' He/him' }, d, { say, data: D }), 'a tall, bulky man in a grey hooded cloak');
+    assert.equal(concealedLooks({ npcKind: ' human ', pronouns: 'she' }, d, { say, data: D }), 'a tall, bulky woman in a grey hooded cloak');
+});
+
+test('checkSilhouette: a bad zone in a group is named with its group', () => {
+    const d = structuredClone(D); d.zone_groups.hands_all = ['hand_l', 'paw'];
+    assert.deepEqual(checkSilhouette(d, ANATOMY), ['"zone_groups.hands_all" has unknown zones paw', '"age_zones" has unknown zones paw']);
+});
+
+test('parseHeight edges: one inch is a height, padding is ignored', () => {
+    assert.equal(parseHeight(1), 1); assert.equal(parseHeight('1'), 1); assert.equal(parseHeight('0\'1"'), 1); assert.equal(parseHeight(' 74 '), 74);
+});
+test('dressView: the cached view follows every silhouette field, the table and the catalog', async () => {
+    const { dressView } = await import('../../extension/npc.mjs');
+    configureOutfit(() => ({ catalog: CAT, anatomy: ANATOMY, silhouette: D }));
+    const base = person('ivy', { appearance: { size: 'medium', height: 69, build: 'heavy', build_detail: 'broad', gait: 'walks', age: 'old' }, worn: [DRESS, CLOAK()] });
+    const s0 = dressView(base).silhouette;
+    assert.equal(s0.figureWord, 'cloaked');
+    const vary = (patch, read) => { const a = read(dressView(base).silhouette); const b = read(dressView({ ...base, ...patch(base) }).silhouette); assert.notDeepEqual(a, b, JSON.stringify(patch(base))); };
+    vary(p => ({ npcKind: 'halfling', appearance: { ...p.appearance, size: undefined } }), s => s.shownSize);
+    vary(p => ({ appearance: { ...p.appearance, size: 'large' } }), s => s.shownSize);
+    vary(p => ({ appearance: { ...p.appearance, height: 80 } }), s => s.shownHeight);
+    vary(p => ({ appearance: { ...p.appearance, build: 'slight' } }), s => s.build);
+    vary(p => ({ appearance: { ...p.appearance, gait: 'runs' } }), s => s.gait);
+    vary(p => ({ appearance: { ...p.appearance, age: 'young' } }), s => s.age);
+    vary(p => ({ worn: [DRESS] }), s => s.buildDetail);
+    const bare = person('ivy', { appearance: { build_detail: 'broad' }, worn: [] });
+    assert.equal(dressView(bare).silhouette.buildDetail, 'broad');
+    assert.equal(dressView({ ...bare, appearance: { build_detail: 'lean' } }).silhouette.buildDetail, 'lean');
+    configureOutfit(() => ({ catalog: CAT, anatomy: ANATOMY }));
+    assert.equal(dressView(base).silhouette, undefined, 'no table, no silhouette');
+    configureOutfit(() => ({ catalog: BASE, anatomy: ANATOMY, silhouette: D }));
+    assert.equal(dressView(base).silhouette.figureItem, null, 'another catalog: the fixture cloak is unknown there');
+});
+test('the people block: a visible age keeps the authored gist; a blank age gates nothing', () => {
+    const appearance = { gist: 'in her late forties, with copper braids', age: 'late forties', features: { hair: 'copper braids' }, gistFrom: ['age', 'hair'] };
+    const seen = person('nell', { appearance, looks: appearance.gist, worn: [DRESS] });
+    assert.match(looksOf([seen], { catalog: CAT, anatomy: ANATOMY, silhouette: D }), /Looks: in her late forties, with copper braids, in a black peasant dress/);
+    const lace = { id: 'l', text: 'lace shroud', covers: [...FACE, 'hand_l', 'hand_r', 'finger_l', 'finger_r'], layers: ['outer'], transparency: 'opaque', tightness: 'loose' };
+    const blank = person('nell', { appearance: { ...appearance, age: '  ', gistFrom: ['age'] }, looks: appearance.gist, worn: [DRESS, { ...lace, covers: [...lace.covers, 'scalp'] }] });
+    assert.match(looksOf([blank], { catalog: CAT, anatomy: ANATOMY, silhouette: D }), /Looks: in her late forties, with copper braids,/);
+});
