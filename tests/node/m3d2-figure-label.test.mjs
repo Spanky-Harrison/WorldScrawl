@@ -240,3 +240,25 @@ test('the cast editor: height shows as feet and inches and saves whole inches; 6
     }
     assert.equal(H.castdata.plainValues?.({ appearance: { height: 74 } })?.height ?? '6\'2"', '6\'2"');
 });
+
+test('mutant pins: whitespace disguise, a message without swipe_id, trimmed kinds, the 1200-inch cap, resolved height rows', async () => {
+    const { h, i } = await shrouded();
+    const p = play(h.c);
+    assert.equal(figureOf({ ...bareHesk(), appearance: { ...bareHesk().appearance, disguise: '   ' } }, { chat: h.c.chat, playerAt: () => 'inn' }), null, 'a blank disguise is no disguise');
+    const padded = { ...bareHesk(), appearance: { ...bareHesk().appearance, disguise: ' a pilgrim ' } };
+    assert.equal(figureOf(padded).label, 'a pilgrim');
+    H.HESK.appearance.disguise = ' a pilgrim ';
+    try { assert.equal(play(H.inn().c).why.concealment.disguise, 'a pilgrim'); } finally { delete H.HESK.appearance.disguise; }
+    assert.equal(kindNoun(' half_elf ', D), 'half-elf'); assert.equal(kindNoun('elf', { words: { kinds: { elf: ' elf ' } } }), 'elf');
+    const bad = structuredClone(D); bad.words.kinds = { elf: 'elf', orc: ' ' };
+    assert.ok(checkSilhouette(bad, ANATOMY).includes('"words.kinds" must map kinds to the noun people read'));
+    const f = H.castdata.formFromRecord(H.HESK);
+    assert.equal(H.castdata.formProblems({ ...f, height: '1200' }).height, undefined);
+    assert.match(H.castdata.formProblems({ ...f, height: '1201' }).height, /Feet and inches/);
+    assert.equal(H.castdata.unconfirmedKey('appearance.disguise'), 'disguise');
+    const rowsOf = app => JSON.stringify(H.castdata.resolvedCard({ ...H.rec(), appearance: { ...H.rec().appearance, ...app } }, p));
+    assert.match(rowsOf({ height: 74 }), /6'2\\"/);
+    assert.match(rowsOf({ height: 'odd' }), /"odd"/);
+    assert.doesNotMatch(rowsOf({ height: undefined }), /undefined/);
+});
+
