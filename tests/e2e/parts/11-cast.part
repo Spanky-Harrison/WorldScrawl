@@ -500,7 +500,8 @@
         check('M3b2: the garment list at 300px: no horizontal overflow', gwListOver.n === 0 && gwListOver.w === 300, JSON.stringify(gwListOver));
         await cw.locator('#tool-garments .gw-new').click();
         await cw.locator('#tool-garments .gw-name').fill('Wizard Straw Hat');
-        await cw.waitForSelector('#tool-garments .gw-problem', { timeout: 5000 }).catch(() => {});
+        // New garment opens after its unsaved-edits question (async): wait for the check of the typed draft, not the blank one
+        await cw.waitForFunction(() => [...document.querySelectorAll('#tool-garments .gw-problem')].some(x => /category/.test(x.textContent)), null, { timeout: 5000 }).catch(() => {});
         const gwP1 = await cw.evaluate(() => ({ id: document.querySelector('#tool-garments .gw-id').value, probs: [...document.querySelectorAll('#tool-garments .gw-problem')].map(x => x.textContent), off: document.querySelector('#tool-garments .gw-save').disabled }));
         check('M3b2: the id follows the name and the live check lists problems before Save', gwP1.id === 'wizard_straw_hat' && gwP1.probs.some(p => /category/.test(p)) && gwP1.off, JSON.stringify(gwP1));
         await cw.locator('#tool-garments .gw-category').fill('headwear');
