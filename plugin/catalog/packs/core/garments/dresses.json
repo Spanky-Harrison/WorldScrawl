@@ -93,5 +93,149 @@
       "cut:feminine",
       "cost:dear"
     ]
+  },
+  "robe": {
+    "name": "robe",
+    "aliases": [
+      "long robe"
+    ],
+    "about": "a loose, full-length robe with wide sleeves",
+    "covers": [
+      "upper_chest",
+      "chest",
+      "breasts",
+      "nipples",
+      "abdomen",
+      "groin",
+      "privates",
+      "anus",
+      "buttocks",
+      "upper_back",
+      "mid_back",
+      "lower_back",
+      "shoulder_l",
+      "shoulder_r",
+      "bicep_l",
+      "bicep_r",
+      "elbow_l",
+      "elbow_r",
+      "forearm_l",
+      "forearm_r",
+      "upper_thigh_l",
+      "upper_thigh_r",
+      "lower_thigh_l",
+      "lower_thigh_r",
+      "knee_l",
+      "knee_r",
+      "shin_l",
+      "shin_r",
+      "ankle_l",
+      "ankle_r"
+    ],
+    "layers": [
+      "middle",
+      "outer"
+    ],
+    "tightness": "loose",
+    "figure": "robed",
+    "tags": [
+      "era:medieval",
+      "role:clergy",
+      "role:scholar",
+      "formality:everyday",
+      "formality:ceremonial",
+      "cut:neutral"
+    ]
+  },
+  "backless_dress": {
+    "name": "backless dress",
+    "aliases": [
+      "backless gown"
+    ],
+    "about": "a dress cut away down the back",
+    "covers": [
+      "upper_chest",
+      "chest",
+      "breasts",
+      "nipples",
+      "abdomen",
+      "groin",
+      "privates",
+      "anus",
+      "buttocks",
+      "shoulder_l",
+      "shoulder_r",
+      "upper_thigh_l",
+      "upper_thigh_r",
+      "lower_thigh_l",
+      "lower_thigh_r",
+      "knee_l",
+      "knee_r",
+      "shin_l",
+      "shin_r",
+      "ankle_l",
+      "ankle_r"
+    ],
+    "layers": [
+      "middle"
+    ],
+    "tags": [
+      "era:modern",
+      "formality:formal",
+      "style:revealing",
+      "cut:feminine",
+      "cost:dear"
+    ]
+  },
+  "chiffon_overdress": {
+    "name": "chiffon overdress",
+    "aliases": [
+      "sheer overdress"
+    ],
+    "about": "a floating, sheer overdress worn over a gown or slip",
+    "covers": [
+      "upper_chest",
+      "chest",
+      "breasts",
+      "nipples",
+      "abdomen",
+      "groin",
+      "privates",
+      "anus",
+      "buttocks",
+      "upper_back",
+      "mid_back",
+      "lower_back",
+      "shoulder_l",
+      "shoulder_r",
+      "bicep_l",
+      "bicep_r",
+      "elbow_l",
+      "elbow_r",
+      "forearm_l",
+      "forearm_r",
+      "upper_thigh_l",
+      "upper_thigh_r",
+      "lower_thigh_l",
+      "lower_thigh_r",
+      "knee_l",
+      "knee_r",
+      "shin_l",
+      "shin_r",
+      "ankle_l",
+      "ankle_r"
+    ],
+    "layers": [
+      "outer"
+    ],
+    "transparency": "sheer",
+    "tags": [
+      "class:noble",
+      "formality:formal",
+      "formality:ceremonial",
+      "style:revealing",
+      "cut:feminine",
+      "cost:dear"
+    ]
   }
 }

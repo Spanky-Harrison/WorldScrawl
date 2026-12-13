@@ -1,0 +1,40 @@
+{
+  "single_bracer": {
+    "name": "single bracer",
+    "aliases": [
+      "bracer"
+    ],
+    "about": "one bracer on the left forearm",
+    "covers": [
+      "forearm_l"
+    ],
+    "layers": [
+      "outer"
+    ],
+    "tags": [
+      "work",
+      "formality:work",
+      "role:soldier",
+      "cost:common"
+    ]
+  },
+  "fingerless_gloves": {
+    "name": "fingerless gloves",
+    "aliases": [
+      "fingerless glove"
+    ],
+    "about": "gloves that cover the hands but leave the fingers bare",
+    "covers": [
+      "hand_l",
+      "hand_r"
+    ],
+    "layers": [
+      "outer"
+    ],
+    "tags": [
+      "work",
+      "formality:work",
+      "cost:cheap"
+    ]
+  }
+}

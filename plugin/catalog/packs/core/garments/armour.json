@@ -103,5 +103,213 @@
       "genre:sci-fi",
       "cost:luxury"
     ]
+  },
+  "cuirass": {
+    "name": "cuirass",
+    "aliases": [
+      "breastplate"
+    ],
+    "about": "a moulded steel breastplate and backplate, shaped to the body",
+    "covers": [
+      "upper_chest",
+      "chest",
+      "breasts",
+      "nipples",
+      "abdomen",
+      "upper_back",
+      "mid_back",
+      "lower_back"
+    ],
+    "layers": [
+      "outer"
+    ],
+    "tightness": "skin_tight",
+    "tags": [
+      "armour",
+      "uniform",
+      "role:guard",
+      "role:soldier",
+      "role:knight",
+      "era:medieval",
+      "formality:work",
+      "cost:dear"
+    ]
+  },
+  "full_plate": {
+    "name": "full plate",
+    "aliases": [
+      "plate armour",
+      "plate armor",
+      "full plate armour",
+      "full plate armor"
+    ],
+    "about": "a complete harness of steel plate from head to toe",
+    "covers": [
+      "scalp",
+      "ear_l",
+      "ear_r",
+      "forehead",
+      "eye_l",
+      "eye_r",
+      "nose",
+      "lower_face",
+      "neck_front",
+      "neck_back",
+      "upper_chest",
+      "chest",
+      "breasts",
+      "nipples",
+      "abdomen",
+      "groin",
+      "privates",
+      "anus",
+      "buttocks",
+      "upper_back",
+      "mid_back",
+      "lower_back",
+      "shoulder_l",
+      "shoulder_r",
+      "bicep_l",
+      "bicep_r",
+      "elbow_l",
+      "elbow_r",
+      "forearm_l",
+      "forearm_r",
+      "hand_l",
+      "hand_r",
+      "finger_l",
+      "finger_r",
+      "upper_thigh_l",
+      "upper_thigh_r",
+      "lower_thigh_l",
+      "lower_thigh_r",
+      "knee_l",
+      "knee_r",
+      "shin_l",
+      "shin_r",
+      "ankle_l",
+      "ankle_r",
+      "foot_l",
+      "foot_r",
+      "toe_l",
+      "toe_r"
+    ],
+    "occupies": [
+      "inner",
+      "middle",
+      "outer",
+      "drape"
+    ],
+    "strict": true,
+    "tightness": "obscuring",
+    "bulk": 1,
+    "figure": "armoured",
+    "gait": "moves with a clank of plate",
+    "tags": [
+      "armour",
+      "uniform",
+      "role:knight",
+      "era:medieval",
+      "formality:ceremonial",
+      "cost:luxury"
+    ]
+  },
+  "open_helm": {
+    "name": "open helm",
+    "aliases": [
+      "open-faced helm",
+      "open faced helm"
+    ],
+    "about": "a steel helm that leaves the face open",
+    "covers": [
+      "scalp",
+      "ear_l",
+      "ear_r",
+      "forehead"
+    ],
+    "layers": [
+      "outer"
+    ],
+    "tags": [
+      "armour",
+      "helm",
+      "uniform",
+      "role:guard",
+      "role:soldier",
+      "role:knight",
+      "era:medieval",
+      "formality:work",
+      "cost:dear"
+    ]
+  },
+  "full_helm": {
+    "name": "full helm",
+    "aliases": [
+      "closed helm",
+      "great helm"
+    ],
+    "about": "a steel helm that covers the whole head and throat",
+    "covers": [
+      "scalp",
+      "ear_l",
+      "ear_r",
+      "forehead",
+      "eye_l",
+      "eye_r",
+      "nose",
+      "lower_face",
+      "neck_front",
+      "neck_back"
+    ],
+    "layers": [
+      "outer"
+    ],
+    "tags": [
+      "armour",
+      "helm",
+      "uniform",
+      "role:soldier",
+      "role:knight",
+      "era:medieval",
+      "formality:work",
+      "cost:dear"
+    ]
+  },
+  "visored_helm": {
+    "name": "visored helm",
+    "aliases": [
+      "visor helm"
+    ],
+    "about": "a steel helm with a hinged visor: up, the face is open; down, it is covered",
+    "covers": [
+      "scalp",
+      "ear_l",
+      "ear_r",
+      "forehead",
+      "neck_back"
+    ],
+    "toggles": {
+      "visor": [
+        "eye_l",
+        "eye_r",
+        "nose",
+        "lower_face",
+        "neck_front"
+      ]
+    },
+    "layers": [
+      "outer"
+    ],
+    "tags": [
+      "armour",
+      "helm",
+      "uniform",
+      "role:guard",
+      "role:soldier",
+      "role:knight",
+      "era:medieval",
+      "formality:work",
+      "cost:dear"
+    ]
   }
 }

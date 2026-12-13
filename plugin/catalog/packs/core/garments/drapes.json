@@ -80,5 +80,113 @@
       "cut:feminine",
       "climate:hot"
     ]
+  },
+  "cape": {
+    "name": "cape",
+    "about": "a short cape from the shoulders to the lower back",
+    "covers": [
+      "upper_back",
+      "mid_back",
+      "shoulder_l",
+      "shoulder_r"
+    ],
+    "layers": [
+      "drape"
+    ],
+    "tightness": "loose",
+    "figure": "caped",
+    "tags": [
+      "class:merchant",
+      "class:noble",
+      "formality:formal",
+      "cost:dear"
+    ]
+  },
+  "lace_mantle": {
+    "name": "lace mantle",
+    "about": "a heavy mantle of lace: it hides the shape of what is under it, but the colour and outline show through",
+    "covers": [
+      "upper_back",
+      "mid_back",
+      "lower_back",
+      "shoulder_l",
+      "shoulder_r",
+      "bicep_l",
+      "bicep_r"
+    ],
+    "layers": [
+      "drape"
+    ],
+    "tightness": "obscuring",
+    "transparency": "translucent",
+    "figure": "mantled",
+    "tags": [
+      "class:noble",
+      "formality:formal",
+      "style:revealing",
+      "cut:feminine",
+      "cost:dear"
+    ]
+  },
+  "full_veil_robe": {
+    "name": "full veil robe",
+    "aliases": [
+      "shroud robe"
+    ],
+    "about": "a full-length robe with an attached face veil that leaves only the eyes, hands and feet open",
+    "covers": [
+      "scalp",
+      "ear_l",
+      "ear_r",
+      "forehead",
+      "nose",
+      "lower_face",
+      "neck_front",
+      "neck_back",
+      "upper_chest",
+      "chest",
+      "breasts",
+      "nipples",
+      "abdomen",
+      "groin",
+      "privates",
+      "anus",
+      "buttocks",
+      "upper_back",
+      "mid_back",
+      "lower_back",
+      "shoulder_l",
+      "shoulder_r",
+      "bicep_l",
+      "bicep_r",
+      "elbow_l",
+      "elbow_r",
+      "forearm_l",
+      "forearm_r",
+      "upper_thigh_l",
+      "upper_thigh_r",
+      "lower_thigh_l",
+      "lower_thigh_r",
+      "knee_l",
+      "knee_r",
+      "shin_l",
+      "shin_r",
+      "ankle_l",
+      "ankle_r"
+    ],
+    "layers": [
+      "drape"
+    ],
+    "tightness": "obscuring",
+    "figure": "shrouded",
+    "tags": [
+      "modest",
+      "religious",
+      "uniform",
+      "role:clergy",
+      "formality:ceremonial",
+      "climate:hot",
+      "cost:common"
+    ]
   }
 }

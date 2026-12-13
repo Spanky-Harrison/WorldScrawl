@@ -93,5 +93,142 @@
       "cut:masculine",
       "cut:neutral"
     ]
+  },
+  "fishnet_top": {
+    "name": "fishnet top",
+    "aliases": [
+      "mesh top"
+    ],
+    "about": "an open net of cord: sheer whatever it is made of",
+    "covers": [
+      "upper_chest",
+      "chest",
+      "breasts",
+      "nipples",
+      "abdomen",
+      "upper_back",
+      "mid_back",
+      "lower_back"
+    ],
+    "layers": [
+      "skin",
+      "inner"
+    ],
+    "transparency": "sheer",
+    "tags": [
+      "era:modern",
+      "style:revealing",
+      "cost:common"
+    ]
+  },
+  "tube_top": {
+    "name": "tube top",
+    "aliases": [
+      "bandeau"
+    ],
+    "about": "a band around the bust with no straps or sleeves",
+    "covers": [
+      "chest",
+      "breasts",
+      "nipples",
+      "mid_back"
+    ],
+    "layers": [
+      "inner",
+      "middle"
+    ],
+    "tags": [
+      "era:modern",
+      "formality:everyday",
+      "cut:feminine"
+    ]
+  },
+  "cutout_top": {
+    "name": "cutout top",
+    "aliases": [
+      "cut-out top"
+    ],
+    "about": "a sleeved top with a hole cut over the midriff",
+    "covers": [
+      "upper_chest",
+      "chest",
+      "breasts",
+      "nipples",
+      "upper_back",
+      "mid_back",
+      "lower_back",
+      "shoulder_l",
+      "shoulder_r",
+      "bicep_l",
+      "bicep_r"
+    ],
+    "layers": [
+      "inner",
+      "middle"
+    ],
+    "tags": [
+      "era:modern",
+      "style:revealing",
+      "cut:feminine"
+    ]
+  },
+  "crop_top": {
+    "name": "crop top",
+    "aliases": [
+      "cropped top"
+    ],
+    "about": "stops above the navel",
+    "covers": [
+      "upper_chest",
+      "chest",
+      "breasts",
+      "nipples",
+      "upper_back",
+      "mid_back",
+      "shoulder_l",
+      "shoulder_r",
+      "bicep_l",
+      "bicep_r"
+    ],
+    "layers": [
+      "inner",
+      "middle"
+    ],
+    "tags": [
+      "era:modern",
+      "formality:everyday"
+    ]
+  },
+  "sleeveless_tunic": {
+    "name": "sleeveless tunic",
+    "aliases": [
+      "jerkin"
+    ],
+    "about": "a tunic with no sleeves; the shoulders and arms are bare",
+    "covers": [
+      "upper_chest",
+      "chest",
+      "breasts",
+      "nipples",
+      "abdomen",
+      "groin",
+      "buttocks",
+      "upper_back",
+      "mid_back",
+      "lower_back"
+    ],
+    "layers": [
+      "middle"
+    ],
+    "tags": [
+      "plain",
+      "era:medieval",
+      "class:peasant",
+      "class:commoner",
+      "formality:work",
+      "cut:masculine",
+      "cut:neutral",
+      "cost:cheap"
+    ]
   }
 }

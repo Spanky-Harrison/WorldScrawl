@@ -143,7 +143,7 @@ function catalogInfo(lw) {
     const d = lw.catalog.data;
     return { world: lw.id, packs: d.packs, garments: d.garments, categories: d.categories, sources: d.sources,
         overrides: Object.fromEntries(Object.entries(d.overridden ?? {}).map(([id, o]) => [id, o.pack])), materials: d.materials, colors: d.colors,
-        palettes: d.palettes, styles: d.styles, outfit_style: lw.outfitStyle, anatomy: ANATOMY, layers: LAYERS, transparency: TRANSPARENCY, tightness: TIGHTNESS,
+        palettes: d.palettes, styles: d.styles, presets: d.presets, outfit_style: lw.outfitStyle, anatomy: ANATOMY, layers: LAYERS, transparency: TRANSPARENCY, tightness: TIGHTNESS,
         facets: TAG_FACETS, class_order: CLASS_ORDER, problems: lw.catalog.problems, warnings: lw.catalog.warnings, map_version: lw.version };
 }
 /** {id, category, garment, original} from a save or check body. */
@@ -423,12 +423,14 @@ export function createServer({ worldDir = null, worldsDir = null, env = process.
             const tags = [...field(body, 'tags', 'strs', []), ...(Array.isArray(lw.raw[0].outfit_tags) ? lw.raw[0].outfit_tags.filter(t => typeof t === 'string') : [])];
             const style = field(body, 'style', 'str?', null) ?? lw.outfitStyle;
             const palette = has(body, 'palette') ? (body.palette === false ? false : field(body, 'palette', 'str?', null)) : null;
+            const preset = field(body, 'preset', 'str?', null);
             const rerolls = field(body, 'rerolls', [0, 1e6], 0);
             const npcId = field(body, 'npc', 'str?', null);
             const seed = has(body, 'seed') && body.seed !== null ? String(field(body, 'seed', 'str')) : outfitSeed(lw.id, npcId ?? '', rerolls);
             if (typeof style === 'string' && !lw.catalog.data.styles[style]) throw new HttpError(422, { error: 'unknown_style', problems: ['no style preset "' + style + '" (' + Object.keys(lw.catalog.data.styles).join(', ') + ')'] });
             if (typeof palette === 'string' && !lw.catalog.data.palettes[palette]) throw new HttpError(422, { error: 'unknown_palette', problems: ['no palette "' + palette + '"'] });
-            const out = rollOutfit({ catalog: lw.catalog.data, anatomy: ANATOMY, kind: field(body, 'kind', 'str?', null) ?? 'human', style, tags, exclude: field(body, 'exclude', 'strs', []), palette, seed });
+            if (preset !== null && preset !== 'auto' && !lw.catalog.data.presets[preset]) throw new HttpError(422, { error: 'unknown_preset', problems: ['no outfit preset "' + preset + '" (' + Object.keys(lw.catalog.data.presets).join(', ') + ', or "auto")'] });
+            const out = rollOutfit({ catalog: lw.catalog.data, anatomy: ANATOMY, kind: field(body, 'kind', 'str?', null) ?? 'human', style, tags, exclude: field(body, 'exclude', 'strs', []), palette, preset, seed });
             return { ok: true, world: lw.id, rerolls, ...out };
         },
         'GET /start': ({ q }) => { const w = get_world(q('world')).world; return w.to_dict(w.get(w.start)); },

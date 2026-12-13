@@ -204,6 +204,86 @@ export function fallbackFor(style, an, zone) {
     return pair && isObj(f[pair]) ? f[pair] : null;
 }
 
+// ------------------------------------------------------------------ outfit presets (§7.10)
+export const PRESET_KEYS = ['name', 'about', 'tags', 'palette', 'slots'];
+export const SLOT_KEYS = ['garment', 'material', 'color', 'layer', 'query', 'chance'];
+export const QUERY_KEYS = ['category', 'tags'];
+/** The garments a slot query names, sorted by key: those in the category (a garment file) that carry every tag asked for. */
+export function queryMatches(garments, categories, query) {
+    const want = strs(query?.tags);
+    return Object.keys(isObj(garments) ? garments : {}).sort(byKey).filter(id => categories?.[id] === query?.category && isObj(garments[id]) && want.every(t => strs(garments[id].tags).includes(t)));
+}
+/**
+ * The problems with one outfit preset (empty when fine): {name, about?, tags?, palette?, slots}. A slot is a fixed item
+ * ({garment, material?, color?, layer?, chance?}) or a tag query ({query: {category, tags?}, chance?}); chance is a percent.
+ * With the catalog tables given, garments, materials (that suit the garment's category), colors (that the material takes),
+ * the palette and the layer must exist, and a query must match at least one garment, so a preset never names nothing.
+ */
+export function checkPreset(id, p, { garments = null, categories = null, materials = null, colors = null, palettes = null } = {}) {
+    const at = 'preset "' + id + '"';
+    if (!isObj(p)) return [at + ' must be an object'];
+    const out = [];
+    const has = (tbl, k) => Object.prototype.hasOwnProperty.call(tbl, k);
+    for (const k of Object.keys(p)) if (!PRESET_KEYS.includes(k)) out.push(at + ': unknown key "' + k + '"');
+    if (typeof p.name !== 'string' || !p.name.trim()) out.push(at + ': "name" is required');
+    if (p.about !== undefined && typeof p.about !== 'string') out.push(at + ': "about" must be text');
+    out.push(...checkTags(p.tags, at));
+    if (p.palette !== undefined) {
+        if (typeof p.palette !== 'string') out.push(at + ': "palette" must be a palette id');
+        else if (palettes && !has(palettes, p.palette)) out.push(at + ': names the unknown palette "' + p.palette + '"');
+    }
+    if (!Array.isArray(p.slots) || !p.slots.length) return [...out, at + ': "slots" must be a list of items or tag queries'];
+    p.slots.forEach((s, i) => {
+        const sl = at + ' slot ' + (i + 1);
+        if (!isObj(s)) { out.push(sl + ' must be an object'); return; }
+        for (const k of Object.keys(s)) if (!SLOT_KEYS.includes(k)) out.push(sl + ': unknown key "' + k + '"');
+        if (s.chance !== undefined && (typeof s.chance !== 'number' || !(s.chance >= 0 && s.chance <= 100))) out.push(sl + ': "chance" must be a percent from 0 to 100');
+        if ((s.garment === undefined) === (s.query === undefined)) { out.push(sl + ': give exactly one of "garment" or "query"'); return; }
+        if (s.query !== undefined) {
+            for (const k of ['material', 'color', 'layer']) if (s[k] !== undefined) out.push(sl + ': a query takes no "' + k + '" (only a chance)');
+            const q = s.query;
+            if (!isObj(q)) { out.push(sl + ': "query" must be {category, tags?}'); return; }
+            for (const k of Object.keys(q)) if (!QUERY_KEYS.includes(k)) out.push(sl + ': the query has the unknown key "' + k + '"');
+            if (typeof q.category !== 'string' || !q.category) { out.push(sl + ': the query needs a "category"'); return; }
+            const bad = checkTags(q.tags, sl + ' query');
+            out.push(...bad);
+            if (!bad.length && garments && categories && !queryMatches(garments, categories, q).length) out.push(sl + ': the query matches no garment (' + q.category + (strs(q.tags).length ? ': ' + strs(q.tags).join(', ') : '') + ')');
+            return;
+        }
+        if (typeof s.garment !== 'string' || !s.garment) { out.push(sl + ': "garment" must be a garment id'); return; }
+        const g = garments && has(garments, s.garment) ? garments[s.garment] : null;
+        if (garments && !g) { out.push(sl + ': names the unknown garment "' + s.garment + '"'); return; }
+        const mat = typeof s.material === 'string' && materials && has(materials, s.material) ? materials[s.material] : null;
+        if (s.material !== undefined) {
+            if (typeof s.material !== 'string') out.push(sl + ': "material" must be a material id');
+            else if (materials && !mat) out.push(sl + ': names the unknown material "' + s.material + '"');
+            else if (mat && categories && strs(mat.categories).length && !strs(mat.categories).includes(categories[s.garment])) out.push(sl + ': the material "' + s.material + '" does not suit ' + s.garment + ' (' + categories[s.garment] + ')');
+        }
+        if (s.color !== undefined) {
+            if (typeof s.color !== 'string') out.push(sl + ': "color" must be a color id');
+            else if (colors && !has(colors, s.color)) out.push(sl + ': names the unknown color "' + s.color + '"');
+            else if (mat && strs(mat.colors).length && !strs(mat.colors).includes(s.color)) out.push(sl + ': the material "' + s.material + '" does not take the color "' + s.color + '"');
+        }
+        if (s.layer !== undefined && (typeof s.layer !== 'string' || !LAYERS.includes(s.layer) || (g && !(Array.isArray(g.layers) && g.layers.includes(s.layer))))) out.push(sl + ': "layer" must be one of the layers ' + s.garment + ' may take');
+    });
+    return out;
+}
+const PRESET_MATCH_FACETS = ['role', 'class', 'formality', 'faction', 'region'];
+/** The preset for a context (§7.10 step 3): its hard tags must not contradict the context (era, genre, class within one step,
+ *  "exclude"), and it must share a role, class, formality, faction or region tag; picked by score from the top five over the
+ *  key-sorted list. {id, preset} or null. */
+export function choosePreset(presets, ctx, rng, exclude = []) {
+    const c = strs(ctx), scored = [];
+    for (const id of Object.keys(isObj(presets) ? presets : {}).sort(byKey)) {
+        const p = presets[id];
+        if (!isObj(p) || !allowedFor(p.tags, c, exclude)) continue;
+        if (!strs(p.tags).some(t => c.includes(t) && PRESET_MATCH_FACETS.includes(parseTag(t)?.facet))) continue;
+        scored.push({ key: id, weight: tagScore(p.tags, c) });
+    }
+    scored.sort((a, b) => b.weight - a.weight || byKey(a.key, b.key));
+    const hit = pickWeighted(rng, scored.slice(0, 5));
+    return hit ? { id: hit.key, preset: presets[hit.key] } : null;
+}
 // ------------------------------------------------------------------ the roller
 /** The generic slot order (§7.10 step 4). "fills": the zones a slot is for (skipped once they are all covered); "chance" in
  *  percent, replaced by a "climate" entry when the context names that climate. */
@@ -228,12 +308,14 @@ export const fitsAnatomy = (g, an) => !!an && zonesOf(g).every(z => an.byId.has(
  * Input: {catalog ({garments, categories, materials, colors, palettes, styles}), anatomy (the anatomy file's data), kind,
  *   style (a style preset object or an id in catalog.styles; default "default"), tags (context tags: class:, role:, climate:,
  *   era:, cut:…), exclude (tags that rule a garment out), palette (an id, an object, null to choose by tags, false for none),
- *   template, seed (string or number) or rng (a function returning [0,1))}.
- * Output: {worn: [{id, garment, material?, color?, layer?}], palette, style, required, uncovered, fallbacks, notes, seed}.
+ *   template, preset (null: roll slot by slot from the template; a preset id or object of catalog.presets: its slots are placed
+ *   in its order instead, then the modesty floor runs as usual; "auto": the best preset for the tags, else the template), seed
+ *   (string or number) or rng (a function returning [0,1))}.
+ * Output: {worn: [{id, garment, material?, color?, layer?}], palette, style, preset (the preset id used, "custom" for an object, or null), required, uncovered, fallbacks, notes, seed}.
  * worn is the normal worn list (shared/outfit.mjs layoutOutfit reads it with no clash); modesty zones are covered by opaque
  * items, by an extra pick or the style's fallback; uncovered lists any zone even the fallback could not cover.
  */
-export function rollOutfit({ catalog, anatomy, kind = 'human', style = 'default', tags = [], exclude = [], palette = null, template = DEFAULT_TEMPLATE, seed = 0, rng = null } = {}) {
+export function rollOutfit({ catalog, anatomy, kind = 'human', style = 'default', tags = [], exclude = [], palette = null, template = DEFAULT_TEMPLATE, preset = null, seed = 0, rng = null } = {}) {
     const R = typeof rng === 'function' ? rng : seededRng(seed);
     const an = anatomyFor(anatomy, kind);
     const ctx = strs(tags), notes = [];
@@ -263,16 +345,16 @@ export function rollOutfit({ catalog, anatomy, kind = 'human', style = 'default'
     const coversOf = g => new Set(strs(g.covers));
     const touchesReq = g => strs(g.covers).some(z => req.has(z));
     const canOpaque = gid => (garments[gid].transparency ?? 'opaque') === 'opaque' && (!materialChoices(gid, false).length || materialChoices(gid, true).length > 0);
-    const layerFor = (g, cv) => {
+    const layerFor = (g, cv, want = '') => {
         const free = l => !placed.some(p => p.layers.includes(l) && [...p.covers].some(z => cv.has(z)));
         if (Array.isArray(g.occupies)) return g.occupies.every(free) ? { layers: [...g.occupies], layer: '' } : null;
         const ls = strs(g.layers).filter(l => LAYERS.includes(l));
-        const l = ls.find(free);
+        const l = (want && ls.includes(want) ? [want] : ls).find(free);
         return l ? { layers: [l], layer: ls.length > 1 ? l : '' } : null;
     };
-    const place = (gid, why) => {
+    const place = (gid, why, want = '') => {
         const g = garments[gid], cv = coversOf(g);
-        const spot = layerFor(g, cv);
+        const spot = layerFor(g, cv, want);
         if (!spot) return null;
         const p = { id: gid, gid, g, covers: cv, layers: spot.layers, layer: spot.layer, opaque: touchesReq(g), why };
         let n = 2;
@@ -285,7 +367,29 @@ export function rollOutfit({ catalog, anatomy, kind = 'human', style = 'default'
     const pick = list => pickWeighted(R, list.map(gid => ({ key: gid, weight: tagScore(garments[gid].tags, ctx) })))?.key ?? null;
     const covered = z => placed.some(p => p.covers.has(z));
 
-    for (const slot of Array.isArray(template) ? template : []) {
+    // A preset (§7.10 step 3) replaces the template: its slots in order (a fixed item, or a seeded pick among the garments a tag
+    // query names; each at its own chance); the modesty floor below still runs.
+    let pre = null, presetId = null;
+    if (isObj(preset)) { pre = preset; presetId = 'custom'; }
+    else if (preset === 'auto') { const hit = choosePreset(catalog?.presets, ctx, R, exclude); if (hit) { pre = hit.preset; presetId = hit.id; } else notes.push('no preset matches: rolled from the template'); }
+    else if (typeof preset === 'string') { if (isObj(catalog?.presets?.[preset])) { pre = catalog.presets[preset]; presetId = preset; } else notes.push('no preset "' + preset + '"'); }
+    const matOpaque = m => (materials[m]?.transparency ?? 'opaque') === 'opaque';
+    for (const slot of pre && Array.isArray(pre.slots) ? pre.slots : []) {
+        if (R() * 100 >= Number(slot.chance ?? 100)) continue;
+        if (isObj(slot.query)) {
+            const want = strs(slot.query.tags);
+            const gid = pick(candidates([slot.query.category], g => want.every(t => strs(garments[g].tags).includes(t))));
+            if (gid) place(gid, 'preset'); else notes.push('preset slot (' + slot.query.category + ') had no garment to pick');
+            continue;
+        }
+        const g = garments[slot.garment];
+        if (!isObj(g) || !fitsAnatomy(g, an)) { notes.push('preset garment "' + slot.garment + '" is not in the catalog or does not fit'); continue; }
+        const got = placed.some(p => p.gid === slot.garment) ? null : place(slot.garment, 'preset', slot.layer);
+        if (!got) { notes.push('preset garment "' + slot.garment + '" was skipped: its layer is taken'); continue; }
+        got.slot = slot;
+        got.opaque = touchesReq(g) && (g.transparency ?? 'opaque') === 'opaque' && (!slot.material || matOpaque(slot.material));
+    }
+    for (const slot of pre ? [] : Array.isArray(template) ? template : []) {
         let chance = Number(slot.chance ?? 100);
         for (const c of climates) if (isObj(slot.climate) && typeof slot.climate[c] === 'number') chance = slot.climate[c];
         const want = strs(slot.fills);
@@ -320,6 +424,7 @@ export function rollOutfit({ catalog, anatomy, kind = 'human', style = 'default'
     }
 
     // Materials, then colors from the palette (§7.11).
+    if (palette === null && typeof pre?.palette === 'string') palette = pre.palette;
     const pal = palette === false ? null : isObj(palette) ? { id: 'custom', palette } : typeof palette === 'string' ? (isObj(catalog?.palettes?.[palette]) ? { id: palette, palette: catalog.palettes[palette] } : null) : choosePalette(catalog?.palettes, ctx, R);
     if (typeof palette === 'string' && !pal) notes.push('no palette "' + palette + '"');
     const P = pal?.palette ?? null;
@@ -333,8 +438,9 @@ export function rollOutfit({ catalog, anatomy, kind = 'human', style = 'default'
     for (const p of placed) {
         if (p.fixed) { p.material = p.fixed.material ?? ''; p.color = p.fixed.color ?? ''; continue; }
         const mats = materialChoices(p.gid, p.opaque);
-        p.material = pickWeighted(R, mats.map(m => ({ key: m, weight: tagScore(materials[m].tags, ctx) })))?.key ?? '';
+        p.material = p.slot?.material ?? pickWeighted(R, mats.map(m => ({ key: m, weight: tagScore(materials[m].tags, ctx) })))?.key ?? '';
         const mat = materials[p.material];
+        if (p.slot?.color) { p.color = p.slot.color; continue; }
         let pool;
         if (strs(mat?.natural).length) pool = strs(mat.natural).filter(known); // rule 3: natural tones
         else if (cats[p.gid] === 'underwear') pool = (strs(P?.under).length ? strs(P.under) : ['undyed', 'white']).filter(known); // rule 1
@@ -352,5 +458,5 @@ export function rollOutfit({ catalog, anatomy, kind = 'human', style = 'default'
         p.color = pool.length ? pool[Math.floor(R() * pool.length)] : '';
     }
     const worn = placed.map(p => ({ id: p.id, garment: p.gid, ...(p.material ? { material: p.material } : {}), ...(p.color ? { color: p.color } : {}), ...(p.layer ? { layer: p.layer } : {}) }));
-    return { worn, palette: pal?.id ?? null, style: st ? styleId : null, required, uncovered, fallbacks, notes, seed: typeof rng === 'function' ? null : seed };
+    return { worn, palette: pal?.id ?? null, style: st ? styleId : null, preset: presetId, required, uncovered, fallbacks, notes, seed: typeof rng === 'function' ? null : seed };
 }

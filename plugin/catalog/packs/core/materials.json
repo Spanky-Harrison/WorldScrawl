@@ -27,7 +27,8 @@
       "legwear",
       "outerwear",
       "drapes",
-      "headwear"
+      "headwear",
+      "handwear"
     ]
   },
   "homespun": {
@@ -60,7 +61,8 @@
       "footwear",
       "accessories",
       "outerwear",
-      "headwear"
+      "headwear",
+      "handwear"
     ],
     "natural": [
       "tan",

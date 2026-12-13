@@ -2,7 +2,7 @@
 // the pure helpers are in shared/outfit.mjs (garments, zones) and shared/outfit-roller.mjs (tags, palettes, styles, roller).
 // A world picks its packs in world.json ("catalog_packs": ["core"]); nothing here assumes any pack by name. Each pack is
 // plugin/catalog/packs/<pack>/ with garments/<category>.json (one file per category), materials.json, colors.json,
-// palettes.json and style_presets.json, all plain JSON keyed by id. Later packs override earlier ones by id, and the world's
+// palettes.json, style_presets.json and presets.json, all plain JSON keyed by id. Later packs override earlier ones by id, and the world's
 // own catalog (worlds/<w>/catalog/, the same layout) overrides them all: that is where custom garments are saved
 // (saveGarment / deleteGarment, through POST /catalog/save and /catalog/delete). Files are read in sorted order, so the merge
 // never depends on the directory listing. The zone-word table is engine data (plugin/catalog/zone_words.json); a world adds
@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkCatalog, checkGarment, normName } from './shared/outfit.mjs';
-import { checkPalette, checkStyle, checkTags } from './shared/outfit-roller.mjs';
+import { checkPalette, checkPreset, checkStyle, checkTags } from './shared/outfit-roller.mjs';
 import { ANATOMY } from './anatomy.mjs';
 
 export const PACKS_DIR = fileURLToPath(new URL('./catalog/packs/', import.meta.url));
@@ -23,7 +23,7 @@ const PACK_ID = /^[a-z0-9]+(?:[-_][a-z0-9]+)*$/;
 export const CATEGORY_ID = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/;
 const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const readJson = f => JSON.parse(fs.readFileSync(f, 'utf8'));
-const TABLES = [['materials', 'materials.json'], ['colors', 'colors.json'], ['palettes', 'palettes.json'], ['styles', 'style_presets.json']];
+const TABLES = [['materials', 'materials.json'], ['colors', 'colors.json'], ['palettes', 'palettes.json'], ['styles', 'style_presets.json'], ['presets', 'presets.json']];
 
 /** The pack list a world.json names: "catalog_packs", a list of pack ids. [] when the key is absent. */
 export function packsOf(worldJson) {
@@ -43,7 +43,7 @@ export function worldCatalogFiles(root) {
 }
 
 /**
- * The world's catalog: {data: {packs, garments, categories, sources, overridden, materials, colors, palettes, styles, words,
+ * The world's catalog: {data: {packs, garments, categories, sources, overridden, materials, colors, palettes, styles, presets, words,
  * parts}, problems, warnings}. categories maps a garment id to its category (its file name); sources maps a garment id to the
  * pack or "world" it came from; overridden maps a world garment that replaces a pack garment by id to {pack, garment}: the pack
  * entry it hides (it shows again when the world entry is deleted or renamed). Never throws: a missing pack, a bad file or a bad entry is a problem, and a bad entry is left out.
@@ -54,7 +54,7 @@ export function loadCatalog(root, { packsDir = PACKS_DIR, anatomy = ANATOMY, wor
     if (!wj) { try { wj = readJson(path.join(root, 'world.json')); } catch { wj = {}; } }
     const packs = packsOf(wj);
     if (wj?.catalog_packs !== undefined && !Array.isArray(wj.catalog_packs)) problems.push('world.json: "catalog_packs" must be a list of pack names');
-    const data = { packs: [], garments: {}, categories: {}, sources: {}, overridden: {}, materials: {}, colors: {}, palettes: {}, styles: {}, words: {}, parts: {} };
+    const data = { packs: [], garments: {}, categories: {}, sources: {}, overridden: {}, materials: {}, colors: {}, palettes: {}, styles: {}, presets: {}, words: {}, parts: {} };
     const readObj = (file, label) => {
         let obj;
         try { obj = readJson(file); } catch (e) { problems.push(label + ': ' + e.message); return null; }
@@ -110,6 +110,9 @@ export function loadCatalog(root, { packsDir = PACKS_DIR, anatomy = ANATOMY, wor
         warnings.push(...w.map(x => 'catalog: ' + x));
         if (errors.length) { problems.push(...errors.map(x => 'catalog: ' + x)); delete data.styles[id]; }
     }
+    // A preset names garments, materials, colors and a palette that must survive the checks above.
+    const { garments, categories, materials, colors, palettes } = data;
+    for (const [id, p] of Object.entries(data.presets)) { const b = checkPreset(id, p, { garments, categories, materials, colors, palettes }); if (b.length) { problems.push(...b.map(x => 'catalog: ' + x)); delete data.presets[id]; } }
     return { data, problems, warnings };
 }
 
