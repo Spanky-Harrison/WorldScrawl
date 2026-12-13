@@ -150,6 +150,24 @@ export function renameGistKey(list, from, to) {
 export const APPEARANCE_MAX = CAPS.notes;
 /** D&D 3.x size categories (appearance.size). */
 export const SIZES = ['fine', 'diminutive', 'tiny', 'small', 'medium', 'large', 'huge', 'gargantuan', 'colossal'];
+/** appearance.height as written for people: whole inches -> 6'2" ('' when not a positive whole number). */
+export function formatHeight(inches) {
+    if (!Number.isInteger(inches) || inches < 1) return '';
+    return Math.floor(inches / 12) + "'" + (inches % 12) + '"';
+}
+/** A height as typed: whole inches ("74", "74 in") or feet and inches ("6'2\"", "6 ft 2 in", "6ft", "6'"). Whole inches, or null. */
+export function parseHeight(text) {
+    if (Number.isInteger(text)) return text >= 1 ? text : null;
+    const s = String(text ?? '').trim().toLowerCase();
+    let m = s.match(/^(\d+)\s*(?:"|''|in|inch|inches)?$/);
+    if (m) { const n = Number(m[1]); return n >= 1 ? n : null; }
+    m = s.match(/^(\d+)\s*(?:'|ft|foot|feet)\s*(?:(\d+)\s*(?:"|''|in|inch|inches)?)?$/);
+    if (!m) return null;
+    const ft = Number(m[1]), inch = m[2] === undefined ? 0 : Number(m[2]);
+    if (inch > 11) return null;
+    const n = ft * 12 + inch;
+    return n >= 1 ? n : null;
+}
 /** appearance.build, relative to size. */
 export const BUILDS = ['slight', 'average', 'heavy'];
 /** Keys a cast file may never hold: a schedule is its full timed entries; patterns and picks are engine-only generation inputs. */
@@ -731,7 +749,7 @@ export function readRecordFields(raw, { file = 'npc', fail = () => {}, warn = ()
     for (const k of ['age', 'build_detail', 'gait']) { const t = text(app, k, CAPS[k], `appearance.${k}`); if (t) appearance[k] = t; }
     if (app.size != null && app.size !== '') { const v = matchEnum(app.size, SIZES); if (v && normName(v) === normName(app.size)) appearance.size = v; else fail(`${file}: "appearance.size" must be one of ${SIZES.join(', ')}`); }
     if (app.build != null && app.build !== '') { const v = matchEnum(app.build, BUILDS); if (v && normName(v) === normName(app.build)) appearance.build = v; else fail(`${file}: "appearance.build" must be one of ${BUILDS.join(', ')}`); }
-    if (app.height != null && app.height !== '') { if (Number.isInteger(app.height) && app.height >= 0 && app.height <= CAPS.height) appearance.height = app.height; else fail(`${file}: "appearance.height" must be whole inches, 0 to ${CAPS.height}`); }
+    if (app.height != null && app.height !== '') { if (Number.isInteger(app.height) && app.height >= 1 && app.height <= CAPS.height) appearance.height = app.height; else fail(`${file}: "appearance.height" must be whole inches, 1 to ${CAPS.height}`); }
     if (app.features != null) {
         if (!isObj(app.features)) fail(`${file}: "appearance.features" must be an object keyed by feature (hair, eyes, …)`);
         else {
