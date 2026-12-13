@@ -365,3 +365,29 @@ export function previewOps(ordered, candidate, ownerId, start, elapsed = null) {
     const liveWith = liveOps(replaced, elapsed);
     return { lastingWith: liveWith.filter(o => !(o.lasts > 0)), liveWith, ghost };
 }
+
+// ---- M3b slice 3: redressing off-screen. Clothes have no timers: an in-scene clothing change lasts until changed again,
+// and only an `npc_redress` stamp (written before the narrator speaks, scene.mjs prepareNpcs, when the person is away
+// from the player on a new day or a new schedule entry: npc.mjs redressDue) puts them back in their base outfit. The
+// base is the pinned cast outfit plus this chat's own edits from the Cast pane (source 'map'); every other committed
+// change to outfit.* (the tracker, the narrator's tool, a flag) is a scene change that a later redress clears.
+export const REDRESS_TYPE = 'npc_redress';
+/** A clothing change a redress clears: an owner on outfit.* that is not the chat's own Cast pane edit nor a cast file effect. */
+export function isSceneOutfit(s) {
+    if (!isOwnerStamp(s) || s.imported || s.source === 'map') return false;
+    const t = String(s.committed?.target ?? s.candidate?.target ?? s.target ?? '');
+    return t.startsWith('outfit.');
+}
+const redressStamps = m => {
+    const list = m?.extra?.worldscrawl_npc;
+    const swipe = m?.swipe_id ?? 0;
+    return Array.isArray(list) ? list.filter(s => s && s.v === 2 && s.type === REDRESS_TYPE && s.off !== true && (s.swipe == null || s.swipe === swipe)) : [];
+};
+/** The message index of the latest redress of person `id` through message `end` (-1: never). Scene changes on earlier messages are gone. */
+export function redressCutOf(chat, id, end = null) {
+    const last = end == null ? (chat?.length ?? 0) - 1 : Math.min(end, (chat?.length ?? 0) - 1);
+    for (let k = last; k >= 0; k--) if (redressStamps(chat[k]).some(s => s.id === id)) return k;
+    return -1;
+}
+/** True when a redress at message `cut` cleared owner `s` stamped on message `k`. */
+export const redressed = (s, k, cut) => cut >= 0 && k < cut && isSceneOutfit(s);

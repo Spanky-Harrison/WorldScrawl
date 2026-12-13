@@ -7,7 +7,7 @@ import { outfitData } from './outfitdata.mjs';
 import { capFirst, knows, shownName } from './names.mjs';
 import { durationWords } from './words.mjs';
 import { APPEARANCE_FIELDS, alreadyShown, appearanceFieldsChanged, appearanceIntent, judgeAppearance, junkAppearanceIntent, noopAppearance, readAppearanceAnswer, sameAppearanceBase, classifyAppearanceReply, featureText, renderValue, firstClause, suggestGistFrom, fallbackLooks } from './npceffects.mjs';
-import { REVIEW_ROWS, composeRecords, endsOf, importedOwners, isOwnerStamp, pinBaseline, projectAppearance, readBaselineMap, reviewFields, targetLabel } from './replay.mjs';
+import { REVIEW_ROWS, composeRecords, endsOf, importedOwners, isOwnerStamp, pinBaseline, projectAppearance, readBaselineMap, redressCutOf, redressed, isSceneOutfit, REDRESS_TYPE, reviewFields, targetLabel } from './replay.mjs';
 export { APPEARANCE_FIELDS, alreadyShown, appearanceFieldsChanged, appearanceIntent, judgeAppearance, junkAppearanceIntent, noopAppearance, readAppearanceAnswer, sameAppearanceBase, classifyAppearanceReply, featureText, renderValue, firstClause, suggestGistFrom };
 
 const { APPEARANCE_MAX, CAPS, DISPOSITIONS, MEMORY_CAP, NPC_ID, NOWHERE, exportRecord, authorRecord, readRecordFields, scheduleLine, areaPick, blockSpan, blockStartOf, isMight, isNowhere, isObj, matchEnum, mightKey, nameIn, normName, npcTokenIds, parseHm, pickFromTable, readMightEntry, resolveNear, resolveSchedulePlace, str, wanderChain } = npc;
@@ -670,9 +670,10 @@ export function framesOf(chat, index, cast = [], clock = null, { pin = true } = 
         const records = composeRecords(chat, i);
         const ownersOf = id => {
             const out = [...importedOwners(chat, id)]; // the effects the cast file carried into this chat (pinned with the base), from chat start
+            const cut = redressCutOf(chat, id, i); // M3b slice 3: a redress off-screen clears the scene clothing changes before it
             for (let k = 0; k <= i; k++) {
                 const swipe = chat[k]?.swipe_id ?? 0;
-                for (const s of stampsOn(chat[k], swipe)) if (s.id === id && isOwnerStamp(s)) out.push(s);
+                for (const s of stampsOn(chat[k], swipe)) if (s.id === id && isOwnerStamp(s) && !redressed(s, k, cut)) out.push(s);
             }
             return out;
         };
@@ -846,6 +847,70 @@ const appearedThisBlock = (npc, sched) => (npc.appearances ?? []).some(a => a.bl
  * Saved people are never filled in as unnamed strangers: they are here only by schedule, an appearance stamp for a might block, or following.
  * Mid-block (a wandering chain moving on) there is no note; when the block ends the usual one applies.
  */
+/** Whether person `id` is in the player's scene after each message from `from` to `end` (presentAt's rule; [] index 0 = `from`). */
+function sceneWalk(chat, frames, from, end, id, env) {
+    const out = [];
+    let inScene = false, ban = false;
+    for (let j = from; j <= end; j++) {
+        const then = frames[j]?.get(id);
+        if (then) {
+            const stamps = stampsOn(chat[j]).filter(s => s.id === id);
+            if (stamps.some(s => s.type === 'npc_leave')) { ban = true; inScene = false; }
+            if (stamps.some(s => s.type === 'npc_follow' || s.type === 'npc_along')) ban = false;
+            if (!ban) {
+                const due = duePlace(then, j, env);
+                const hereJ = env.playerAt(j);
+                if (due?.address && due.address === hereJ && !due.awaiting) inScene = true;
+                else if (then.held?.place && then.held.place === hereJ && rejoined(then, j, env)) inScene = true;
+            }
+        }
+        out.push(inScene);
+    }
+    return out;
+}
+/** In the player's scene after each message 0..end: the walk restarts wherever the player's place changes (sceneStart). */
+function sceneFlags(chat, frames, end, id, env) {
+    const out = [];
+    let from = 0;
+    for (let j = 0; j <= end; j++) {
+        if (j > 0 && env.playerAt(j) !== env.playerAt(j - 1)) from = j;
+        if (j === end || env.playerAt(j + 1) !== env.playerAt(j)) out.push(...sceneWalk(chat, frames, from, j, id, env));
+    }
+    return out;
+}
+/**
+ * M3b slice 3: who redresses off-screen before message `index` is narrated: [{id, why: 'day' | 'shift'}]. Someone with a scene
+ * clothing change still in force (replay.mjs isSceneOutfit, after their last redress) who is NOT in the player's scene now,
+ * when the game day is later than the day of the anchor (their last clothing change, or the last message they were in the
+ * scene after it), or their schedule entry changed since the anchor. Someone with the player is never redressed, whatever the
+ * clock does. No timers: the clock is read only at messages. Pure (no stamps written): prepareNpcs stamps the answer.
+ */
+export function redressDue(chat, index, cast, env) {
+    const end = Math.max(0, Math.min(index ?? 0, (chat?.length ?? 1) - 1));
+    if (!chat?.length || !env?.clock || !env?.playerAt) return [];
+    const frames = framesOf(chat, end, cast, env.clock, { pin: env.pin !== false });
+    const out = [];
+    for (const npc of frames[end]?.values() ?? []) {
+        const cut = redressCutOf(chat, npc.id, end);
+        let last = -1;
+        for (let k = Math.max(0, cut); k <= end; k++) {
+            for (const s of stampsOn(chat[k], chat[k]?.swipe_id ?? 0)) if (s.id === npc.id && s.committed && s.committed.op !== 'end' && isSceneOutfit(s)) last = k;
+        }
+        if (last < 0) continue;
+        const flags = sceneFlags(chat, frames, end, npc.id, env);
+        if (flags[end]) continue;
+        let anchor = last;
+        for (let j = end - 1; j >= last; j--) if (flags[j]) { anchor = j; break; }
+        const c0 = env.clock(anchor), c1 = env.clock(end);
+        if (Number.isFinite(c0?.day) && Number.isFinite(c1?.day) && c1.day > c0.day) { out.push({ id: npc.id, why: 'day' }); continue; }
+        const was = entryKey(scheduleAt(frames[anchor]?.get(npc.id), c0, env));
+        for (let j = anchor + 1; j <= end; j++) {
+            if (entryKey(scheduleAt(frames[j]?.get(npc.id), env.clock(j), env)) !== was) { out.push({ id: npc.id, why: 'shift' }); break; }
+        }
+    }
+    return out;
+}
+
 export function presentAt(chat, index, cast, env) {
     const end = Math.max(0, Math.min(index ?? 0, (chat?.length ?? 1) - 1));
     if (!chat?.length) return [];
@@ -856,20 +921,7 @@ export function presentAt(chat, index, cast, env) {
     const clock = env.clock(end);
     const out = [];
     for (const npc of frames[end].values()) {
-        let inScene = false, ban = false;
-        for (let j = scene; j <= end; j++) {
-            const then = frames[j].get(npc.id);
-            if (!then) continue;
-            const stamps = stampsOn(chat[j]).filter(s => s.id === npc.id);
-            if (stamps.some(s => s.type === 'npc_leave')) { ban = true; inScene = false; }
-            if (stamps.some(s => s.type === 'npc_follow' || s.type === 'npc_along')) ban = false;
-            if (ban) continue;
-            const due = duePlace(then, j, env);
-            const hereJ = env.playerAt(j);
-            if (due?.address && due.address === hereJ && !due.awaiting) inScene = true;
-            else if (then.held?.place && then.held.place === hereJ && rejoined(then, j, env)) inScene = true;
-        }
-        if (!inScene) continue;
+        if (!sceneWalk(chat, frames, scene, end, npc.id, env).at(-1)) continue;
         const now = frames[end].get(npc.id);
         const due = duePlace(now, end, env);
         let overdue = '', alongDue = null, activity = due?.activity ?? '';
@@ -1880,6 +1932,7 @@ export function stampSummary(s, name = '', { nameOf = null } = {}) {
     if (s.type === 'npc_rel') return `${s.who && s.who !== PLAYER ? s.who : 'The player'} set ${who} to ${REL_TEXT[s.state] ?? s.state}`;
     if (s.type === 'npc_found') return `${who} found${s.where ? ` (${s.where})` : ''} at ${s.place}`;
     if (s.type === 'npc_appear') return `${who} is here`;
+    if (s.type === REDRESS_TYPE) return `${who} dressed again off-screen (${s.why === 'shift' ? 'a new part of the day' : 'a new day'})`;
     if (s.type === 'npc_appearance' || s.type === 'npc_baseline') {
         if (s.candidate && !s.committed) return `${who}: appearance proposal`;
         if (s.committed?.op === 'end') return `${who}: "${s.committed.intent || 'a temporary change'}" ended here`; // LD-20 item 9

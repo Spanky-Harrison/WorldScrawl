@@ -12,7 +12,7 @@ import { BUILDS, SIZES } from '../shared/npc.mjs';
 import { GIST_FIELDS, renameGistKey, suggestGistFrom } from '../shared/npc.mjs';
 import { anatomyFor, describeZones } from '../shared/zones.mjs';
 import { paperDoll } from './paperdoll.mjs';
-import { LAYER_LABEL, TIGHTNESS, TRANSPARENCY, colorWords, coverableZones, dropOn, garmentOf, layerChoice, layerGroups, materialWords, moveInLayer, outfitPicture, rowKind, rowLayout, rowNotes, searchGarments, setRest, setRowBare, setRowGarment, setRowLayer, setRowToggle, stackLine } from './wornrows.mjs';
+import { LAYER_LABEL, TIGHTNESS, TRANSPARENCY, colorWords, coverableZones, dropOn, garmentOf, layerChoice, layerGroups, materialWords, moveInLayer, outfitPicture, rowKind, rowLayout, rollBody, rollError, rollLine, rolledRows, rowNotes, searchGarments, setRest, setRowBare, setRowGarment, setRowLayer, setRowToggle, stackLine } from './wornrows.mjs';
 import { unconfirmedKey, permanentProblem, liveSchedule, mightText, placeResolver, mightOptionsShown, toggleRowKind, formWarnings, MIGHT_HELP, IMPORTANCE_HELP, OFFMAP_HELP } from './castdata.mjs';
 import { castRows, filterRows, formFromRecord, recordFromForm, formProblems, slugFor, playSummary, stampRows, DISPOSITIONS, IMPORTANCE, recordChanges, chatStamps, chatStampLines, whyRows, activeFounds, permanentSchedule, cardAppearance, resolvedCard, editSeed, authoringChanges, editPartOf, partForm } from './castdata.mjs';
 import { pickField, pickList, pathOf } from './picker.mjs';
@@ -684,14 +684,38 @@ export function castPanel(doc, io) {
             return $('div', { class: 'cf-row', 'data-field': 'outfitview' }, $('label', { class: 'pf-label' }, 'On the body'),
                 $('div', {}, $('div', { class: 'muted' }, 'What the worn items cover, computed the same way as for the narrator. Covered zones hide marks; a zone that shows through gives only a hint.'), open, box));
         };
+        // M3b slice 3: Roll outfit (cast file forms). POST /catalog/roll fills the worn rows; nothing is saved until Save. The
+        // first roll is this person's own seed (world + id), each click after it a reroll; the tags box adds context tags.
+        let rolls = 0;
+        const rollRow = () => {
+            const tagsIn = $('input', { type: 'text', class: 'pf-input cf-roll-tags', placeholder: 'tags (optional): class:noble climate:cold', title: "Context tags for the roll, added to the world's outfit_tags" });
+            const msg = $('div', { class: 'muted cf-roll-msg' });
+            const btn = $('button', { type: 'button', class: 'crumb cf-roll', title: "Roll a whole outfit from this world's catalog and style preset into the worn items below. Nothing is saved until you save the form." }, 'Roll outfit');
+            btn.addEventListener('click', async () => {
+                btn.disabled = true;
+                msg.textContent = 'Rolling…';
+                try {
+                    const res = await io.roll(rollBody({ npc: s(f.id) || ed.personId || s(f.name), rerolls: rolls, kind: s(f.kind), tags: tagsIn.value }));
+                    msg.textContent = rollLine(res);
+                    if (Array.isArray(res?.worn) && res.worn.length) {
+                        rolls++;
+                        btn.textContent = 'Roll again';
+                        f.worn = rolledRows(res.worn);
+                        drawWorn(); check(); outfitDraw();
+                    }
+                } catch (e) { msg.textContent = rollError(e); } finally { btn.disabled = false; }
+            });
+            return $('div', { class: 'cf-row cf-rollrow', 'data-field': 'roll' }, $('label', { class: 'pf-label' }, 'Roll'), $('div', { class: 'cf-roll-box' }, $('div', { class: 'cf-roll-line' }, btn, tagsIn), msg));
+        };
         const labelled = (key, label, box) => $('div', { class: 'cf-row', 'data-field': key }, $('label', { class: 'pf-label' }, label, badge(key)), box);
         // The outfit part: worn items (rows, paper doll), carried items and the outfit note. Inside Engaged detail in a whole form; its own form under Edit outfit.
         const outfitRows = () => { drawWorn(); return [
+                !chatMode && io.roll ? rollRow() : null,
                 labelled('worn', 'Worn', $('div', {}, $('div', { class: 'muted' }, 'Top layer first. ▲▼ or drag inside a layer to choose which item sits on top. Clothes are on or off.'), wornBox, warnEl('worn.warn'))),
                 outfitViewRow(),
                 labelled('carried', 'Carried', rowList('carried', [{ k: 'text', ph: 'a ring of iron keys' }, { k: 'where', ph: 'hanging from her belt' }], { garment: '', text: '', color: '', material: '', note: '', where: '', rest: {} }, 'Add carried item')),
                 fieldRow('outfit', 'Outfit note', text('outfit', { area: true, ph: 'What they usually wear and carry, in a sentence' })),
-            ]; };
+            ].filter(Boolean); };
         if (shows('profile')) form.append(section('identity', 'Identity', 'Always fed while they are here: the name the player knows them by, pronouns, kind (when not human), role and who they are.'),
             fieldRow('name', 'Name', text('name')), fieldRow('id', 'Id', idIn, 'The cast file name. Lowercase, like old-tam.'),
             fieldRow('unknownAs', 'Known as (before the name)', text('unknownAs', { ph: 'the landlady' }), 'What the player calls them until they learn the name. Empty: the name is used from the start.'),

@@ -10,6 +10,7 @@ import { timeoutText } from './ownedcall.mjs';
 async function model() {
     return import('./dig.mjs');
 }
+import { redressCutOf, redressed } from './replay.mjs';
 import { COMPOSE_KEY, appearanceBaseOf, cachesOf, composeRecords, contentIdOf, explicitResult, fieldKeyOf, findCompose, importedOwners, isOwnerStamp, liveOps, messageKey, ownerToOp, previewOps, readBaselineMap } from './replay.mjs';
 
 const APPEARANCE_TRIES = 2;
@@ -317,12 +318,13 @@ function failCandidate(found, part, key, asked, name = '') {
 /** Owners on each message's own active swipe. A later message's swipe does not drop an earlier one. */
 function personOps(chat, npc) {
     const out = [...importedOwners(chat, npc)]; // what the cast file brought in comes first: it starts with the chat
-    for (const m of chat ?? []) {
+    const cut = redressCutOf(chat, npc); // M3b slice 3: scene clothing changes before an off-screen redress are gone
+    (chat ?? []).forEach((m, k) => {
         const active = m?.swipe_id ?? 0;
         for (const s of liveNpcStamps(m, active, { off: true })) { // D3: a v1 owner is never replayed into a preview
-            if (s.id === npc && isOwnerStamp(s) && (s.swipe ?? 0) === active) out.push(s);
+            if (s.id === npc && isOwnerStamp(s) && (s.swipe ?? 0) === active && !redressed(s, k, cut)) out.push(s);
         }
-    }
+    });
     return out;
 }
 

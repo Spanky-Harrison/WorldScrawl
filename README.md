@@ -337,6 +337,21 @@ saving Edit never touches the schedule or outfit, and saving Edit schedule or Ed
 else; a problem in a field a form does not show never blocks its Save. Cancel drops that form's draft and goes back
 to the person. Removing a fact or memory cannot be stamped; turn its stamp off in the chat instead. Worn and carried
 items cannot be stamped in a chat yet (the review says so); write them to the cast file with Update or Save as new.
+In the cast file forms (Save as new, Update, New person) the outfit section has **Roll outfit**: it asks `POST /catalog/roll`
+for a whole outfit from the world's catalog and style preset (`outfit_style`, `outfit_tags`), seeded by the form's id, and
+puts it in the worn rows, the paper doll and the warnings. An optional tags box adds context tags (`class:noble climate:cold`).
+Nothing is saved: edit the pieces, **Roll again** (the next reroll of the same seed), or Cancel. A refused or empty roll
+leaves the rows as they were and says why. It is not in a chat's Edit outfit, since worn items cannot be stamped there yet.
+
+**Redressing off-screen (M3b slice 3).** Clothes have no timers: a clothing change in a scene (the tracker's outfit
+action, a change to the outfit note or a worn item) lasts until it is changed again, and putting clothes back on or on
+different clothes is the same outfit action. When the player's next message is sent, anyone with such a change still in
+force who is **not** in the player's scene is redressed into their base outfit (the cast file's, plus this chat's own Cast
+pane edits) if the game day is later than the day of their last clothing change, or of the last message they were in the
+scene after it, or if their schedule entry changed since then (a new shift, a might block). Someone with the player is
+never redressed, even if midnight passes in the scene. The redress is an `npc_redress` stamp on that player message
+(listed in the Cast pane's Changes as "dressed again off-screen", no card), so swipes, regenerating and reloading
+replay the same clothes; changes after it count as usual, and a temporary clothing change it cleared posts no expiry.
 
 **Save as new NPC**, **Update <name>** (only when lasting play differs from the file) and **New person** write a cast
 file. Each opens an authoring form seeded from the base plus lasting chat changes, not from the resolved card, so a
