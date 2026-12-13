@@ -256,7 +256,7 @@ test('mutant pins: whitespace disguise, a message without swipe_id, trimmed kind
     assert.equal(H.castdata.formProblems({ ...f, height: '1200' }).height, undefined);
     assert.match(H.castdata.formProblems({ ...f, height: '1201' }).height, /Feet and inches/);
     assert.equal(H.castdata.unconfirmedKey('appearance.disguise'), 'disguise');
-    const rowsOf = app => JSON.stringify(H.castdata.resolvedCard({ ...H.rec(), appearance: { ...H.rec().appearance, ...app } }, p));
+    const rowsOf = app => JSON.stringify(H.castdata.resolvedCard(H.rec(), { ...p, appearance: { ...p.appearance, ...app } }));
     assert.match(rowsOf({ height: 74 }), /6'2\\"/);
     assert.match(rowsOf({ height: 'odd' }), /"odd"/);
     assert.doesNotMatch(rowsOf({ height: undefined }), /undefined/);
