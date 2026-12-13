@@ -1,5 +1,5 @@
 // M3a: where the garment catalog and the anatomy come from at play time. scene.mjs points this at the world's cast pack
-// (the server's /worlds answer: `catalog` from the packs world.json names, `anatomy` the shared anatomy file). Tests may
+// (the server's /worlds answer: `catalog` from the packs world.json names, `anatomy` the shared anatomy file, `silhouette` the M3d silhouette table). Tests may
 // point it at their own data. Empty ({}) until a world is known: nothing is laid out, every item is shown by name.
 let source = () => null;
 export function configureOutfit(fn) { source = typeof fn === 'function' ? fn : () => null; }

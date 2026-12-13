@@ -12,7 +12,7 @@ import { inheritNotes, moveNames } from './movenotes.mjs';
 import { editContext, outline, aiContext } from './editctx.mjs';
 import { resolvePosition, relocateMap } from './position.mjs';
 import { ANATOMY } from './anatomy.mjs';
-import { CatalogError, checkCustomGarment, deleteGarment, loadCatalog, saveGarment, worldCatalogFiles } from './catalog.mjs';
+import { CatalogError, SILHOUETTE, checkCustomGarment, deleteGarment, loadCatalog, saveGarment, worldCatalogFiles } from './catalog.mjs';
 import { LAYERS, TIGHTNESS, TRANSPARENCY } from './shared/outfit.mjs';
 import { CLASS_ORDER, TAG_FACETS, outfitSeed, rollOutfit, styleOf } from './shared/outfit-roller.mjs';
 import { castFiles, deleteCastNpc, loadCast, saveCastNpc, worldPlaces, writeCastNpc } from './cast.mjs';
@@ -93,7 +93,7 @@ class LoadedWorld {
             map_version: this.version, has_knowledge: this.knowledge !== null, living: this.living, ...this.time(),
             cast: this.cast.npcs, cast_problems: this.cast.problems, places: [...places.addresses], place_names: places.names, place_labels: places.labels,
             subs: places.subs, regions: places.regions, elsewhere: places.elsewhere, private_places: places.privates,
-            catalog: this.catalog.data, anatomy: ANATOMY };
+            catalog: this.catalog.data, anatomy: ANATOMY, silhouette: SILHOUETTE };
     }
     /** The world's calendar (default Gregorian) and start_date (missing fields filled in). */
     time() {
@@ -143,7 +143,7 @@ function catalogInfo(lw) {
     const d = lw.catalog.data;
     return { world: lw.id, packs: d.packs, garments: d.garments, categories: d.categories, sources: d.sources,
         overrides: Object.fromEntries(Object.entries(d.overridden ?? {}).map(([id, o]) => [id, o.pack])), materials: d.materials, colors: d.colors,
-        palettes: d.palettes, styles: d.styles, presets: d.presets, outfit_style: lw.outfitStyle, anatomy: ANATOMY, layers: LAYERS, transparency: TRANSPARENCY, tightness: TIGHTNESS,
+        palettes: d.palettes, styles: d.styles, presets: d.presets, outfit_style: lw.outfitStyle, anatomy: ANATOMY, silhouette: SILHOUETTE, layers: LAYERS, transparency: TRANSPARENCY, tightness: TIGHTNESS,
         facets: TAG_FACETS, class_order: CLASS_ORDER, problems: lw.catalog.problems, warnings: lw.catalog.warnings, map_version: lw.version };
 }
 /** {id, category, garment, original} from a save or check body. */
@@ -349,7 +349,7 @@ export function createServer({ worldDir = null, worldsDir = null, env = process.
         'GET /cast': ({ q }) => {
             const lw = get_world(q('world'));
             const places = worldPlaces(lw.world);
-            return { world: lw.id, npcs: lw.cast.npcs, problems: lw.cast.problems, places: [...places.addresses], place_names: places.names, place_labels: places.labels, subs: places.subs, regions: places.regions, elsewhere: places.elsewhere, private_places: places.privates, anatomy: ANATOMY, catalog: lw.catalog.data, catalog_problems: lw.catalog.problems };
+            return { world: lw.id, npcs: lw.cast.npcs, problems: lw.cast.problems, places: [...places.addresses], place_names: places.names, place_labels: places.labels, subs: places.subs, regions: places.regions, elsewhere: places.elsewhere, private_places: places.privates, anatomy: ANATOMY, silhouette: SILHOUETTE, catalog: lw.catalog.data, catalog_problems: lw.catalog.problems };
         },
         'POST /cast/places': ({ q, body }) => { // the live map's places: the world with this chat's changes applied
             needBody(body);
@@ -430,7 +430,7 @@ export function createServer({ worldDir = null, worldsDir = null, env = process.
             if (typeof style === 'string' && !lw.catalog.data.styles[style]) throw new HttpError(422, { error: 'unknown_style', problems: ['no style preset "' + style + '" (' + Object.keys(lw.catalog.data.styles).join(', ') + ')'] });
             if (typeof palette === 'string' && !lw.catalog.data.palettes[palette]) throw new HttpError(422, { error: 'unknown_palette', problems: ['no palette "' + palette + '"'] });
             if (preset !== null && preset !== 'auto' && !lw.catalog.data.presets[preset]) throw new HttpError(422, { error: 'unknown_preset', problems: ['no outfit preset "' + preset + '" (' + Object.keys(lw.catalog.data.presets).join(', ') + ', or "auto")'] });
-            const out = rollOutfit({ catalog: lw.catalog.data, anatomy: ANATOMY, kind: field(body, 'kind', 'str?', null) ?? 'human', style, tags, exclude: field(body, 'exclude', 'strs', []), palette, preset, seed });
+            const out = rollOutfit({ catalog: lw.catalog.data, anatomy: ANATOMY, silhouette: SILHOUETTE, kind: field(body, 'kind', 'str?', null) ?? 'human', style, tags, exclude: field(body, 'exclude', 'strs', []), palette, preset, seed });
             return { ok: true, world: lw.id, rerolls, ...out };
         },
         'GET /start': ({ q }) => { const w = get_world(q('world')).world; return w.to_dict(w.get(w.start)); },

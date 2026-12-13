@@ -2,7 +2,7 @@
 // template, and every change is a stamp on the message (extra.worldscrawl_npc), per swipe.
 // Schedules resolve through the same kind of redirect a player position uses. A bad entry is marked, never thrown.
 
-import { npc, render as P, outfit as O } from './shared.mjs';
+import { npc, render as P, outfit as O, silhouette as SIL } from './shared.mjs';
 import { outfitData } from './outfitdata.mjs';
 import { capFirst, knows, shownName } from './names.mjs';
 import { durationWords } from './words.mjs';
@@ -1518,10 +1518,13 @@ export function dressView(p) {
     const d = outfitData();
     if (!d.catalog) return null; // a world with no catalog packs: items are shown by name, as written
     if (viewCatalog !== d.catalog) { VIEW_CACHE.clear(); viewCatalog = d.catalog; }
-    const key = JSON.stringify([p.npcKind ?? '', p.worn ?? [], p.carried ?? [], p.appearance?.features ?? {}, p.appearance?.marks ?? [], !!d.anatomy]);
+    const a = p.appearance ?? {};
+    const key = JSON.stringify([p.npcKind ?? '', p.worn ?? [], p.carried ?? [], a.features ?? {}, a.marks ?? [], !!d.anatomy, !!d.silhouette, a.size ?? '', a.height ?? '', a.build ?? '', a.build_detail ?? '', a.gait ?? '', a.age ?? '']);
     let v = VIEW_CACHE.get(key);
     if (!v) {
         v = O.outfitView({ appearance: p.appearance, worn: p.worn, carried: p.carried, npcKind: p.npcKind }, { catalog: d.catalog ?? null, anatomy: d.anatomy ?? null });
+        // M3d: what the silhouette shows through the clothes, and how concealed the person is (§7.4b).
+        if (d.silhouette && SIL?.silhouetteOf) v.silhouette = SIL.silhouetteOf({ appearance: p.appearance, npcKind: p.npcKind }, v, { catalog: d.catalog ?? null, data: d.silhouette });
         if (VIEW_CACHE.size > 300) VIEW_CACHE.clear();
         VIEW_CACHE.set(key, v);
     }
@@ -1534,8 +1537,13 @@ export function dressView(p) {
 export function visibleLooks(p, view) {
     const gistFrom = Array.isArray(p?.appearance?.gistFrom) ? p.appearance.gistFrom.map(String) : [];
     const hidden = gistFrom.filter(k => view?.features?.[k] && !view.features[k].visible);
-    if (!hidden.length || p.looksHow === 'pending') return p?.looks ?? '';
-    return fallbackLooks(p.appearance, gistFrom.filter(k => !hidden.includes(k)), (p.modifiers ?? []).map(m => m.text).filter(Boolean));
+    // M3d: age reads from the face, scalp and hands (§7.4b): through something translucent it is a hint, fully hidden it drops out.
+    const age = view?.silhouette?.age;
+    const ageGated = !!age && age.mode !== 'full' && gistFrom.includes('age') && !view?.features?.age && !!String(p?.appearance?.age ?? '').trim();
+    if ((!hidden.length && !ageGated) || p.looksHow === 'pending') return p?.looks ?? '';
+    const keys = gistFrom.filter(k => !hidden.includes(k) && !(ageGated && age.mode === 'none' && k === 'age'));
+    const appearance = ageGated && age.mode === 'hint' ? { ...p.appearance, age: age.text } : p.appearance;
+    return fallbackLooks(appearance, keys, (p.modifiers ?? []).map(m => m.text).filter(Boolean));
 }
 /** Worn and carried items as plain words ("white linen chemise, black wool peasant dress"). Visibility is M3a. */
 export function itemWords(p) {
@@ -1613,8 +1621,12 @@ export function npcSlices(present, focus = {}, { tiers = null, pc = 'the player'
         bits.push(...identityBits(p));
         if (p.gist) bits.push(P('narration.npc_gist', { gist: p.gist }));
         // M3a T1: the Looks gist (a hidden feature drops out of it), then the outermost clothing by name.
-        const clothing = view && O?.clothingPhrase ? O.clothingPhrase(view, P) : '';
-        const looks = [view ? visibleLooks(p, view) : p.looks, clothing].filter(Boolean).join(', ');
+        // M3d: under heavy concealment the silhouette leads; under full it is all the Looks line says (§7.4b).
+        const sil = view?.silhouette;
+        const concealed = sil?.level === 'full' || sil?.level === 'heavy';
+        const clothing = view && O?.clothingPhrase ? O.clothingPhrase(concealed && sil.figureItem ? { ...view, t1: view.t1.filter(it => it !== sil.figureItem) } : view, P) : '';
+        const baseLooks = view ? visibleLooks(p, view) : p.looks;
+        const looks = (concealed && SIL?.concealedLooks ? SIL.concealedLooks(p, sil, { looks: baseLooks, clothing, say: P, data: od.silhouette ?? null }) : null) ?? [baseLooks, clothing].filter(Boolean).join(', ');
         if (looks) bits.push(P('narration.npc_looks', { looks }));
         const lookAt = say.said && focus?.id === p.id ? lookZonesOf(say.said) : [];
         const shows = k => !view?.features?.[k] || view.features[k].visible;

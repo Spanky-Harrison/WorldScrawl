@@ -170,7 +170,7 @@ function castPack() {
     return base && livePlaces && livePlaces.key === liveKey() ? livePlaces.pack : base;
 }
 // M3a: the garment catalog and the anatomy come with the world's cast pack (the server's /worlds answer).
-configureOutfit(() => { const p = castPack(); return p ? { catalog: p.catalog ?? null, anatomy: p.anatomy ?? null } : null; });
+configureOutfit(() => { const p = castPack(); return p ? { catalog: p.catalog ?? null, anatomy: p.anatomy ?? null, silhouette: p.silhouette ?? null } : null; });
 // The name portal reads the chat (handle salt) and the map's place names through these.
 configureNames({ reveal: () => revealNamesOn(), salt: () => ctx().getCurrentChatId?.() ?? ctx().chatId ?? '', places: () => castPack()?.names ?? [], people: () => peopleNow() });
 function chatRelocate(chat) {

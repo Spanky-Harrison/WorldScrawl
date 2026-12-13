@@ -13,8 +13,20 @@ import { fileURLToPath } from 'node:url';
 import { checkCatalog, checkGarment, normName } from './shared/outfit.mjs';
 import { checkPalette, checkPreset, checkStyle, checkTags } from './shared/outfit-roller.mjs';
 import { ANATOMY } from './anatomy.mjs';
+import { checkSilhouette } from './shared/silhouette.mjs';
 
 export const PACKS_DIR = fileURLToPath(new URL('./catalog/packs/', import.meta.url));
+/** The silhouette and concealment table (M3d, §7.4b): sizes, height defaults, build words, thresholds and zone weights. */
+export const SILHOUETTE_FILE = fileURLToPath(new URL('./catalog/silhouette.json', import.meta.url));
+/** Read and check a silhouette table against the anatomy. Throws a message naming the file and the first problems. */
+export function loadSilhouette(file = SILHOUETTE_FILE, anatomy = ANATOMY) {
+    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const bad = checkSilhouette(data, anatomy);
+    if (bad.length) throw new Error(file + ': ' + bad.slice(0, 3).join('; '));
+    return data;
+}
+/** The engine's silhouette table, read once (sent with the anatomy: /worlds, /cast and /catalog). */
+export const SILHOUETTE = loadSilhouette();
 export const ZONE_WORDS_FILE = fileURLToPath(new URL('./catalog/zone_words.json', import.meta.url));
 /** The source name of the world's own catalog in data.sources. */
 export const WORLD_SOURCE = 'world';
