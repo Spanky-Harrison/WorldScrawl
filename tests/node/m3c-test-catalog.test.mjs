@@ -57,6 +57,7 @@ test('the 22 garments of M3a are still there under the same ids and names', () =
     const first = { belt: 'belt', armor_vest: 'armour vest', power_armour: 'power armour', cloak: 'cloak', tabard: 'tabard', veil: 'veil', peasant_dress: 'peasant dress', gown: 'gown', sandals: 'sandals', boots: 'boots', shoes: 'shoes', eyepatch: 'eyepatch', trousers: 'trousers', skirt: 'skirt', apron: 'apron', tshirt: 'T-shirt', shirt: 'shirt', tunic: 'tunic', chemise: 'chemise', bodysuit: 'bodysuit', loincloth: 'loincloth', breast_band: 'breast band' };
     for (const [id, name] of Object.entries(first)) assert.equal(CAT.garments[id]?.name, name, id);
     assert.deepEqual(CAT.garments.cloak.aliases, ['mantle']);
+    assert.deepEqual([CAT.garments.belt.at, CAT.garments.belt.layers, CAT.garments.belt.where], [['abdomen'], ['middle', 'outer'], 'at the waist'], 'the belt keeps its anchor: keys hang from it');
     assert.deepEqual(CAT.garments.tshirt.layers, ['skin', 'inner']);
 });
 
@@ -821,4 +822,150 @@ test('GET /catalog and POST /catalog/roll carry presets through the real routes'
     const r = client(w).post('/catalog/roll', { json: { npc: 'x', preset: 'naked', style: 'anything_goes' } }).json();
     assert.equal(r.preset, 'naked'); assert.deepEqual(r.worn.map(x => x.garment), ['chemise']);
     assert.equal(Object.keys(client(w).get('/catalog').json().presets).length, 6);
+});
+
+// ------------------------------------------------------------------ the review table: every garment M3c added, exactly
+const NEW_GARMENTS = {
+    bra: { layers: ['skin'], covers: ['breasts', 'nipples'] },
+    pasties: { layers: ['skin'], covers: ['nipples'] },
+    thong: { layers: ['skin'], covers: ['groin', 'privates', 'anus'] },
+    crotchless_panties: { layers: ['skin'], covers: ['groin', 'buttocks'] },
+    bodystocking: { layers: ['skin'], covers: [...TORSO, ...BACK, ...ARMS, ...PELVIS, ...LEGS], tightness: 'skin_tight', transparency: 'sheer' },
+    corset: { layers: ['inner', 'middle', 'outer'], covers: ['chest', 'abdomen', 'mid_back', 'lower_back'], tightness: 'skin_tight' },
+    fishnet_top: { layers: ['skin', 'inner'], covers: [...TORSO, ...BACK], transparency: 'sheer' },
+    tube_top: { layers: ['inner', 'middle'], covers: ['chest', 'breasts', 'nipples', 'mid_back'] },
+    cutout_top: { layers: ['inner', 'middle'], covers: ['upper_chest', 'chest', 'breasts', 'nipples', ...both('shoulder'), ...both('bicep'), ...BACK] },
+    crop_top: { layers: ['inner', 'middle'], covers: ['upper_chest', 'chest', 'breasts', 'nipples', ...both('shoulder'), ...both('bicep'), 'upper_back', 'mid_back'] },
+    sleeveless_tunic: { layers: ['middle'], covers: [...TORSO, ...BACK, 'groin', 'buttocks'] },
+    robe: { layers: ['middle', 'outer'], covers: [...TORSO, ...BACK, ...ARMS, ...PELVIS, ...LEGS], tightness: 'loose' },
+    backless_dress: { layers: ['middle'], covers: [...TORSO, ...both('shoulder'), ...PELVIS, ...LEGS] },
+    chiffon_overdress: { layers: ['outer'], covers: [...TORSO, ...BACK, ...ARMS, ...PELVIS, ...LEGS], transparency: 'sheer' },
+    cape: { layers: ['drape'], covers: [...both('shoulder'), 'upper_back', 'mid_back'], tightness: 'loose' },
+    lace_mantle: { layers: ['drape'], covers: [...both('shoulder'), ...both('bicep'), ...BACK], tightness: 'obscuring', transparency: 'translucent' },
+    full_veil_robe: { layers: ['drape'], covers: ZONES.filter(z => !both('eye').includes(z) && !HANDS.includes(z) && !FEET.includes(z)), tightness: 'obscuring' },
+    jacket: { layers: ['outer'], covers: [...TORSO, ...BACK, ...ARMS] },
+    cuirass: { layers: ['outer'], covers: [...TORSO, ...BACK], tightness: 'skin_tight' },
+    full_plate: { occupies: ['inner', 'middle', 'outer', 'drape'], covers: ZONES, tightness: 'obscuring' },
+    open_helm: { layers: ['outer'], covers: HEAD },
+    full_helm: { layers: ['outer'], covers: [...HEAD, ...FACE, ...NECK] },
+    visored_helm: { layers: ['outer'], covers: [...HEAD, 'neck_back'], toggles: { visor: [...FACE, 'neck_front'] } },
+    half_mask: { layers: ['outer'], covers: ['nose', 'lower_face'] },
+    domino_mask: { layers: ['outer'], covers: both('eye') },
+    kerchief: { layers: ['outer'], covers: ['scalp', ...both('ear')] },
+    single_bracer: { layers: ['outer'], covers: ['forearm_l'] },
+    fingerless_gloves: { layers: ['outer'], covers: both('hand') },
+    hose: { layers: ['inner', 'middle'], covers: [...PELVIS, ...LEGS], tightness: 'skin_tight' },
+    piercing: { layers: ['skin'], covers: [], at: ['ear_l'] },
+    brooch: { layers: ['drape'], covers: [], at: ['shoulder_l'] },
+    necklace: { layers: ['skin', 'inner', 'middle', 'outer'], covers: [], at: ['neck_front'] },
+    ring: { layers: ['skin'], covers: [], at: ['finger_l'] },
+    keys: { layers: ['outer'], covers: [], at: ['abdomen'] },
+};
+const UNIFORM = { armor_vest: ['guard', 'soldier'], power_armour: ['soldier'], tabard: ['guard', 'herald'], cuirass: ['guard', 'knight', 'soldier'], full_plate: ['knight'], open_helm: ['guard', 'knight', 'soldier'],
+    full_helm: ['knight', 'soldier'], visored_helm: ['guard', 'knight', 'soldier'], half_mask: ['thief'], domino_mask: ['thief'], full_veil_robe: ['clergy'], keys: ['innkeeper', 'jailer'] };
+
+test('the review table: every garment M3c added has exactly the coverage, layers, tightness, transparency and anchors that were reviewed', () => {
+    assert.equal(Object.keys(NEW_GARMENTS).length + 22, Object.keys(CAT.garments).length, '22 from M3a and the table');
+    for (const [id, e] of Object.entries(NEW_GARMENTS)) {
+        const g = CAT.garments[id];
+        assert.ok(g, id);
+        assert.deepEqual(sorted(g.covers), sorted(e.covers), id + ' covers');
+        assert.deepEqual(g.layers, e.layers, id + ' layers'); assert.deepEqual(g.occupies, e.occupies, id + ' occupies');
+        assert.equal(g.tightness ?? 'loose', e.tightness ?? 'loose', id + ' tightness');
+        assert.equal(g.transparency, e.transparency, id + ' transparency');
+        assert.deepEqual(g.at, e.at, id + ' at'); assert.deepEqual(g.toggles && Object.fromEntries(Object.entries(g.toggles).map(([k, v]) => [k, sorted(v)])), e.toggles && { visor: sorted(e.toggles.visor) }, id + ' toggles');
+    }
+});
+
+test('uniform garments roll only for their roles: exactly these, each with exactly these roles', () => {
+    const got = Object.fromEntries(Object.entries(CAT.garments).filter(([, g]) => g.tags.includes('uniform')).map(([id, g]) => [id, sorted(facetValues(g.tags, 'role'))]));
+    assert.deepEqual(got, UNIFORM);
+    // the roles that no uniform names are the "ordinary" ones: none of these garments is gated by a role outside its list
+    for (const [id, roles] of Object.entries(UNIFORM)) {
+        for (const role of ['guard', 'soldier', 'knight', 'thief', 'clergy', 'innkeeper', 'jailer', 'sailor']) assert.equal(allowedFor(CAT.garments[id].tags, ['era:medieval', 'genre:sci-fi', 'role:' + role]), roles.includes(role) || !CAT.garments[id].tags.includes('uniform'), id + ' for ' + role);
+        assert.equal(allowedFor(CAT.garments[id].tags, ['era:medieval', 'genre:sci-fi']), false, id + ' needs a role');
+    }
+    // era: the medieval armour is not for a modern context
+    for (const id of ['cuirass', 'full_plate', 'open_helm', 'full_helm', 'visored_helm']) assert.deepEqual(facetValues(CAT.garments[id].tags, 'era'), ['medieval'], id);
+    for (const id of ['bra', 'pasties', 'thong', 'crotchless_panties', 'bodystocking', 'fishnet_top', 'tube_top', 'cutout_top', 'crop_top', 'backless_dress']) assert.deepEqual(facetValues(CAT.garments[id].tags, 'era'), ['modern'], id);
+    assert.deepEqual(CAT.palettes.sailor, { name: 'sailor', tags: ['role:sailor'], base: ['woad_blue', 'white', 'oatmeal', 'grey'], accent: ['red'], under: ['undyed'] });
+});
+
+test('preset rolls never meet a note about a slot: every slot of every preset resolves, in every style', () => {
+    for (const id of PRESETS) for (const style of ['default', 'relaxed', 'anything_goes']) for (let i = 0; i < 150; i++) {
+        const r = rollPreset(id, style, 'n' + i);
+        assert.deepEqual(r.notes.filter(n => /^preset /.test(n)), [], id + '/' + style + '/' + i);
+    }
+});
+
+test('slot chances are what the preset says (large samples of the seeded roll)', () => {
+    const N = 300;
+    const frac = (id, f) => Array.from({ length: N }, (_, i) => rollPreset(id, 'default', 'f' + i)).filter(r => f(r.worn.map(w => w.garment))).length / N;
+    const between = (x, lo, hi, what) => assert.ok(x >= lo && x <= hi, what + ': ' + x);
+    between(frac('sailor', g => g.includes('eyepatch')), 0.09, 0.21, 'eyepatch 15%');
+    between(frac('sailor', g => g.includes('cloak')), 0.2, 0.4, 'cloak 30%');
+    between(frac('beggar', g => g.includes('sandals')), 0.17, 0.33, 'sandals 25%');
+    between(frac('beggar', g => g.includes('trousers') || g.includes('skirt')), 0.72, 0.88, 'legwear 80%');
+    between(frac('beggar', g => g.includes('cloak')), 0.4, 0.6, 'cloak 50%');
+    between(frac('town_guard', g => g.includes('open_helm')), 0.72, 0.88, 'helm 80%');
+    between(frac('noble_court_dress', g => g.includes('necklace')), 0.72, 0.88, 'necklace 80%');
+    between(frac('noble_court_dress', g => g.includes('cape') || g.includes('lace_mantle')), 0.4, 0.6, 'drape 50%');
+    between(frac('peasant_woman_working', g => g.includes('apron')), 0.5, 0.7, 'apron 60%');
+    between(frac('peasant_woman_working', g => g.includes('kerchief')), 0.4, 0.6, 'kerchief 50%');
+    // chances at the edge of the dice: 0 never places, even on a roll of exactly 0; 100 always places, even on the highest roll
+    const edge = (chance, v) => rollOutfit({ catalog: CAT, anatomy: ANATOMY, style: 'anything_goes', preset: { name: 'e', slots: [{ garment: 'hat_that_is_not_there' }, { garment: 'shirt', chance }] }, rng: () => v }).worn.length;
+    assert.equal(edge(0, 0), 0); assert.equal(edge(100, 0.9999999), 1); assert.equal(edge(50, 0.4999), 1); assert.equal(edge(50, 0.5), 0);
+});
+
+test('checkPreset and choosePreset: the corners the first pass missed', () => {
+    assert.match(PROBLEMS({ name: 'n', slots: [{ query: { category: '' } }] }).join('|'), /the query needs a "category"/);
+    assert.deepEqual(PROBLEMS({ name: 'n', slots: [{ query: { category: 'tops', tags: ['nope:x'] } }] }).length, 1, 'a bad tag is one problem, not also a query that matches nothing');
+    assert.deepEqual(PROBLEMS({ name: 'n', slots: [{ query: { category: 'tops' } }] }, { categories: null }), [], 'without the category table a query is not checked against garments');
+    assert.deepEqual(PROBLEMS({ name: 'n', slots: [{ garment: 'chemise', material: 'star_cloth' }] }), [], 'a material that names no categories suits any garment');
+    assert.deepEqual(PROBLEMS({ name: 'n', slots: [{ garment: 'chemise', material: 'star_cloth', color: 'red' }] }), [], 'and takes any color');
+    assert.match(checkPreset('x', { name: 'n', slots: [{ garment: 'chemise', layer: 'cloud' }] }).join('|'), /"layer" must be one of the layers/, 'a layer that is not a layer, even with no tables');
+    assert.deepEqual(checkPreset('x', { name: 'n', slots: [{ garment: 'chemise', layer: 'inner' }] }), [], 'with no tables the garment cannot say which layers it takes');
+    const F = { a: { tags: ['faction:x'] }, b: { tags: ['region:y'] }, c: { tags: ['formality:ceremonial'] } };
+    assert.equal(choosePreset(F, ['faction:x'], () => 0)?.id, 'a'); assert.equal(choosePreset(F, ['region:y'], () => 0)?.id, 'b'); assert.equal(choosePreset(F, ['formality:ceremonial'], () => 0)?.id, 'c');
+    assert.equal(choosePreset(F, ['faction:q', 'region:q'], () => 0), null);
+    // two presets with the same score come in key order, whatever order they were written in (the first of the draw at rng 0)
+    const T = { z: { tags: ['role:guard'] }, a: { tags: ['role:guard'] }, m: { tags: ['role:guard'] } };
+    assert.equal(choosePreset(T, ['role:guard'], () => 0).id, 'a');
+    assert.equal(choosePreset(Object.fromEntries(Object.entries(T).reverse()), ['role:guard'], () => 0).id, 'a');
+    assert.equal(choosePreset(T, ['role:guard'], () => 0.99).id, 'z');
+});
+
+const OPT = () => { const C = MINI(); C.garments.cap = { name: 'cap', covers: ['scalp'], layers: ['inner', 'outer'], tags: [] }; C.categories.cap = 'headwear'; return C; };
+test('rollOutfit preset paths: a written layer that is taken is not swapped, a query of two tags needs both, items off the floor may be sheer', () => {
+    const C = OPT();
+    const taken = roll(C, { name: 'p', slots: [{ garment: 'cap', layer: 'outer' }, { garment: 'hat', layer: 'outer' }] }, { style: 'anything_goes' });
+    assert.deepEqual(ids(taken), ['cap'], 'the hat asked for outer, which the cap holds on the scalp');
+    assert.ok(taken.notes.includes('preset garment "hat" was skipped: its layer is taken'));
+    assert.deepEqual(roll(C, { name: 'p', slots: [{ garment: 'cap', layer: 'outer' }, { garment: 'hat' }] }, { style: 'anything_goes' }).worn.map(w => w.layer), ['outer', 'inner'], 'with no layer written, the hat takes the free one');
+    // a query of two tags: only a garment with both
+    for (let i = 0; i < 60; i++) assert.deepEqual(ids(roll(C, { name: 'p', slots: [{ query: { category: 'tops', tags: ['t', 'plain'] } }] }, { seed: 'm' + i, style: 'anything_goes' })), ['top']);
+    // an item that touches no floor zone may take a sheer material: gauze comes up for a top when nothing is required
+    const mats = new Set(Array.from({ length: 80 }, (_, i) => roll(C, { name: 'p', slots: [{ garment: 'top' }] }, { seed: 'g' + i, style: 'anything_goes' }).worn[0].material));
+    assert.deepEqual([...mats].sort(), ['gauze', 'wool']);
+    // and with the floor on, the same top touches the nipples and so is opaque: wool only
+    const req = new Set(Array.from({ length: 80 }, (_, i) => roll(C, { name: 'p', slots: [{ garment: 'top' }] }, { seed: 'g' + i }).worn.find(w => w.garment === 'top').material));
+    assert.deepEqual([...req], ['wool']);
+});
+
+test('loadCatalog drops a preset for each table it checks against: materials, colors, categories, garments', () => {
+    const d = world(d => {
+        fs.mkdirSync(path.join(d, 'catalog'), { recursive: true });
+        fs.writeFileSync(path.join(d, 'catalog', 'presets.json'), JSON.stringify({
+            ghostmat: { name: 'a', slots: [{ garment: 'chemise', material: 'ghost' }] }, steelshirt: { name: 'b', slots: [{ garment: 'chemise', material: 'steel' }] },
+            ghostcolor: { name: 'c', slots: [{ garment: 'chemise', color: 'ghost' }] }, steelred: { name: 'd', slots: [{ garment: 'cuirass', material: 'steel', color: 'red' }] },
+            emptyq: { name: 'e', slots: [{ query: { category: 'tops', tags: ['nope'] } }] }, noqcat: { name: 'f', slots: [{ query: { category: 'ghosts' } }] },
+            fine: { name: 'g', slots: [{ garment: 'chemise', material: 'linen', color: 'undyed' }, { query: { category: 'tops' } }] },
+        }));
+    });
+    const c = loadCatalog(d);
+    for (const gone of ['ghostmat', 'steelshirt', 'ghostcolor', 'steelred', 'emptyq', 'noqcat']) assert.equal(c.data.presets[gone], undefined, gone);
+    assert.ok(c.data.presets.fine);
+    const text = c.problems.join('\n');
+    for (const re of [/unknown material "ghost"/, /material "steel" does not suit chemise/, /unknown color "ghost"/, /does not take the color "red"/, /query matches no garment \(tops: nope\)/, /query matches no garment \(ghosts\)/]) assert.match(text, re);
+    assert.equal(c.problems.length, 6);
 });
