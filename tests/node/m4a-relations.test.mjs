@@ -13,6 +13,7 @@ const ext = await import('../../extension/index.js');
 const scene = await import('../../extension/scene.mjs');
 const NPC = await import('../../extension/npc.mjs');
 const { exitsCache } = await import('../../extension/footer.mjs');
+const { positionOf } = await import('../../extension/actors.mjs');
 const { rememberWorlds, loadCalendar } = await import('../../extension/clock.mjs');
 await loadCalendar();
 const PROMPTS = JSON.parse(fs.readFileSync(new URL('../../plugin/prompts/default.json', import.meta.url), 'utf8'));
@@ -110,4 +111,16 @@ test('relationsOf: the play attitude toward another person is over the file row;
     assert.deepEqual(NPC.relationsOf(p), { 'old-tom': { attitude: 'hostile', reason: 'he hit her', bond: 'owes him' }, cy: { bond: '', attitude: 'friendly', reason: 'kind' } });
     assert.deepEqual(NPC.relationsOf({ disposition: { bryn: { value: 'indifferent', reason: 'met at the docks' } } }), { bryn: { bond: '', attitude: 'indifferent', reason: 'met at the docks' } });
     assert.deepEqual(NPC.relationsOf({ disposition: { bryn: { value: 'friendly', reason: 'just met' } } }), { bryn: { bond: '', attitude: 'friendly', reason: 'just met' } });
+});
+
+test("the inspector's What the narrator was told: each person's relation keys fed, the same text as the narrator got", async () => {
+    const h = boot(AWAY);
+    await narrate(h, 'I talk to Hesk about the old farmer.');
+    h.c.chat.push({ is_user: false, mes: 'She scowls.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: {} });
+    const c = h.c;
+    const env = { exists: a => !!a, relocate: {}, names: a => a, clock: k => scene.npcClock(c.chat, k), playerAt: k => positionOf(c.chat, Math.min(k, c.chat.length - 1))?.address ?? '' };
+    const v = NPC.narratorView(c.chat, c.chat.length - 1, scene.castPack().npcs, env);
+    const her = v.listed.find(x => x.id === 'hesk');
+    assert.deepEqual(her.relations, { present: [], named: ['old-tom'] });
+    assert.match(v.npcs_present, /Relationships: the old farmer: unfriendly \(he never pays\), owes him money; avoids him/);
 });
