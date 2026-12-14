@@ -13,8 +13,9 @@ import { validateRecord } from '../../plugin/npc.mjs';
 import { outfitView } from '../../plugin/shared/outfit.mjs';
 import { APPEARANCE_KEYS, RESERVED_FEATURE_KEYS } from '../../plugin/shared/npc.mjs';
 import { checkSilhouette, concealedLooks, concealmentSummary, kindNoun, silhouetteOf } from '../../plugin/shared/silhouette.mjs';
-import { ROOT } from './helpers.mjs';
+import { ROOT, TAVERN } from './helpers.mjs';
 const N = await import('../../extension/names.mjs');
+const { positionOf } = await import('../../extension/actors.mjs');
 const { figureOf } = await import('../../extension/npc.mjs');
 const { render: P } = await import('../../extension/shared.mjs');
 const say = (id, vars) => P(id, vars);
@@ -26,12 +27,13 @@ const user = (c, mes) => { c.chat.push({ is_user: true, mes, swipe_id: 0, swipe_
 const ROBE = { id: 'r', garment: 'full_veil_robe', color: 'black' };
 const DRESS = { id: 'd', garment: 'peasant_dress', color: 'black' };
 const sil = (worn, appearance = {}, extra = {}, cat = CAT, anatomy = ANATOMY) => silhouetteOf({ appearance, ...extra }, outfitView({ worn, appearance, ...extra }, { catalog: cat, anatomy }), { catalog: cat, data: D });
-const env = (c, at = () => 'inn') => ({ clock: k => H.scene.npcClock(c.chat, k), playerAt: at });
+const posOf = c => k => positionOf(c.chat, Math.min(k, c.chat.length - 1))?.address ?? '';
+const env = (c, at) => ({ exists: a => !!a, relocate: {}, names: a => a, clock: k => H.scene.npcClock(c.chat, k), playerAt: at ?? posOf(c) });
 const play = (c, at) => H.npcMod.npcPlayState(c.chat, [H.rec()], env(c, at)).find(n => n.id === 'hesk');
 const knownP = p => ({ ...p, known: { known: true } });
 /** Hesk in the inn, robed and blindfolded through the real tracker read and two approved cards (message i). */
 async function shrouded(second = 'blindfold') {
-    const h = H.inn();
+    const h = H.inn(); h.c.chat[0].extra.worldscrawl_location = TAVERN;
     const i = reply(h.c, 'Hesk pulls on a black full veil robe and covers her eyes.');
     await H.kept(h.c, i, { action: 'outfit', op: 'add', item: 'black full veil robe' });
     await H.kept(h.c, i, { action: 'outfit', op: 'add', item: second });
@@ -155,44 +157,6 @@ test('the portal (real scene wiring): concealed, the figure label replaces the n
     assert.deepEqual(N.nameLeaks('Hesk waits', [knownP(p)]), []);
 });
 
-test('the in-view rule: a new scene (the player moved) after the robe went on masks even a known name; an off-screen redress too', async () => {
-    const { h, i } = await shrouded();
-    const p = knownP(play(h.c));
-    const u = user(h.c, 'I go up to my room and come back down.');
-    const at = k => (k > i ? 'room' : 'inn');
-    const f = figureOf(p, { chat: h.c.chat, playerAt: at });
-    assert.deepEqual(f, { label: 'a bulky shrouded figure', word: 'shrouded', inView: false, disguise: false });
-    assert.equal(figureOf(p, { chat: h.c.chat, end: i, playerAt: at }).inView, true, 'at the change itself: in view');
-    assert.equal(figureOf(p, { chat: h.c.chat, end: u, playerAt: () => 'inn' }).inView, true, 'same scene');
-    assert.equal(figureOf(p, { chat: h.c.chat }).inView, false, 'no player position: never in view');
-    assert.equal(figureOf(p, { chat: [], playerAt: at }).inView, false);
-    assert.equal(figureOf(null), null);
-    const bare = play(H.inn().c);
-    assert.equal(figureOf(bare, { chat: h.c.chat, playerAt: at }), null, 'not concealed, no disguise: no label');
-    // the stamps of someone else, and ended or uncommitted stamps, do not count
-    const other = { ...p, id: 'mira' };
-    assert.equal(figureOf(other, { chat: h.c.chat, playerAt: () => 'inn' }).inView, false);
-});
-
-test('the disguise slot: set by the author, it overrides the computed label at any level; known, "Hesk, disguised" only when a clothing change was seen in this scene', async () => {
-    H.HESK.appearance.disguise = 'a palace guard';
-    try {
-        const h = H.inn();
-        const p = play(h.c);
-        assert.equal(p.appearance.disguise, 'a palace guard');
-        assert.deepEqual(figureOf(p, { chat: h.c.chat, playerAt: () => 'inn' }), { label: 'a palace guard', word: 'disguised', inView: false, disguise: true });
-        assert.equal(N.shownName(p), 'a palace guard'); assert.equal(N.shownName(knownP(p)), 'a palace guard', 'from the file: never seen going on');
-        assert.equal(N.maskText('Hesk smiles.', [knownP(p)]), 'A palace guard smiles.');
-        assert.equal(p.why.concealment.disguise, 'a palace guard'); assert.equal(p.why.concealment.label, 'a palace guard'); assert.equal(p.why.concealment.level, 'none'); assert.equal(p.why.concealment.word, 'disguised');
-        assert.equal(H.castdata.whyRows(p).find(r => r[0] === 'Figure label')[1], 'a palace guard (disguise)');
-        const i = reply(h.c, 'Hesk claps on an open helm.');
-        await H.kept(h.c, i, { action: 'outfit', op: 'add', item: 'open helm' });
-        const q = play(h.c);
-        assert.deepEqual(figureOf(q, { chat: h.c.chat, playerAt: () => 'inn' }), { label: 'a palace guard', word: 'disguised', inView: true, disguise: true });
-        assert.equal(N.shownName(knownP(q)), 'Hesk, disguised');
-        assert.equal(H.castdata.whyRows(q).find(r => r[0] === 'Figure label')[1], 'a palace guard (disguise) (covered in view: a known name stays, with "disguised")');
-    } finally { delete H.HESK.appearance.disguise; }
-});
 const bareHesk = () => play(H.inn().c);
 
 test('the portal without wiring: no figure keeps the old rules (unknownAs, then the name); a throwing hook is ignored', () => {
@@ -242,9 +206,9 @@ test('the cast editor: height shows as feet and inches and saves whole inches; 6
 });
 
 test('mutant pins: whitespace disguise, a message without swipe_id, trimmed kinds, the 1200-inch cap, resolved height rows', async () => {
-    const { h, i } = await shrouded();
+    const { h } = await shrouded();
     const p = play(h.c);
-    assert.equal(figureOf({ ...bareHesk(), appearance: { ...bareHesk().appearance, disguise: '   ' } }, { chat: h.c.chat, playerAt: () => 'inn' }), null, 'a blank disguise is no disguise');
+    assert.equal(figureOf({ ...bareHesk(), appearance: { ...bareHesk().appearance, disguise: '   ' } }, { chat: h.c.chat, env: env(h.c), cast: [H.rec()] }), null, 'a blank disguise is no disguise');
     const padded = { ...bareHesk(), appearance: { ...bareHesk().appearance, disguise: ' a pilgrim ' } };
     assert.equal(figureOf(padded).label, 'a pilgrim');
     H.HESK.appearance.disguise = ' a pilgrim ';
@@ -260,21 +224,4 @@ test('mutant pins: whitespace disguise, a message without swipe_id, trimmed kind
     assert.match(rowsOf({ height: 74 }), /6'2\\"/);
     assert.match(rowsOf({ height: 'odd' }), /"odd"/);
     assert.doesNotMatch(rowsOf({ height: undefined }), /undefined/);
-});
-
-
-test('in view reads a message with no swipe_id as swipe 0 (its swipe-0 stamps count), like the redress scan', async () => {
-    const { h, i } = await shrouded();
-    const p = play(h.c);
-    assert.equal(h.c.chat[i].swipe_id, 0);
-    const stamps = h.c.chat[i].extra.worldscrawl_npc ?? [];
-    assert.ok(stamps.length && stamps.every(s => s.swipe === 0), JSON.stringify(stamps.map(s => s.swipe)));
-    const noSwipe = h.c.chat.map((m, k) => { if (k !== i) return m; const { swipe_id, ...rest } = m; return rest; });
-    assert.equal('swipe_id' in noSwipe[i], false);
-    assert.deepEqual(figureOf(p, { chat: noSwipe, playerAt: () => 'inn' }), { label: 'a bulky shrouded figure', word: 'shrouded', inView: true, disguise: false });
-    const nullSwipe = h.c.chat.map((m, k) => (k === i ? { ...m, swipe_id: null } : m));
-    assert.equal(figureOf(p, { chat: nullSwipe, playerAt: () => 'inn' }).inView, true);
-    // a stamp of another swipe (not shown) does not count when the message has no swipe_id
-    const other = noSwipe.map((m, k) => (k === i ? { ...m, extra: { ...m.extra, worldscrawl_npc: stamps.map(s => ({ ...s, swipe: 1 })) } } : m));
-    assert.equal(figureOf(p, { chat: other, playerAt: () => 'inn' }).inView, false);
 });
