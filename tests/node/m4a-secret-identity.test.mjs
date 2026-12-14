@@ -111,6 +111,7 @@ test('when the concealed person is the focus, the secret line appears exactly on
         const entry = text.split('\n').find(l => /^A [a-z ]*shrouded figure: /i.test(l)) ?? '';
         assert.match(entry, new RegExp('Secret identity: a bulky shrouded figure is really ' + (known ? 'Hesk' : 'the landlady'), 'i'));
         assert.doesNotMatch(text.slice(text.indexOf('More about')), /Secret identity/);
+        assert.match(text.slice(text.indexOf('More about')), /More about [a-z ,]*figure:\nHas not met You before\.|More about [a-z ,]*figure:\nKnows You by name\./i, 'the focus slice keeps its header and relation line: ' + text.slice(text.indexOf('More about')));
     }
 });
 
