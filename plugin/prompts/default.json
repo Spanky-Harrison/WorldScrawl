@@ -3192,7 +3192,7 @@
     {
       "id": "narration.npc_relationships",
       "title": "Narration: Relationships label",
-      "description": "Piece: the relationships of the person in focus, when the talk goes deep.",
+      "description": "Piece: a person's relations to others: to someone present (when engaged), to someone named in the player's line or the last reply, and all of them when the talk goes deep.",
       "group": "narration",
       "piece": true,
       "locked": "A label in the people-here block; the game fills the text from the cast and the stamps.",

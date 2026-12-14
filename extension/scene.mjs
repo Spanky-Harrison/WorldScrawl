@@ -174,7 +174,7 @@ configureOutfit(() => { const p = castPack(); return p ? { catalog: p.catalog ??
 // The name portal reads the chat (handle salt) and the map's place names through these.
 // M3d: the figure label (full concealment or a disguise) and the in-view rule (a concealment the player witnessed) read the chat as it is now.
 configureNames({ reveal: () => revealNamesOn(), salt: () => ctx().getCurrentChatId?.() ?? ctx().chatId ?? '', places: () => castPack()?.names ?? [], people: () => peopleNow(),
-    figure: (p, o) => { const chat = ctx().chat ?? []; return figureOf(p, { chat, env: o?.view === false ? null : () => npcEnv(chat), chatId: ctx().getCurrentChatId?.() ?? ctx().chatId ?? null, cast: castPack()?.npcs ?? [], view: o?.view !== false }); } });
+    figure: (p, o) => { const chat = ctx().chat ?? []; return figureOf(p, { chat, env: o?.view === false ? null : () => npcEnv(chat), chatId: ctx().getCurrentChatId?.() ?? ctx().chatId ?? null, gen: castGeneration(), cast: castPack()?.npcs ?? [], view: o?.view !== false }); } });
 function chatRelocate(chat) {
     const out = {};
     for (const m of chat ?? []) for (const p of m?.extra?.[PATCH_KEY] ?? []) {
@@ -589,7 +589,8 @@ function npcPromptBits(loc) {
         const asked = askedLoreNames(chat, chat.length - 1, i => env.playerAt(i));
         const gate = p => { gateLines.push(P('narration.name_gate', { shown: shownName(p), name: p.name })); return P('narration.name_gate', { shown: shownName(p), name: `{{npc!:${p.id}}}` }); }; // name-ok: the gated line itself
         const alongDue = p => P('narration.npc_along_due', { name: capFirst(shownName(p)), party: partyText(), where: p.alongDue.where, activity: p.alongDue.activity });
-        const sl = npcSlices(present, focus, { tiers: npcTiers(present, focus, { chat, index: chat.length - 1, said, asked }), pc: env.pc, gate, lines: { alongDue, said } });
+        const people = peopleNow();
+        const sl = npcSlices(present, focus, { tiers: npcTiers(present, focus, { chat, index: chat.length - 1, said, asked, people }), pc: env.pc, gate, lines: { alongDue, said }, people });
         return { ...sl, ...(absent.length ? { npcs_present: `${sl.npcs_present}\n${absent.join('\n')}` } : {}), after };
     } catch (e) { console.warn('[WorldScrawl] npcs', e.message); return {}; }
 }
