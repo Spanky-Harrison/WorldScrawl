@@ -201,3 +201,39 @@ test('Reveal names stays names-only: every name is known, but a concealed person
         assert.equal(N.shownName(play(bare.c)), 'the landlady');
     } finally { N.configureNames({ reveal: () => false }); }
 });
+
+test('walk-back details through figureOf frames: a figure item revealed by taking another off was not seen going on; a stamp on message 0 over a shrouded baseline starts nothing', async () => {
+    // armour worn over the robe came off, revealing the robe (frames built from the real chat, the armour added to its worn list)
+    const h = inn();
+    const i = await turn(h, 'Hesk veils herself, robe and blindfold.', add('black full veil robe'), add('blindfold'));
+    const r2 = reply(h.c, 'The robe comes off.');
+    const real = H.npcMod.framesOf(h.c.chat, h.c.chat.length - 1, [H.rec()], env(h.c).clock);
+    const ARM = { id: 'arm', garment: 'power_armour', color: 'black' };
+    const under = n => ({ ...n, worn: [...n.worn, ARM] });
+    const f2 = under(real[i].get('hesk'));
+    const f3 = { ...f2, worn: f2.worn.filter(w => w.id !== 'arm') };
+    const frames = real.map((f, k) => (k === i ? new Map([['hesk', f2]]) : k === r2 ? new Map([['hesk', f3]]) : f));
+    assert.equal(H.npcMod.dressView(f2).silhouette.figureItem.id, 'arm');
+    assert.equal(H.npcMod.dressView(f3).silhouette.level, 'full'); assert.equal(H.npcMod.dressView(f3).silhouette.figureItem.id, 'full_veil_robe');
+    assert.equal(figureOf(f2, { chat: h.c.chat, end: i, env: env(h.c), frames }).inView, true, 'the armour on top: seen going on');
+    assert.equal(figureOf(f3, { chat: h.c.chat, env: env(h.c), frames }).inView, false, 'the robe revealed under it was never seen going on');
+});
+
+test('a clothing change on message 0 over a baseline that was already shrouded starts no concealment', async () => {
+    await withFile([ROBE, BLIND, GLOVES], async () => {
+        const h = inn();
+        const i = await turn(h, 'She pulls off a glove.', remove('fingerless gloves'));
+        assert.equal(fig(h.c, play(h.c)).inView, false);
+        // the same change recorded on the first message (the baseline is the file, shrouded already)
+        h.c.chat[0].extra.worldscrawl_npc = h.c.chat[i].extra.worldscrawl_npc; h.c.chat[i].extra.worldscrawl_npc = [];
+        const p = play(h.c);
+        assert.equal(p.why.concealment.level, 'full');
+        assert.equal(fig(h.c, p).inView, false);
+    });
+    // and over a baseline that was not: it brings her to full on message 0, in view
+    const h = inn();
+    const i = await turn(h, 'Hesk veils herself, robe and blindfold.', add('black full veil robe'), add('blindfold'));
+    h.c.chat[0].extra.worldscrawl_npc = [...(h.c.chat[0].extra.worldscrawl_npc ?? []), ...h.c.chat[i].extra.worldscrawl_npc]; h.c.chat[i].extra.worldscrawl_npc = [];
+    assert.equal(play(h.c).why.concealment.level, 'full');
+    assert.equal(fig(h.c, play(h.c)).inView, true);
+});
