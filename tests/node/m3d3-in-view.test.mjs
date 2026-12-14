@@ -178,6 +178,12 @@ test('a disguise is never in view through stamps, even a clothing change in view
         assert.deepEqual(fig(h.c, p), { label: 'a palace guard', word: 'disguised', inView: false, disguise: true });
         assert.equal(shown(h.c), 'a palace guard');
         assert.equal(H.castdata.whyRows(p).find(r => r[0] === 'Figure label')[1], 'a palace guard (disguise)');
+        // shrouded in view on top of the disguise: still not in view (the label is the author's)
+        await turn(h, 'Hesk veils herself, robe and blindfold.', remove('open helm'), add('black full veil robe'), add('blindfold'));
+        const q = play(h.c);
+        assert.equal(q.why.concealment.level, 'full');
+        assert.deepEqual(fig(h.c, q), { label: 'a palace guard', word: 'disguised', inView: false, disguise: true });
+        assert.equal(shown(h.c), 'a palace guard');
     } finally { delete H.HESK.appearance.disguise; }
 });
 
