@@ -335,3 +335,23 @@ test('the per-turn cache: repeated portal calls build the frames once; a new mes
     assert.equal(NPC.figureFrameStats.builds, again + 3, 'another chat: rebuilt');
     h.c.chatId = saved; h.c.getCurrentChatId = savedGet;
 });
+
+test('M4: the per-turn cache is keyed by the cast generation too: a cast reload (an Update) rebuilds the frames', async () => {
+    const NPC = H.npcMod;
+    const { rememberWorlds } = await import('../../extension/clock.mjs');
+    const h = inn();
+    await turn(h, 'Hesk veils herself, robe and blindfold.', add('black full veil robe'), add('blindfold'));
+    const p = knownP(play(h.c));
+    assert.equal(N.shownName(p), 'Hesk, shrouded');
+    const again = NPC.figureFrameStats.builds;
+    N.shownName(p);
+    assert.equal(NPC.figureFrameStats.builds, again, 'same turn, same cast: cached');
+    // The /worlds answer again, as a cast reload after an Update gives it (the served Riverton, Hesk's record, 17:00 as inn() set).
+    const worlds = await (await fetch('/api/plugins/worldscrawl/worlds')).json();
+    for (const w of worlds.worlds) { w.start_date = { ...w.start_date, time: '17:00' }; if (w.id === 'riverton') w.cast = [H.rec()]; }
+    rememberWorlds(worlds);
+    assert.equal(N.shownName(knownP(play(h.c))), 'Hesk, shrouded');
+    assert.equal(NPC.figureFrameStats.builds, again + 1, 'the cast reloaded on the same turn: rebuilt');
+    N.shownName(p);
+    assert.equal(NPC.figureFrameStats.builds, again + 1, 'then cached again');
+});
