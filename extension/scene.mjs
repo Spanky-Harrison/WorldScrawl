@@ -6,7 +6,7 @@ import { noticeIdOf, newNoticeId, decisionOf, markDecided, unmarkDecided, once }
 import { render as P, cards as C, npc as Npc } from './shared.mjs';
 import { PLAYER, LOC_KEY, positionOf } from './actors.mjs';
 import { authorRecord, freeId, nameIn, normName, resolveSchedulePlace } from './shared.mjs';
-import { NPC_KEY, NPC_STAMP_V, FOUND_KEY, SUGGEST_AFTER, personPlaces, declinesInScene, focusRules, framesOf, absentAt, npcAt, npcPlayState, npcSlices, npcWhy, narratorView, unsavedPeople, whoAt, presentAt, readBack, readRememberAnswer, rememberRecord, fileDiff, npcTiers, askedLoreNames, loreAskedNamesPerson,  judgeFound, appearanceFor, redressDue, stampsOn, offMapReport, scheduleAt, flaggedPeople, sceneStartOf, loreFor, addLoreRequest, activeLore, loreRequests, lastsMinutes, lastsText, FACT_NO_END, factHasEnd, comingsAndGoings, parseRelArg, targetIndex, figureOf } from './npc.mjs';
+import { secretIdentityLine, NPC_KEY, NPC_STAMP_V, FOUND_KEY, SUGGEST_AFTER, personPlaces, declinesInScene, focusRules, framesOf, absentAt, npcAt, npcPlayState, npcSlices, npcWhy, narratorView, unsavedPeople, whoAt, presentAt, readBack, readRememberAnswer, rememberRecord, fileDiff, npcTiers, askedLoreNames, loreAskedNamesPerson,  judgeFound, appearanceFor, redressDue, stampsOn, offMapReport, scheduleAt, flaggedPeople, sceneStartOf, loreFor, addLoreRequest, activeLore, loreRequests, lastsMinutes, lastsText, FACT_NO_END, factHasEnd, comingsAndGoings, parseRelArg, targetIndex, figureOf } from './npc.mjs';
 import { activeEffects, bumpEpoch, decideNpc, epochOf as ownerEpoch, fillCandidate, makeOwner, personOps, recompose, refreshSiblings, reviewTyped, askRewriteGist, askSplitFeatures } from './owners.mjs';
 import { EXPIRED_KIND, effectWhat, expiredNoticeText, isPersonExpiryNotice, noticePeople, noticePlaces, describeExpiries, expiryKey, expiryNarratorNote, expiryNoticeText, expiryWindow, noticedExpiries, personExpiriesBetween } from './npcexpiry.mjs';
 import { contentIdOf, isOwnerStamp, liveOps, messageKey } from './replay.mjs';
@@ -588,9 +588,11 @@ function npcPromptBits(loc) {
         const focus = stored && stored.depth ? stored : focusRules(said, present);
         const asked = askedLoreNames(chat, chat.length - 1, i => env.playerAt(i));
         const gate = p => { gateLines.push(P('narration.name_gate', { shown: shownName(p), name: p.name })); return P('narration.name_gate', { shown: shownName(p), name: `{{npc!:${p.id}}}` }); }; // name-ok: the gated line itself
+        // M4: a concealed person's identity line: the real name (when the player knows it) rides in as the gated token, and the plain line joins the leak check's exemptions.
+        const secretGate = p => { const plain = secretIdentityLine(p, env.pc); if (!plain) return ''; gateLines.push(plain); return secretIdentityLine(p, env.pc, `{{npc!:${p.id}}}`); };
         const alongDue = p => P('narration.npc_along_due', { name: capFirst(shownName(p)), party: partyText(), where: p.alongDue.where, activity: p.alongDue.activity });
         const people = peopleNow();
-        const sl = npcSlices(present, focus, { tiers: npcTiers(present, focus, { chat, index: chat.length - 1, said, asked, people }), pc: env.pc, gate, lines: { alongDue, said }, people });
+        const sl = npcSlices(present, focus, { tiers: npcTiers(present, focus, { chat, index: chat.length - 1, said, asked, people }), pc: env.pc, gate, secretGate, lines: { alongDue, said }, people });
         return { ...sl, ...(absent.length ? { npcs_present: `${sl.npcs_present}\n${absent.join('\n')}` } : {}), after };
     } catch (e) { console.warn('[WorldScrawl] npcs', e.message); return {}; }
 }

@@ -4,7 +4,7 @@
 
 import { npc, render as P, outfit as O, silhouette as SIL } from './shared.mjs';
 import { outfitData } from './outfitdata.mjs';
-import { capFirst, handleOf, knows, shownName } from './names.mjs';
+import { capFirst, handleOf, knows, secretIdentity, shownName } from './names.mjs';
 import { durationWords } from './words.mjs';
 import { APPEARANCE_FIELDS, alreadyShown, appearanceFieldsChanged, appearanceIntent, judgeAppearance, junkAppearanceIntent, noopAppearance, readAppearanceAnswer, sameAppearanceBase, classifyAppearanceReply, featureText, renderValue, firstClause, suggestGistFrom, fallbackLooks } from './npceffects.mjs';
 import { REVIEW_ROWS, composeRecords, endsOf, importedOwners, isOwnerStamp, pinBaseline, projectAppearance, readBaselineMap, redressCutOf, redressed, isSceneOutfit, REDRESS_TYPE, reviewFields, targetLabel } from './replay.mjs';
@@ -1338,6 +1338,7 @@ export function narratorView(chat, reply, cast, env, focusKey = 'worldscrawl_foc
     const listed = present.map(p => ({ id: p.id, name: p.name, depth: focus?.id === p.id && focus.depth !== 'present' ? focus.depth : 'present', // name-ok: inspector
         memories: focus?.id === p.id && focus.depth && focus.depth !== 'present' ? [...(p.memory ?? [])] : [],
         tier: tiers[p.id].tier, why: tiers[p.id].why, topical: tiers[p.id].topical ? tiers[p.id].topicalWhy : '', relations: tiers[p.id].relations,
+        secretIdentity: (() => { const s = secretIdentity(p); return s ? { as: s.as, who: s.who } : null; })(),
         known: p.known?.known !== false, nameWhy: p.known?.reason ?? '', shownAs: p.known?.known === false ? p.unknownAs : p.name })); // name-ok: inspector
     let comings = [];
     try { comings = comingsAndGoings(chat, before, cast, env); } catch { comings = []; }
@@ -1643,6 +1644,15 @@ const wearingText = (p, view) => {
     const items = view && O?.wearingText ? O.wearingText(view, { catalog: d.catalog ?? null, say: P }) : itemWords(p);
     return [items, p.outfit].filter(Boolean).join('; ');
 };
+/**
+ * M4: the line that tells the narrator who a concealed person really is (narration.npc_secret_identity), or ''. `name` overrides the
+ * name shown (the portal's gated token {{npc!:id}} in the facts block); the default is the real name or alias the narrator would use.
+ */
+export function secretIdentityLine(p, pc = 'the player', name = null) {
+    const s = secretIdentity(p);
+    if (!s) return '';
+    return P('narration.npc_secret_identity', { shown: s.as, who: name && s.real ? name : s.who, role: p.role ? ', ' + p.role : '', pc });
+}
 /** M4: the person a relation key means: a cast id (exact, in `people`), else null (a plain-text name, never looked up). */
 const relPerson = (key, people) => (people ?? []).find(q => q?.id === key) ?? null;
 /**
@@ -1733,9 +1743,11 @@ export function relLine(p, pc = 'the player') {
 /** Above the memories when the name is unknown to them: memories use real names, but they must not say one they don't know. */
 const nameGuard = (p, pc) => (relOf(p).state === 'named' ? [] : [P('narration.npc_name_guard', { shown: shownName(p), pc })]);
 
-export function npcSlices(present, focus = {}, { tiers = null, pc = 'the player', gate = null, lines: say = {}, people = [] } = {}) {
+export function npcSlices(present, focus = {}, { tiers = null, pc = 'the player', gate = null, secretGate = null, lines: say = {}, people = [] } = {}) {
     const list = present ?? [];
     const everyone = [...list, ...(people ?? [])];
+    // M4: a concealed person's identity line; in the facts block the real name goes in as the portal's gated token (secretGate), in the inspector as is.
+    const secretLine = p => (secretGate ? secretGate(p) : secretIdentityLine(p, pc));
     if (!list.length) return { npcs_present: '', npc_focus: '' };
     const tierOf = p => tiers?.[p.id] ?? { tier: focus?.id === p.id ? 'engaged' : 'present' };
     // R5: every label is a prompt piece (D8); the person is named as the narrator may call them, with no handle (N4, D1).
@@ -1748,8 +1760,9 @@ export function npcSlices(present, focus = {}, { tiers = null, pc = 'the player'
         // The glossary explains only what this prompt names: T1 names the outermost items with their colour, T2 everything that shows.
         if (view) views.push(t.tier === 'engaged' ? view : { items: view.items.filter(v => view.t1.includes(v.item)).map(v => ({ ...v, item: { ...v.item, material: '' } })) });
         const bits = [`${capFirst(shownName(p))}:`];
-        if (gate && p.unknownAs && shownName(p) !== p.name) bits.push(gate(p)); // name-ok: portal compare
+        if (gate && p.unknownAs && !knows(p).known && shownName(p) !== p.name) bits.push(gate(p)); // name-ok: portal compare (a known name that is concealed is told by the secret line)
         bits.push(...identityBits(p));
+        { const sl = secretLine(p); if (sl) bits.push(sl); }
         if (p.gist) bits.push(P('narration.npc_gist', { gist: p.gist }));
         // M3a T1: the Looks gist (a hidden feature drops out of it), then the outermost clothing by name.
         // M3d: under heavy concealment the silhouette leads; under full it is all the Looks line says (§7.4b).
@@ -1804,7 +1817,7 @@ export function npcSlices(present, focus = {}, { tiers = null, pc = 'the player'
     const who = focus?.id ? list.find(p => p.id === focus.id) : null;
     let npc_focus = '';
     if (who && focus.depth && focus.depth !== 'present') {
-        const bits = [P('narration.npc_more', { shown: shownName(who) }), relLine(who, pc)];
+        const bits = [P('narration.npc_more', { shown: shownName(who) }), relLine(who, pc), secretLine(who)].filter(Boolean);
         if (who.facts?.length) bits.push(P('narration.npc_facts', { facts: who.facts.join('; ') }));
         if (who.memory?.length) bits.push(...nameGuard(who, pc), P('narration.npc_memory', { memories: who.memory.map(m => `- ${m}`).join('\n') }));
         if (focus.depth === 'deep') {

@@ -46,6 +46,18 @@ export function maskedAs(p) {
     return p?.unknownAs && !isKnown(p) ? p.unknownAs : null;
 }
 /**
+ * M4: who a concealed person really is, for the narrator (never for the player): null unless p's name is masked behind a figure
+ * label or a disguise (the player has not seen through it). {as: the label the narrator must keep using, who: the name the narrator
+ * would otherwise use (the real name if the player knows it, else the unknownAs alias), real: whether who is the real name}.
+ */
+export function secretIdentity(p) {
+    if (!p) return null;
+    const known = isKnown(p);
+    const f = figureFor(p, known);
+    if (!f?.label || (known && f.inView)) return null;
+    return { as: f.label, who: known ? p.name || 'someone' : p.unknownAs || p.name || 'someone', real: known || !p.unknownAs }; // name-ok: the secret identity line
+}
+/**
  * The name the model may use for p: the real name once the player knows it, else unknownAs. M3d: concealed (or disguised),
  * the figure label replaces it, or, known and covered in view, the name with the figure word ("Hesk, cloaked").
  */

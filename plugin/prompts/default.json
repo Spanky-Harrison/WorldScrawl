@@ -3089,6 +3089,30 @@
       ]
     },
     {
+      "id": "narration.npc_secret_identity",
+      "title": "Narration: who a concealed person really is",
+      "description": "Piece: inside a person's entry when the player cannot tell who they are (a full covering or a disguise): tells the narrator the truth so they can be played, and not to reveal it. The name is the real one only if the player knows it, otherwise the alias the player has for them.",
+      "group": "narration",
+      "piece": true,
+      "locked": "A label in the people-here block; the game fills the text from the cast and the stamps.",
+      "text": "Secret identity: {{shown}} is really {{who}}{{role}}. {{pc}} cannot tell who this is. Do not reveal or hint at it, and keep calling them {{shown}}.",
+      "placeholders": [
+        {
+          "name": "shown"
+        },
+        {
+          "name": "who"
+        },
+        {
+          "name": "role",
+          "optional": true
+        },
+        {
+          "name": "pc"
+        }
+      ]
+    },
+    {
       "id": "narration.npc_name_guard",
       "title": "Narration: their memories use real names",
       "description": "Piece: above a person's memories when they do not know the player character's name.",
