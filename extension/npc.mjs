@@ -1651,7 +1651,7 @@ const wearingText = (p, view) => {
 export function secretIdentityLine(p, pc = 'the player', name = null) {
     const s = secretIdentity(p);
     if (!s) return '';
-    return P('narration.npc_secret_identity', { shown: s.as, who: name && s.real ? name : s.who, role: p.role ? ', ' + p.role : '', pc });
+    return P('narration.npc_secret_identity', { shown: s.as, identity: (name && s.real ? name : s.who) + (p.role ? ', ' + p.role : ''), pc });
 }
 /** M4: the person a relation key means: a cast id (exact, in `people`), else null (a plain-text name, never looked up). */
 const relPerson = (key, people) => (people ?? []).find(q => q?.id === key) ?? null;
