@@ -1045,31 +1045,27 @@ export function stampSig(s) {
  * Where everyone stands at the end of the chat, for the map's cast browser: the folded NPC, where they are and why,
  * whether they are in the player's scene, and every stamp about them (with its message index). `cast` is the cast list.
  */
-/** The id of the worn item that sets the figure (silhouette.figureItem), or '' when nothing conceals. */
-const figureIdOf = n => { const it = dressView(n)?.silhouette?.figureItem; return it ? String(it.id ?? it.name ?? '') : ''; };
 const fullAt = n => dressView(n)?.silhouette?.level === 'full';
 /**
- * M3d: did the player witness person p become concealed (the concealment in force after message last)? Walks back from last
- * over the frames, never past the start of the current concealment: the run of messages where p is at full concealment under
- * the same figure item. Its first message is the one whose stamp brought p to full (below full before it) or added that figure
- * item (it was not worn before). That counts only when the stamp is a scene clothing change (replay.mjs isSceneOutfit; a
- * redress is not one: it clears them and dresses p off-screen), and p was in the player's scene when it committed (sceneWalk: presentAt's rule). A run that starts
- * before any such message (the file, an imported change, a redress, or an item revealed by taking another off) was not seen.
- * Scene changes do not end it: the player saw the covering go on and keeps knowing who it is until it ends.
+ * M3d: did the player witness the start of the current run of full concealment of person p (after message last)? Walks back
+ * from last over the frames through the continuous run of messages where p is at full concealment. Switching which item is
+ * outermost while p stays at full does not restart the run (robe on, a cloak over it, the cloak off: one run); dropping below
+ * full ends it. The run's first message is where it began. That counts only when the message carries a scene clothing change
+ * for p (replay.mjs isSceneOutfit; a redress is not one: it clears them and dresses p off-screen), and p was in the player's
+ * scene when it committed (sceneWalk: presentAt's rule). A run that began before any such message (the file, an imported
+ * change, a redress) or while the player was away was not seen, whatever was added later while she stayed at full. Scene
+ * changes do not end it.
  */
 function witnessed(p, last, { chat, env, frames }) {
     const id = p.id;
     const cur = k => frames[k]?.get(id);
-    const fid = figureIdOf(cur(last) ?? p);
-    if (!fid) return false;
-    const base = readBaselineMap(chat)[id];
     for (let k = last; k >= 0; k--) {
         const now = cur(k);
-        if (!now || !fullAt(now) || figureIdOf(now) !== fid) return false;
-        const before = k > 0 ? cur(k - 1) : { ...now, worn: base?.worn ?? [] };
-        const wornBefore = new Set((before?.worn ?? []).map(w => String(w?.id ?? '')));
-        if (before && fullAt(before) && wornBefore.has(fid)) continue;
-        // k is where this concealment began: was it a clothing change the player saw?
+        if (!now || !fullAt(now)) return false;
+        // before message 0 the worn list is the baseline the cast file pinned (what she walked in wearing)
+        const before = k > 0 ? cur(k - 1) : { npcKind: now.npcKind, worn: readBaselineMap(chat)[id]?.worn ?? [] };
+        if (before && fullAt(before)) continue;
+        // k is where this run began: was it a clothing change the player saw?
         const stamped = stampsOn(chat[k], chat[k]?.swipe_id ?? 0).some(s => s.id === id && s.committed && s.committed.op !== 'end' && isSceneOutfit(s));
         if (!stamped) return false;
         const from = sceneStart(k, i => env.playerAt(Math.min(i, k)));
@@ -1082,10 +1078,34 @@ function witnessed(p, last, { chat, env, frames }) {
  * set by the author) wins; else the computed label at full concealment. inView: the player witnessed p become concealed (see
  * witnessed above) and it has not ended since, so someone the player knows keeps the name with the figure word ("Hesk,
  * cloaked"). A disguise is never in view: it only becomes known when the author sets it. The word is the figure item's, or
- * words.disguised. frames (framesOf through end) come from the caller or are built from cast; view: false skips the walk
+ * words.disguised. frames (framesOf through end) come from the caller or are built from cast (cached per turn, figureFrames); view: false skips the walk
  * (the portal needs it only for someone the player knows).
  */
-export function figureOf(p, { chat = [], end = (chat?.length ?? 1) - 1, env = null, cast = [], frames = null, view = true } = {}) {
+// M3d: framesOf for the portal's walk, kept for the turn: keyed by the chat array, its length, the last message's swipe and
+// the chat id. A message added, a swipe changed or another chat rebuilds it. Edits in place on a message are not part of the
+// key, as for the other per-turn memos.
+let figureFrameCache = null;
+let figureEnvCache = null;
+export const figureFrameStats = { builds: 0, envs: 0 };
+const figureKey = (chat, chatId) => JSON.stringify([chat.length, chat[chat.length - 1]?.swipe_id ?? 0, chatId ?? null]);
+/** npcEnv built by the thunk make, kept for the same turn key as the frames. */
+function figureEnv(chat, make, chatId) {
+    const key = figureKey(chat, chatId);
+    if (figureEnvCache && figureEnvCache.chat === chat && figureEnvCache.key === key) return figureEnvCache.env;
+    figureFrameStats.envs++;
+    const env = make();
+    figureEnvCache = { chat, key, env };
+    return env;
+}
+function figureFrames(chat, last, cast, env, chatId) {
+    const key = figureKey(chat, chatId);
+    if (figureFrameCache && figureFrameCache.chat === chat && figureFrameCache.key === key && figureFrameCache.last === last) return figureFrameCache.frames;
+    figureFrameStats.builds++;
+    const frames = framesOf(chat, last, cast);
+    figureFrameCache = { chat, key, last, frames };
+    return frames;
+}
+export function figureOf(p, { chat = [], end = (chat?.length ?? 1) - 1, env = null, cast = [], frames = null, view = true, chatId = null } = {}) {
     if (!p) return null;
     const disguise = String(p.appearance?.disguise ?? '').trim();
     const sil = disguise ? null : dressView(p)?.silhouette;
@@ -1093,9 +1113,10 @@ export function figureOf(p, { chat = [], end = (chat?.length ?? 1) - 1, env = nu
     const label = disguise || sil.figureLabel;
     const word = disguise ? String(outfitData().silhouette?.words?.disguised ?? '') : sil.figureWord;
     let inView = false;
-    if (!disguise && view && chat?.length && typeof env?.playerAt === 'function') {
+    if (!disguise && view && chat?.length && (typeof env === 'function' || typeof env?.playerAt === 'function')) {
         const last = Math.max(0, Math.min(end, chat.length - 1));
-        const fs = frames ?? framesOf(chat, last, cast);
+        if (typeof env === 'function') env = figureEnv(chat, env, chatId); // the scene's npcEnv, built only when a walk needs it
+        const fs = frames ?? figureFrames(chat, last, cast, env, chatId);
         inView = witnessed(p, last, { chat, env, frames: fs });
     }
     return { label, word, inView, disguise: !!disguise };
