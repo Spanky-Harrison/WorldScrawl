@@ -163,3 +163,25 @@ test('portal words: a cast person with no unknownAs is named by name', () => {
     const p = { id: 'hesk', name: 'Hesk', relations: { bryn: { bond: 'her cousin' } } };
     assert.deepEqual(NPC.npcTiers([p], {}, { said: 'Is Bryn about?', people: [{ id: 'bryn', name: 'Bryn' }] }).hesk.relations, { present: [], named: ['bryn'] });
 });
+
+test("the inspector: a [look] in the chat's very first message (message 0) feeds the looked-at part, as the narrator got it", async () => {
+    const h = boot(HERE);
+    const c = h.c;
+    c.chat = [msg(true, 'I [look] at her hair.', { worldscrawl_location: TAVERN }), msg(false, 'Her sleeves are rolled to the elbow.')];
+    await scene.applyFacts();
+    const told = h.text();
+    const v = NPC.narratorView(c.chat, 1, scene.castPack().npcs, viewEnv(c));
+    const look = /(?:Features|Marks): [^.]*\./g;
+    const inTold = told.match(look) ?? [];
+    assert.ok(inTold.length > 0, 'the look added a part line: ' + told);
+    assert.deepEqual(v.npcs_present.match(look) ?? [], inTold);
+});
+
+test("relUp: a first meeting never overwrites a starting attitude from the cast file (only an unknown one becomes indifferent)", async () => {
+    const h = boot(HERE);
+    const c = h.c;
+    c.chat.push(msg(true, 'I nod.'), msg(false, 'She nods back.', { worldscrawl_npc: [{ swipe: 0, type: 'npc_memory', v: 2, id: 'hesk', note: 'The player nodded.' }] }));
+    const her = NPC.npcAt(c.chat, c.chat.length - 1, scene.castPack().npcs, 'hesk');
+    assert.equal(her.rel.player.state, 'met');
+    assert.deepEqual(her.disposition.player, { value: 'indifferent', reason: 'Strangers are customers until they make trouble.' });
+});

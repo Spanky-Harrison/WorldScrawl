@@ -355,3 +355,13 @@ test('M4: the per-turn cache is keyed by the cast generation too: a cast reload 
     N.shownName(p);
     assert.equal(NPC.figureFrameStats.builds, again + 1, 'then cached again');
 });
+
+test('M4: figureOf with no end reads the chat as it is now: the default end is the last message (a chat-like object without length counts as empty)', async () => {
+    const h = inn();
+    const i = await turn(h, 'Hesk veils herself.', add('black full veil robe'), add('blindfold'));
+    const p = play(h.c);
+    assert.equal(figureOf(p, { chat: h.c.chat, env: env(h.c), cast: [H.rec()] }).inView, true, 'no end: the last message');
+    assert.equal(figureOf(p, { chat: h.c.chat.slice(0, i), env: env(h.c), cast: [H.rec()] }).inView, false, 'before the veil');
+    const none = figureOf(p, { chat: null, env: env(h.c), cast: [H.rec()] });
+    assert.equal(none.inView, false, 'no chat: never in view, no throw');
+});
