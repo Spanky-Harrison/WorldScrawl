@@ -11,7 +11,7 @@ export const PLAYER = 'player';
 
 // The wiring scene.mjs gives the portal: the chat's Reveal names switch, the handle salt (the chat), the map's
 // place names (left untouched by masking: "Hesk's Room" is a place, not a person), and the cast as it is now (people).
-// figure (M3d): the figure label for a person, from npc.mjs figureOf ({label, word, inView} or null).
+// figure (M3d): the figure label for a person, from npc.mjs figureOf ({label, word, inView} or null); the second argument says whether the in-view walk is needed (only someone the player knows).
 let wiring = { reveal: () => false, salt: () => '', places: () => [], people: () => [], figure: () => null };
 export function configureNames(w = {}) { wiring = { ...wiring, ...w }; }
 const safe = (f, d) => { try { return f() ?? d; } catch { return d; } };
@@ -34,13 +34,14 @@ export function knows(n, who = PLAYER) {
 const isKnown = p => (revealNames() ? true : p?.known && typeof p.known === 'object' ? p.known.known !== false : knows(p).known);
 
 /** M3d: the figure label the portal has for p (an explicit disguise, or full concealment): {label, word, inView}, or null. */
-export const figureFor = p => (p ? safe(() => wiring.figure(p), null) : null);
+export const figureFor = (p, view = true) => (p ? safe(() => wiring.figure(p, { view }), null) : null);
 /**
  * M3d: the words p's real names are masked behind, or null when they are not: the figure label while concealed (unless the
- * player knows them and saw the covering go on: the in-view rule), else unknownAs while the name is unknown.
+ * player knows them and witnessed the concealment begin and it has not ended: the in-view rule), else unknownAs while the name
+ * is unknown. Reveal names makes every name known; it does not lift the figure label of someone the player did not see conceal.
  */
 export function maskedAs(p) {
-    const f = figureFor(p);
+    const f = figureFor(p, isKnown(p));
     if (f?.label && !(isKnown(p) && f.inView)) return f.label;
     return p?.unknownAs && !isKnown(p) ? p.unknownAs : null;
 }
@@ -50,7 +51,7 @@ export function maskedAs(p) {
  */
 export function shownName(p) {
     if (!p) return 'someone';
-    const f = figureFor(p);
+    const f = figureFor(p, isKnown(p));
     if (f?.label) return isKnown(p) && f.inView ? [p.name || 'someone', f.word].filter(Boolean).join(', ') : f.label;
     return isKnown(p) || !p.unknownAs ? (p.name || 'someone') : p.unknownAs;
 }

@@ -1045,14 +1045,67 @@ export function stampSig(s) {
  * Where everyone stands at the end of the chat, for the map's cast browser: the folded NPC, where they are and why,
  * whether they are in the player's scene, and every stamp about them (with its message index). `cast` is the cast list.
  */
+const fullAt = n => dressView(n)?.silhouette?.level === 'full';
 /**
- * M3d: the figure label the name portal shows for p after message end (null when there is none): an explicit disguise label
- * (appearance.disguise, set by the author) wins; else the computed label at full concealment. inView: a clothing change for them
- * was committed in the player's current scene, after any off-screen redress (the player saw the covering go on): someone the
- * player knows keeps the name with the figure word ("Hesk, cloaked"). The word is the outermost concealing garment's figure,
- * or words.disguised for a disguise.
+ * M3d: did the player witness the start of the current run of full concealment of person p (after message last)? Walks back
+ * from last over the frames through the continuous run of messages where p is at full concealment. Switching which item is
+ * outermost while p stays at full does not restart the run (robe on, a cloak over it, the cloak off: one run); dropping below
+ * full ends it. The run's first message is where it began. That counts only when the message carries a scene clothing change
+ * for p (replay.mjs isSceneOutfit; a redress is not one: it clears them and dresses p off-screen), and p was in the player's
+ * scene when it committed (sceneWalk: presentAt's rule). A run that began before any such message (the file, an imported
+ * change, a redress) or while the player was away was not seen, whatever was added later while she stayed at full. Scene
+ * changes do not end it.
  */
-export function figureOf(p, { chat = [], end = (chat?.length ?? 1) - 1, playerAt = null } = {}) {
+function witnessed(p, last, { chat, env, frames }) {
+    const id = p.id;
+    const cur = k => frames[k]?.get(id);
+    for (let k = last; k >= 0; k--) {
+        const now = cur(k);
+        if (!now || !fullAt(now)) return false;
+        // before message 0 the worn list is the baseline the cast file pinned (what she walked in wearing)
+        const before = k > 0 ? cur(k - 1) : { npcKind: now.npcKind, worn: readBaselineMap(chat)[id]?.worn ?? [] };
+        if (before && fullAt(before)) continue;
+        // k is where this run began: was it a clothing change the player saw?
+        const stamped = stampsOn(chat[k], chat[k]?.swipe_id ?? 0).some(s => s.id === id && s.committed && s.committed.op !== 'end' && isSceneOutfit(s));
+        if (!stamped) return false;
+        const from = sceneStart(k, i => env.playerAt(Math.min(i, k)));
+        try { return !!sceneWalk(chat, frames, from, k, id, env).at(-1); } catch { return false; } // no clock or place: not known to be with the player
+    }
+    return false;
+}
+/**
+ * M3d: the figure label the name portal shows for p (null when there is none): an explicit disguise label (appearance.disguise,
+ * set by the author) wins; else the computed label at full concealment. inView: the player witnessed p become concealed (see
+ * witnessed above) and it has not ended since, so someone the player knows keeps the name with the figure word ("Hesk,
+ * cloaked"). A disguise is never in view: it only becomes known when the author sets it. The word is the figure item's, or
+ * words.disguised. frames (framesOf through end) come from the caller or are built from cast (cached per turn, figureFrames); view: false skips the walk
+ * (the portal needs it only for someone the player knows).
+ */
+// M3d: framesOf for the portal's walk, kept for the turn: keyed by the chat array, its length, the last message's swipe and
+// the chat id. A message added, a swipe changed or another chat rebuilds it. Edits in place on a message are not part of the
+// key, as for the other per-turn memos.
+let figureFrameCache = null;
+let figureEnvCache = null;
+export const figureFrameStats = { builds: 0, envs: 0 };
+const figureKey = (chat, chatId) => JSON.stringify([chat.length, chat[chat.length - 1]?.swipe_id ?? 0, chatId ?? null]);
+/** npcEnv built by the thunk make, kept for the same turn key as the frames. */
+function figureEnv(chat, make, chatId) {
+    const key = figureKey(chat, chatId);
+    if (figureEnvCache && figureEnvCache.chat === chat && figureEnvCache.key === key) return figureEnvCache.env;
+    figureFrameStats.envs++;
+    const env = make();
+    figureEnvCache = { chat, key, env };
+    return env;
+}
+function figureFrames(chat, last, cast, env, chatId) {
+    const key = figureKey(chat, chatId);
+    if (figureFrameCache && figureFrameCache.chat === chat && figureFrameCache.key === key && figureFrameCache.last === last) return figureFrameCache.frames;
+    figureFrameStats.builds++;
+    const frames = framesOf(chat, last, cast);
+    figureFrameCache = { chat, key, last, frames };
+    return frames;
+}
+export function figureOf(p, { chat = [], end = (chat?.length ?? 1) - 1, env = null, cast = [], frames = null, view = true, chatId = null } = {}) {
     if (!p) return null;
     const disguise = String(p.appearance?.disguise ?? '').trim();
     const sil = disguise ? null : dressView(p)?.silhouette;
@@ -1060,21 +1113,19 @@ export function figureOf(p, { chat = [], end = (chat?.length ?? 1) - 1, playerAt
     const label = disguise || sil.figureLabel;
     const word = disguise ? String(outfitData().silhouette?.words?.disguised ?? '') : sil.figureWord;
     let inView = false;
-    if (chat?.length && typeof playerAt === 'function') {
+    if (!disguise && view && chat?.length && (typeof env === 'function' || typeof env?.playerAt === 'function')) {
         const last = Math.max(0, Math.min(end, chat.length - 1));
-        const from = Math.max(sceneStartOf(chat, last, playerAt), redressCutOf(chat, p.id, last));
-        for (let k = from; k <= last && !inView; k++) for (const s of stampsOn(chat[k], chat[k]?.swipe_id ?? 0)) {
-            if (s.id !== p.id || !s.committed || s.committed.op === 'end') continue;
-            if (isSceneOutfit(s)) { inView = true; break; }
-        }
+        if (typeof env === 'function') env = figureEnv(chat, env, chatId); // the scene's npcEnv, built only when a walk needs it
+        const fs = frames ?? figureFrames(chat, last, cast, env, chatId);
+        inView = witnessed(p, last, { chat, env, frames: fs });
     }
     return { label, word, inView, disguise: !!disguise };
 }
 /** M3d: the inspector's concealment readout for a folded person (silhouette.mjs concealmentSummary), or null with no silhouette table. */
-function concealmentOf(n, chat, end, env) {
+function concealmentOf(n, chat, end, env, frames) {
     const sil = dressView(n)?.silhouette;
     if (!sil || !SIL?.concealmentSummary) return null;
-    const f = figureOf(n, { chat, end, playerAt: env?.playerAt });
+    const f = figureOf(n, { chat, end, env, frames });
     return SIL.concealmentSummary(sil, { data: outfitData().silhouette ?? null, label: f?.label ?? '', word: f?.word ?? '', disguise: String(n.appearance?.disguise ?? '').trim(), inView: !!f?.inView });
 }
 export function npcPlayState(chat, cast, env) {
@@ -1146,7 +1197,7 @@ export function npcPlayState(chat, cast, env) {
         let due = null;
         try { due = duePlace(n, end, env); } catch { /* no clock */ }
         out.push({ ...publicNpc(n), held: n.held ? { ...n.held } : null, position: due ? { place: due.address, kind: due.kind, activity: due.activity ?? '' } : null,
-            present: present.has(n.id), stamps: stamps.get(n.id) ?? [], foundAttempts: attempts.get(n.id) ?? [], record: exportRecord(n), why: { ...npcWhy(n, end, env, { declined }), droppedGarments: dropped.get(n.id) ?? [], concealment: concealmentOf(n, chat, end, env) } });
+            present: present.has(n.id), stamps: stamps.get(n.id) ?? [], foundAttempts: attempts.get(n.id) ?? [], record: exportRecord(n), why: { ...npcWhy(n, end, env, { declined }), droppedGarments: dropped.get(n.id) ?? [], concealment: concealmentOf(n, chat, end, env, frames) } });
     }
     out.sort((a, b) => a.name.localeCompare(b.name));
     return out;
