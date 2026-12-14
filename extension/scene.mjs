@@ -172,9 +172,9 @@ function castPack() {
 // M3a: the garment catalog and the anatomy come with the world's cast pack (the server's /worlds answer).
 configureOutfit(() => { const p = castPack(); return p ? { catalog: p.catalog ?? null, anatomy: p.anatomy ?? null, silhouette: p.silhouette ?? null } : null; });
 // The name portal reads the chat (handle salt) and the map's place names through these.
-// M3d: the figure label (full concealment or a disguise) and the in-view rule read the chat as it is now.
+// M3d: the figure label (full concealment or a disguise) and the in-view rule (a concealment the player witnessed) read the chat as it is now.
 configureNames({ reveal: () => revealNamesOn(), salt: () => ctx().getCurrentChatId?.() ?? ctx().chatId ?? '', places: () => castPack()?.names ?? [], people: () => peopleNow(),
-    figure: p => { const chat = ctx().chat ?? []; let env = null; return figureOf(p, { chat, playerAt: i => (env ??= npcEnv(chat)).playerAt(i) }); } });
+    figure: (p, o) => { const chat = ctx().chat ?? []; return figureOf(p, { chat, env: o?.view === false ? null : npcEnv(chat), cast: castPack()?.npcs ?? [], view: o?.view !== false }); } });
 function chatRelocate(chat) {
     const out = {};
     for (const m of chat ?? []) for (const p of m?.extra?.[PATCH_KEY] ?? []) {

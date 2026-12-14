@@ -1045,14 +1045,47 @@ export function stampSig(s) {
  * Where everyone stands at the end of the chat, for the map's cast browser: the folded NPC, where they are and why,
  * whether they are in the player's scene, and every stamp about them (with its message index). `cast` is the cast list.
  */
+/** The id of the worn item that sets the figure (silhouette.figureItem), or '' when nothing conceals. */
+const figureIdOf = n => { const it = dressView(n)?.silhouette?.figureItem; return it ? String(it.id ?? it.name ?? '') : ''; };
+const fullAt = n => dressView(n)?.silhouette?.level === 'full';
 /**
- * M3d: the figure label the name portal shows for p after message end (null when there is none): an explicit disguise label
- * (appearance.disguise, set by the author) wins; else the computed label at full concealment. inView: a clothing change for them
- * was committed in the player's current scene, after any off-screen redress (the player saw the covering go on): someone the
- * player knows keeps the name with the figure word ("Hesk, cloaked"). The word is the outermost concealing garment's figure,
- * or words.disguised for a disguise.
+ * M3d: did the player witness person p become concealed (the concealment in force after message last)? Walks back from last
+ * over the frames, never past the start of the current concealment: the run of messages where p is at full concealment under
+ * the same figure item. Its first message is the one whose stamp brought p to full (below full before it) or added that figure
+ * item (it was not worn before). That counts only when the stamp is a scene clothing change (replay.mjs isSceneOutfit; a
+ * redress is not one: it clears them and dresses p off-screen), and p was in the player's scene when it committed (sceneWalk: presentAt's rule). A run that starts
+ * before any such message (the file, an imported change, a redress, or an item revealed by taking another off) was not seen.
+ * Scene changes do not end it: the player saw the covering go on and keeps knowing who it is until it ends.
  */
-export function figureOf(p, { chat = [], end = (chat?.length ?? 1) - 1, playerAt = null } = {}) {
+function witnessed(p, last, { chat, env, frames }) {
+    const id = p.id;
+    const cur = k => frames[k]?.get(id);
+    const fid = figureIdOf(cur(last) ?? p);
+    if (!fid) return false;
+    const base = readBaselineMap(chat)[id];
+    for (let k = last; k >= 0; k--) {
+        const now = cur(k);
+        if (!now || !fullAt(now) || figureIdOf(now) !== fid) return false;
+        const before = k > 0 ? cur(k - 1) : (now ? { ...now, worn: base?.worn ?? [] } : null);
+        const wornBefore = new Set((before?.worn ?? []).map(w => String(w?.id ?? '')));
+        if (before && fullAt(before) && wornBefore.has(fid)) continue;
+        // k is where this concealment began: was it a clothing change the player saw?
+        const stamped = stampsOn(chat[k], chat[k]?.swipe_id ?? 0).some(s => s.id === id && s.committed && s.committed.op !== 'end' && isSceneOutfit(s));
+        if (!stamped) return false;
+        const from = sceneStart(k, i => env.playerAt(Math.min(i, k)));
+        try { return !!sceneWalk(chat, frames, from, k, id, env).at(-1); } catch { return false; } // no clock or place: not known to be with the player
+    }
+    return false;
+}
+/**
+ * M3d: the figure label the name portal shows for p (null when there is none): an explicit disguise label (appearance.disguise,
+ * set by the author) wins; else the computed label at full concealment. inView: the player witnessed p become concealed (see
+ * witnessed above) and it has not ended since, so someone the player knows keeps the name with the figure word ("Hesk,
+ * cloaked"). A disguise is never in view: it only becomes known when the author sets it. The word is the figure item's, or
+ * words.disguised. frames (framesOf through end) come from the caller or are built from cast; view: false skips the walk
+ * (the portal needs it only for someone the player knows).
+ */
+export function figureOf(p, { chat = [], end = (chat?.length ?? 1) - 1, env = null, cast = [], frames = null, view = true } = {}) {
     if (!p) return null;
     const disguise = String(p.appearance?.disguise ?? '').trim();
     const sil = disguise ? null : dressView(p)?.silhouette;
@@ -1060,21 +1093,18 @@ export function figureOf(p, { chat = [], end = (chat?.length ?? 1) - 1, playerAt
     const label = disguise || sil.figureLabel;
     const word = disguise ? String(outfitData().silhouette?.words?.disguised ?? '') : sil.figureWord;
     let inView = false;
-    if (chat?.length && typeof playerAt === 'function') {
+    if (!disguise && view && chat?.length && typeof env?.playerAt === 'function') {
         const last = Math.max(0, Math.min(end, chat.length - 1));
-        const from = Math.max(sceneStartOf(chat, last, playerAt), redressCutOf(chat, p.id, last));
-        for (let k = from; k <= last && !inView; k++) for (const s of stampsOn(chat[k], chat[k]?.swipe_id ?? 0)) {
-            if (s.id !== p.id || !s.committed || s.committed.op === 'end') continue;
-            if (isSceneOutfit(s)) { inView = true; break; }
-        }
+        const fs = frames ?? framesOf(chat, last, cast);
+        inView = witnessed(p, last, { chat, env, frames: fs });
     }
     return { label, word, inView, disguise: !!disguise };
 }
 /** M3d: the inspector's concealment readout for a folded person (silhouette.mjs concealmentSummary), or null with no silhouette table. */
-function concealmentOf(n, chat, end, env) {
+function concealmentOf(n, chat, end, env, frames) {
     const sil = dressView(n)?.silhouette;
     if (!sil || !SIL?.concealmentSummary) return null;
-    const f = figureOf(n, { chat, end, playerAt: env?.playerAt });
+    const f = figureOf(n, { chat, end, env, frames });
     return SIL.concealmentSummary(sil, { data: outfitData().silhouette ?? null, label: f?.label ?? '', word: f?.word ?? '', disguise: String(n.appearance?.disguise ?? '').trim(), inView: !!f?.inView });
 }
 export function npcPlayState(chat, cast, env) {
@@ -1146,7 +1176,7 @@ export function npcPlayState(chat, cast, env) {
         let due = null;
         try { due = duePlace(n, end, env); } catch { /* no clock */ }
         out.push({ ...publicNpc(n), held: n.held ? { ...n.held } : null, position: due ? { place: due.address, kind: due.kind, activity: due.activity ?? '' } : null,
-            present: present.has(n.id), stamps: stamps.get(n.id) ?? [], foundAttempts: attempts.get(n.id) ?? [], record: exportRecord(n), why: { ...npcWhy(n, end, env, { declined }), droppedGarments: dropped.get(n.id) ?? [], concealment: concealmentOf(n, chat, end, env) } });
+            present: present.has(n.id), stamps: stamps.get(n.id) ?? [], foundAttempts: attempts.get(n.id) ?? [], record: exportRecord(n), why: { ...npcWhy(n, end, env, { declined }), droppedGarments: dropped.get(n.id) ?? [], concealment: concealmentOf(n, chat, end, env, frames) } });
     }
     out.sort((a, b) => a.name.localeCompare(b.name));
     return out;
