@@ -3,7 +3,7 @@
   "sizes": ["fine", "diminutive", "tiny", "small", "medium", "large", "huge", "gargantuan", "colossal"],
   "size_words": {"fine": "minute", "diminutive": "tiny", "tiny": "tiny", "large": "large", "huge": "huge", "gargantuan": "gigantic", "colossal": "colossal"},
   "height_defaults": {"sizes": {"fine": 6, "diminutive": 12, "tiny": 24, "small": 40, "medium": 69, "large": 108, "huge": 216, "gargantuan": 432, "colossal": 864}, "kinds": {"human": {"size": "medium", "height": 69}, "humanoid": {"size": "medium", "height": 69}, "elf": {"size": "medium", "height": 64}, "dwarf": {"size": "medium", "height": 52}, "orc": {"size": "medium", "height": 72}, "halfling": {"size": "small", "height": 36}, "gnome": {"size": "small", "height": 40}, "goblin": {"size": "small", "height": 42}, "ogre": {"size": "large", "height": 108}, "giant": {"size": "huge", "height": 216}}},
-  "height_thresholds": {"short_below": 0.12, "tall_above": 0.08, "towering_above": 0.15},
+  "height_thresholds": {"short_below": 0.09, "tall_above": 0.06, "towering_above": 0.15},
   "height_words": {"short": "short", "tall": "tall", "towering": "towering"},
   "builds": ["slight", "average", "heavy"],
   "plain_words": {"slight": "slight", "average": "", "heavy": "heavyset"},
@@ -15,5 +15,5 @@
   "region_zones": {"torso": ["upper_chest", "chest", "breasts", "nipples", "abdomen", "upper_back", "mid_back", "lower_back"], "arms": ["shoulder_l", "shoulder_r", "bicep_l", "bicep_r", "elbow_l", "elbow_r", "forearm_l", "forearm_r"], "legs": ["upper_thigh_l", "upper_thigh_r", "lower_thigh_l", "lower_thigh_r", "knee_l", "knee_r", "shin_l", "shin_r"]},
   "zone_weights": {"scalp": 2, "ear_l": 0.5, "ear_r": 0.5, "forehead": 1, "eye_l": 0.5, "eye_r": 0.5, "nose": 0.5, "lower_face": 1, "neck_front": 1, "neck_back": 1, "upper_chest": 3, "chest": 3, "breasts": 3, "nipples": 1, "abdomen": 4, "groin": 3, "privates": 1, "anus": 0.5, "buttocks": 3.5, "upper_back": 4, "mid_back": 4, "lower_back": 4, "shoulder_l": 2, "bicep_l": 2, "elbow_l": 1, "forearm_l": 2, "hand_l": 1, "finger_l": 0.5, "upper_thigh_l": 4, "lower_thigh_l": 3, "knee_l": 1.5, "shin_l": 3, "ankle_l": 1, "foot_l": 1, "toe_l": 0.5, "shoulder_r": 2, "bicep_r": 2, "elbow_r": 1, "forearm_r": 2, "hand_r": 1, "finger_r": 0.5, "upper_thigh_r": 4, "lower_thigh_r": 3, "knee_r": 1.5, "shin_r": 3, "ankle_r": 1, "foot_r": 1, "toe_r": 0.5},
   "default_figure_word": "covered",
-  "words": {"figure": "figure", "uncertain_age": "of uncertain age", "height_about": "about {height}", "person": {"she": "woman", "he": "man", "default": "person"}}
+  "words": {"figure": "figure", "uncertain_age": "of uncertain age", "height_about": "about {height}", "person": {"she": "woman", "he": "man", "default": "person"}, "kinds": {"half_elf": "half-elf", "elf": "elf", "dwarf": "dwarf", "halfling": "halfling", "gnome": "gnome", "orc": "orc", "ogre": "ogre", "giant": "giant"}, "disguised": "disguised"}
 }

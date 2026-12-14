@@ -55,6 +55,47 @@
       "formality:ceremonial"
     ]
   },
+  "blindfold": {
+    "name": "blindfold",
+    "aliases": [
+      "eye cloth"
+    ],
+    "about": "an opaque cloth band tied over both eyes; the wearer cannot see through it",
+    "covers": [
+      "eye_l",
+      "eye_r"
+    ],
+    "layers": [
+      "outer"
+    ],
+    "tags": [
+      "mask",
+      "uniform",
+      "role:prisoner",
+      "blinding"
+    ]
+  },
+  "eye_veil": {
+    "name": "mesh eye-veil",
+    "aliases": [
+      "eye veil",
+      "mesh veil"
+    ],
+    "about": "a fine mesh band over both eyes; the wearer sees out through it, but no one sees in",
+    "covers": [
+      "eye_l",
+      "eye_r"
+    ],
+    "layers": [
+      "outer"
+    ],
+    "tags": [
+      "mask",
+      "uniform",
+      "role:clergy",
+      "disguise"
+    ]
+  },
   "kerchief": {
     "name": "kerchief",
     "aliases": [
