@@ -1817,7 +1817,7 @@ export function npcSlices(present, focus = {}, { tiers = null, pc = 'the player'
     const who = focus?.id ? list.find(p => p.id === focus.id) : null;
     let npc_focus = '';
     if (who && focus.depth && focus.depth !== 'present') {
-        const bits = [P('narration.npc_more', { shown: shownName(who) }), relLine(who, pc), secretLine(who)].filter(Boolean);
+        const bits = [P('narration.npc_more', { shown: shownName(who) }), relLine(who, pc)]; // the secret-identity line is in the person's npcs_present entry only (Ast R2 nit)
         if (who.facts?.length) bits.push(P('narration.npc_facts', { facts: who.facts.join('; ') }));
         if (who.memory?.length) bits.push(...nameGuard(who, pc), P('narration.npc_memory', { memories: who.memory.map(m => `- ${m}`).join('\n') }));
         if (focus.depth === 'deep') {
