@@ -38,7 +38,7 @@ const SAMPLE = {
     light: ' The light has changed from dawn to morning.', part_before: 'dawn', part: 'morning', items: 'the landlady: "turned into a gnoll"', people: p => ` These people are as they were before:\n- The landlady: "turned into a gnoll" has worn off.\nIf ${p} can see them, describe them as they are now.`,
     intent: 'turned into a gnoll', appearance: ' What they look like now: Looks: copper braids.', looks: 'copper braids', gone: 'Pop-up Stall', late: 'an hour', time: '18:00',
     body: 'sturdy.', outfit: 'a wool apron.', manner: 'brisk.', speech: 'low.', pc: p => p, attitude: 'wary', reason: ' (a broken mug)', memories: 'a broken mug', history: 'She has run the inn for years.',
-    facts: 'runs the inn', secrets: 'owes money', relationships: 'Bo: her cousin',
+    identity: 'the landlady, landlady of the inn', facts: 'runs the inn', secrets: 'owes money', relationships: 'Bo: her cousin',
     // v2 (LD-7 M1): identity pieces.
     pronouns: 'she', kind: 'half-orc', gist: 'a stern widow who runs the inn alone', features: 'hair: copper braids', says: '"Mind the step."',
     // LD-7 M3a: the marks anyone can see.

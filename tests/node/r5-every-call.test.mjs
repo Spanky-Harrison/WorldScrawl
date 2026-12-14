@@ -443,6 +443,7 @@ const ALLOW = {
     'npc.outfit_toggled': 'a toggle turned on in play (hood up); covered in outfit-visibility',
     'npc.outfit_mark_hint': 'a mark under translucent cloth; covered in outfit-visibility',
     'npc.outfit_mark_hint_at': 'a mark under translucent cloth; covered in outfit-visibility',
+    'narration.npc_secret_identity': 'a concealed or disguised person the player has not seen through; covered in m4a-secret-identity',
     'npc.outfit_glossary': 'an unusual catalog material (star cloth) worn; covered in outfit-visibility',
 };
 // (a) sees only text outside every entry. Text inside placeholder values is R8 (c), below: since R8 the map-edit op list
