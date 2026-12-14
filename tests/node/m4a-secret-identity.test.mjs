@@ -167,3 +167,22 @@ test("the inspector's What the narrator was told lists the secret identity for t
     assert.match(v.npcs_present, /Secret identity: .* is really the landlady/);
     assert.ok(i > 0);
 });
+
+test('secretIdentity: who is the real name when it is known or when there is no alias to use; the alias only for an unknown name that has one', async () => {
+    const h = inn();
+    await veil(h);
+    const hesk = H.scene.peopleNow().find(p => p.id === 'hesk');
+    assert.deepEqual(N.secretIdentity(hesk), { as: 'a bulky shrouded figure', who: 'the landlady', real: false });
+    assert.equal(N.secretIdentity({ ...hesk, known: { known: true } }), null, 'known and veiled in the player\'s view: not secret');
+    assert.deepEqual(N.secretIdentity({ ...hesk, known: { known: false }, unknownAs: '' }), { as: 'a bulky shrouded figure', who: 'Hesk', real: true }, 'no alias to use');
+    assert.equal(N.secretIdentity(null), null);
+});
+
+test('secretIdentity: a known person whose covering the player did not see go on is secret, under their real name', async () => {
+    const h = inn();
+    const i = await veil(h);
+    nameStamp(h, i);
+    for (const s of h.c.chat[i].extra.worldscrawl_npc) if (s.committed) s.source = 'map';
+    const hesk = H.scene.peopleNow().find(p => p.id === 'hesk');
+    assert.deepEqual(N.secretIdentity({ ...hesk, known: { known: true } }), { as: 'a bulky shrouded figure', who: 'Hesk', real: true });
+});
