@@ -332,11 +332,16 @@ is skipped by every reader (`liveNpcStamps` in `extension/npc.mjs`), and every s
    - they are the focus, or
    - they are following the player, or
    - the after-reply tracker flagged them in the last 3 replies.
+   - **Relations (M4)**: an engaged person also gets their relations to the others present (cast-id rows only), each named the way the player knows that person.
 3. **Topical**: adds their non-core facts. This happens only when a lore request in the current scene names them (the player's `[lore] Hesk`, or a pasted `[ws_flag: lore | Hesk]` tag), and not when the focus slice already lists every fact.
 
-The focus slice still adds every fact, the full memory and, at deep focus, the secrets' truth and the relations' bonds.
+   - **Relations (M4, Q3)**: anyone present also gets a relation whose person is named in the player's line or the last reply. A cast person counts only by an exact trigger through the name portal: their name or an alias once the player knows it, their unknownAs, or their handle (so a real name the player has not learned is no trigger). A plain-text row ("Corran") counts by its words as written. The play attitude toward that person (a disposition stamp) is over the file's starting one; a first meeting's default (indifferent, just met) is not a relation.
 
-The inspector's "What the narrator was told" table shows, for each person: the tier and its reason, whether non-core facts were added, and the name state.
+The focus slice still adds every fact, the full memory and, at deep focus, the secrets' truth and every relation (each named through the portal, never by cast id).
+
+**Concealed people (Knarfy Dec 13).** The narrator is told who a concealed or disguised person really is, so it can portray them; it is also told not to tell the player. While the player has not seen through the covering (full concealment or a disguise; not the in-view "Hesk, shrouded" case), the person's entry stays complete under the figure label or disguise, with one more piece, `narration.npc_secret_identity`: "Secret identity: a bulky shrouded figure is really the landlady, landlady of the Drowned Rat. You cannot tell who this is. Do not reveal or hint at it, and keep calling them a bulky shrouded figure." The name in it is the real one only if the player knows it, otherwise the unknownAs alias. The focus slice does not repeat it: it is fed once, in the person's people-here entry. The portal masks the real name everywhere else (the choke point swaps the gated token in only for this line, and the leak check exempts only this line). Relations of a concealed present person keep feeding, naming them by the label. A concealed stranger keeps the "introduced by name" gate line; a known person does not need it.
+
+The inspector's "What the narrator was told" table shows, for each person: the tier and its reason, whether non-core facts were added, the relation keys fed (`relations: {present, named}`), the secret identity fed for a concealed person (`secretIdentity: {as, who}`), and the name state.
 
 ### Name knowledge
 

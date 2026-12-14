@@ -4,7 +4,7 @@
 
 import { npc, render as P, outfit as O, silhouette as SIL } from './shared.mjs';
 import { outfitData } from './outfitdata.mjs';
-import { capFirst, knows, shownName } from './names.mjs';
+import { capFirst, handleOf, knows, secretIdentity, shownName } from './names.mjs';
 import { durationWords } from './words.mjs';
 import { APPEARANCE_FIELDS, alreadyShown, appearanceFieldsChanged, appearanceIntent, judgeAppearance, junkAppearanceIntent, noopAppearance, readAppearanceAnswer, sameAppearanceBase, classifyAppearanceReply, featureText, renderValue, firstClause, suggestGistFrom, fallbackLooks } from './npceffects.mjs';
 import { REVIEW_ROWS, composeRecords, endsOf, importedOwners, isOwnerStamp, pinBaseline, projectAppearance, readBaselineMap, redressCutOf, redressed, isSceneOutfit, REDRESS_TYPE, reviewFields, targetLabel } from './replay.mjs';
@@ -500,13 +500,15 @@ export function reviewSummary(c, who, rows) {
 
 /** How well an actor knows this person, in order. Automatic changes only move forward; a player edit (npc_rel) can go back. */
 export const REL_STATES = ['unmet', 'met', 'named'];
+/** The attitude a first meeting sets (the engine's default, not the story's: never fed as a relation to another person). */
+const JUST_MET = { value: 'indifferent', reason: 'just met' };
 /** Move `who`'s relationship with `n` forward to `state` (never back). The first meeting moves an unknown attitude to indifferent. */
 function relUp(n, who, state, at, by) {
     n.rel = n.rel ?? {};
     const cur = n.rel[who]?.state ?? 'unmet';
     if (REL_STATES.indexOf(state) <= REL_STATES.indexOf(cur)) return;
     n.rel[who] = { state, at, by };
-    if (cur === 'unmet' && (n.disposition[who]?.value ?? 'unknown') === 'unknown') n.disposition[who] = { value: 'indifferent', reason: 'just met' };
+    if (cur === 'unmet' && (n.disposition[who]?.value ?? 'unknown') === 'unknown') n.disposition[who] = { ...JUST_MET };
 }
 export const REL_TEXT = { unmet: "hasn't met them", met: "met, doesn't know the name", named: 'knows the name' };
 const REL_WORDS = { unmet: 'unmet', "hasn't met": 'unmet', 'not met': 'unmet', never: 'unmet', met: 'met', named: 'named', name: 'named', 'knows the name': 'named', known: 'named' };
@@ -1087,25 +1089,25 @@ function witnessed(p, last, { chat, env, frames }) {
 let figureFrameCache = null;
 let figureEnvCache = null;
 export const figureFrameStats = { builds: 0, envs: 0 };
-const figureKey = (chat, chatId) => JSON.stringify([chat.length, chat[chat.length - 1]?.swipe_id ?? 0, chatId ?? null]);
+const figureKey = (chat, chatId, gen) => JSON.stringify([chat.length, chat[chat.length - 1]?.swipe_id ?? 0, chatId ?? null, gen ?? null]);
 /** npcEnv built by the thunk make, kept for the same turn key as the frames. */
-function figureEnv(chat, make, chatId) {
-    const key = figureKey(chat, chatId);
+function figureEnv(chat, make, chatId, gen) {
+    const key = figureKey(chat, chatId, gen);
     if (figureEnvCache && figureEnvCache.chat === chat && figureEnvCache.key === key) return figureEnvCache.env;
     figureFrameStats.envs++;
     const env = make();
     figureEnvCache = { chat, key, env };
     return env;
 }
-function figureFrames(chat, last, cast, env, chatId) {
-    const key = figureKey(chat, chatId);
+function figureFrames(chat, last, cast, env, chatId, gen) {
+    const key = figureKey(chat, chatId, gen);
     if (figureFrameCache && figureFrameCache.chat === chat && figureFrameCache.key === key && figureFrameCache.last === last) return figureFrameCache.frames;
     figureFrameStats.builds++;
     const frames = framesOf(chat, last, cast);
     figureFrameCache = { chat, key, last, frames };
     return frames;
 }
-export function figureOf(p, { chat = [], end = (chat?.length ?? 1) - 1, env = null, cast = [], frames = null, view = true, chatId = null } = {}) {
+export function figureOf(p, { chat = [], end = (chat?.length ?? 1) - 1, env = null, cast = [], frames = null, view = true, chatId = null, gen = null } = {}) {
     if (!p) return null;
     const disguise = String(p.appearance?.disguise ?? '').trim();
     const sil = disguise ? null : dressView(p)?.silhouette;
@@ -1115,8 +1117,8 @@ export function figureOf(p, { chat = [], end = (chat?.length ?? 1) - 1, env = nu
     let inView = false;
     if (!disguise && view && chat?.length && (typeof env === 'function' || typeof env?.playerAt === 'function')) {
         const last = Math.max(0, Math.min(end, chat.length - 1));
-        if (typeof env === 'function') env = figureEnv(chat, env, chatId); // the scene's npcEnv, built only when a walk needs it
-        const fs = frames ?? figureFrames(chat, last, cast, env, chatId);
+        if (typeof env === 'function') env = figureEnv(chat, env, chatId, gen); // the scene's npcEnv, built only when a walk needs it
+        const fs = frames ?? figureFrames(chat, last, cast, env, chatId, gen);
         inView = witnessed(p, last, { chat, env, frames: fs });
     }
     return { label, word, inView, disguise: !!disguise };
@@ -1329,11 +1331,14 @@ export function narratorView(chat, reply, cast, env, focusKey = 'worldscrawl_foc
     const focus = stored && stored.depth ? stored : focusRules(ui >= 0 ? chat[ui]?.mes ?? '' : '', present);
     let asked = [];
     try { asked = askedLoreNames(chat, before, i => env.playerAt(i)); } catch { asked = []; }
-    const tiers = npcTiers(present, focus, { chat, index: before, said: ui >= 0 ? chat[ui]?.mes ?? '' : '', asked });
-    const slices = npcSlices(present, focus, { tiers, pc: env?.pc || 'the player', lines: { said: ui >= 0 ? chat[ui]?.mes ?? '' : '' } });
+    let people = [];
+    try { people = [...(framesOf(chat, before, cast, env?.clock).at(-1)?.values() ?? [])]; } catch { people = []; }
+    const tiers = npcTiers(present, focus, { chat, index: before, said: ui >= 0 ? chat[ui]?.mes ?? '' : '', asked, people });
+    const slices = npcSlices(present, focus, { tiers, pc: env?.pc || 'the player', lines: { said: ui >= 0 ? chat[ui]?.mes ?? '' : '' }, people });
     const listed = present.map(p => ({ id: p.id, name: p.name, depth: focus?.id === p.id && focus.depth !== 'present' ? focus.depth : 'present', // name-ok: inspector
         memories: focus?.id === p.id && focus.depth && focus.depth !== 'present' ? [...(p.memory ?? [])] : [],
-        tier: tiers[p.id].tier, why: tiers[p.id].why, topical: tiers[p.id].topical ? tiers[p.id].topicalWhy : '',
+        tier: tiers[p.id].tier, why: tiers[p.id].why, topical: tiers[p.id].topical ? tiers[p.id].topicalWhy : '', relations: tiers[p.id].relations,
+        secretIdentity: (() => { const s = secretIdentity(p); return s ? { as: s.as, who: s.who } : null; })(),
         known: p.known?.known !== false, nameWhy: p.known?.reason ?? '', shownAs: p.known?.known === false ? p.unknownAs : p.name })); // name-ok: inspector
     let comings = [];
     try { comings = comingsAndGoings(chat, before, cast, env); } catch { comings = []; }
@@ -1640,13 +1645,60 @@ const wearingText = (p, view) => {
     return [items, p.outfit].filter(Boolean).join('; ');
 };
 /**
+ * M4: the line that tells the narrator who a concealed person really is (narration.npc_secret_identity), or ''. `name` overrides the
+ * name shown (the portal's gated token {{npc!:id}} in the facts block); the default is the real name or alias the narrator would use.
+ */
+export function secretIdentityLine(p, pc = 'the player', name = null) {
+    const s = secretIdentity(p);
+    if (!s) return '';
+    return P('narration.npc_secret_identity', { shown: s.as, identity: (name && s.real ? name : s.who) + (p.role ? ', ' + p.role : ''), pc });
+}
+/** M4: the person a relation key means: a cast id (exact, in `people`), else null (a plain-text name, never looked up). */
+const relPerson = (key, people) => (people ?? []).find(q => q?.id === key) ?? null;
+/**
+ * M4: what p feels toward others (not the player): {who: {attitude, reason, bond}}, from the relation rows (bond, the file's
+ * starting attitude) with the play attitude (disposition stamps toward that person) over them; a first meeting's default
+ * (indifferent, just met) is not a relation. Rows with neither an attitude nor a bond are left out.
+ */
+export function relationsOf(p) {
+    const out = {};
+    for (const [who, r] of Object.entries(p?.relations ?? {})) if (who !== PLAYER) out[who] = { attitude: r?.attitude ?? '', reason: r?.reason ?? '', bond: r?.bond ?? '' };
+    for (const [who, d] of Object.entries(p?.disposition ?? {})) {
+        if (who === PLAYER || !d?.value || d.value === 'unknown' || (d.value === JUST_MET.value && d.reason === JUST_MET.reason)) continue;
+        out[who] = { bond: '', ...(out[who] ?? {}), attitude: d.value, reason: d.reason ?? '' };
+    }
+    return Object.fromEntries(Object.entries(out).filter(([, r]) => r.attitude || r.bond));
+}
+/** M4: the words that name q to the player through the name portal: name and aliases once known, unknownAs, and q's handle. */
+const portalWords = q => [...(knows(q).known ? [q.name, ...(Array.isArray(q.aliases) ? q.aliases : [])] : []), q.unknownAs, handleOf(q.id)].filter(w => typeof w === 'string' && w.trim()); // name-ok: inbound match
+/** M4 (Q3): is relation key `key` named in one of `texts`? A cast person by an exact trigger through the portal (an unknown name stays masked); a plain-text key as written. */
+export function relationNamed(key, people, texts) {
+    const q = relPerson(key, people);
+    const words = q ? portalWords(q) : [key];
+    return (texts ?? []).some(t => words.some(w => nameIn(t, w)));
+}
+/** M4: one relation as the narrator reads it: "the old farmer: unfriendly (he cheated her), owes him money". */
+const relationText = (key, r, people) => {
+    const q = relPerson(key, people);
+    const att = r.attitude ? r.attitude + (r.reason ? ' (' + r.reason + ')' : '') : '';
+    return (q ? shownName(q) : key) + ': ' + [att, r.bond].filter(Boolean).join(', ');
+};
+/** The latest narrator reply at or before `index` (its text), or ''. */
+function lastReplyText(chat, index) {
+    for (let i = Math.min(index, (chat?.length ?? 0) - 1); i >= 0; i--) { const m = chat[i]; if (m && !m.is_user && !m.is_system) return String(m.mes ?? ''); }
+    return '';
+}
+
+/**
  * Feeding tiers for the people present: {id: {tier, why, topical, topicalWhy}}.
  * - 'present' (background): name or unknownAs, pronouns, kind, role, identity.gist, Looks, current activity.
  * - 'engaged': looked at, in focus (talking), following the player, or flagged by the narrator ([ws_flag: npc | Name])
  *   in one of the last `recent` replies: adds features, notes, wearing, manner, speech, says, disposition and memory highlights.
  * - topical: their non-core facts (D6), only when a lore request in this scene names them (`asked`, from askedLoreNames).
+ * - relations (M4): `present`, the keys of others present (fed when engaged, T2); `named`, keys named in the player's
+ *   line or the last reply (T3, any tier; `people`, the whole folded cast, resolves cast ids through the name portal).
  */
-export function npcTiers(present, focus, { chat = [], index = -1, said = '', asked = [], recent = 3 } = {}) {
+export function npcTiers(present, focus, { chat = [], index = -1, said = '', asked = [], recent = 3, people = [] } = {}) {
     const out = {};
     const flagged = [];
     for (let i = Math.min(index, (chat?.length ?? 0) - 1), seen = 0; i >= 0 && seen < recent; i--) {
@@ -1656,6 +1708,8 @@ export function npcTiers(present, focus, { chat = [], index = -1, said = '', ask
         flagged.push(...flagsOn(m));
     }
     const hits = (list, p) => list.some(x => loreAskedNamesPerson(x, p));
+    const texts = [said, lastReplyText(chat, index)].filter(Boolean);
+    const everyone = [...(present ?? []), ...(people ?? [])];
     for (const p of present ?? []) {
         const focused = focus?.id === p.id && focus.depth && focus.depth !== 'present';
         let why = '';
@@ -1664,7 +1718,10 @@ export function npcTiers(present, focus, { chat = [], index = -1, said = '', ask
         else if (p.following) why = 'following the player';
         else if (hits(flagged, p)) why = 'the narrator flagged them in a recent reply';
         const topical = topicalFacts(p).length > 0 && hits(asked, p);
-        out[p.id] = { tier: why ? 'engaged' : 'present', why: why || 'in the background', topical, topicalWhy: topical ? 'a lore request named them' : '' };
+        const keys = Object.keys(relationsOf(p));
+        const here = keys.filter(k => k !== p.id && relPerson(k, present));
+        const named = keys.filter(k => k !== p.id && !here.includes(k) && relationNamed(k, everyone, texts));
+        out[p.id] = { tier: why ? 'engaged' : 'present', why: why || 'in the background', topical, topicalWhy: topical ? 'a lore request named them' : '', relations: { present: here, named } };
     }
     return out;
 }
@@ -1686,8 +1743,11 @@ export function relLine(p, pc = 'the player') {
 /** Above the memories when the name is unknown to them: memories use real names, but they must not say one they don't know. */
 const nameGuard = (p, pc) => (relOf(p).state === 'named' ? [] : [P('narration.npc_name_guard', { shown: shownName(p), pc })]);
 
-export function npcSlices(present, focus = {}, { tiers = null, pc = 'the player', gate = null, lines: say = {} } = {}) {
+export function npcSlices(present, focus = {}, { tiers = null, pc = 'the player', gate = null, secretGate = null, lines: say = {}, people = [] } = {}) {
     const list = present ?? [];
+    const everyone = [...list, ...(people ?? [])];
+    // M4: a concealed person's identity line; in the facts block the real name goes in as the portal's gated token (secretGate), in the inspector as is.
+    const secretLine = p => (secretGate ? secretGate(p) : secretIdentityLine(p, pc));
     if (!list.length) return { npcs_present: '', npc_focus: '' };
     const tierOf = p => tiers?.[p.id] ?? { tier: focus?.id === p.id ? 'engaged' : 'present' };
     // R5: every label is a prompt piece (D8); the person is named as the narrator may call them, with no handle (N4, D1).
@@ -1700,8 +1760,9 @@ export function npcSlices(present, focus = {}, { tiers = null, pc = 'the player'
         // The glossary explains only what this prompt names: T1 names the outermost items with their colour, T2 everything that shows.
         if (view) views.push(t.tier === 'engaged' ? view : { items: view.items.filter(v => view.t1.includes(v.item)).map(v => ({ ...v, item: { ...v.item, material: '' } })) });
         const bits = [`${capFirst(shownName(p))}:`];
-        if (gate && p.unknownAs && shownName(p) !== p.name) bits.push(gate(p)); // name-ok: portal compare
+        if (gate && p.unknownAs && !knows(p).known && shownName(p) !== p.name) bits.push(gate(p)); // name-ok: portal compare (a known name that is concealed is told by the secret line)
         bits.push(...identityBits(p));
+        { const sl = secretLine(p); if (sl) bits.push(sl); }
         if (p.gist) bits.push(P('narration.npc_gist', { gist: p.gist }));
         // M3a T1: the Looks gist (a hidden feature drops out of it), then the outermost clothing by name.
         // M3d: under heavy concealment the silhouette leads; under full it is all the Looks line says (§7.4b).
@@ -1746,20 +1807,25 @@ export function npcSlices(present, focus = {}, { tiers = null, pc = 'the player'
         // D6: [lore] <name> pulls their non-core facts (not when the focus slice below already lists every fact).
         const factsInFocus = focus?.id === p.id && focus.depth && focus.depth !== 'present';
         if (t.topical && !factsInFocus && topicalFacts(p).length) bits.push(P('narration.npc_topical_facts', { facts: topicalFacts(p).join('; ') }));
+        // M4: relations to others present (T2, engaged) and to someone named (T3); the deep focus slice below lists them all.
+        const deepHere = focus?.id === p.id && focus.depth === 'deep';
+        const rels = relationsOf(p);
+        const relKeys = deepHere ? [] : [...(t.tier === 'engaged' ? t.relations?.present ?? [] : []), ...(t.relations?.named ?? [])].filter(k => rels[k]);
+        if (relKeys.length) bits.push(P('narration.npc_relationships', { relationships: relKeys.map(k => relationText(k, rels[k], everyone)).join('; ') }));
         return bits.join(' ').replace(/\.\./g, '.');
     });
     const who = focus?.id ? list.find(p => p.id === focus.id) : null;
     let npc_focus = '';
     if (who && focus.depth && focus.depth !== 'present') {
-        const bits = [P('narration.npc_more', { shown: shownName(who) }), relLine(who, pc)];
+        const bits = [P('narration.npc_more', { shown: shownName(who) }), relLine(who, pc)]; // the secret-identity line is in the person's npcs_present entry only (Ast R2 nit)
         if (who.facts?.length) bits.push(P('narration.npc_facts', { facts: who.facts.join('; ') }));
         if (who.memory?.length) bits.push(...nameGuard(who, pc), P('narration.npc_memory', { memories: who.memory.map(m => `- ${m}`).join('\n') }));
         if (focus.depth === 'deep') {
-            // Interim (until M6 / M4): the secrets' truth and the relations' bonds feed as today's deep secrets and relationships.
+            // Interim (until M6): the secrets' truth feeds as today's deep secrets. M4: every relation (T3 by depth), each named through the portal.
             const secrets = (who.secrets ?? []).map(x => x?.text).filter(Boolean);
-            const bonds = Object.entries(who.relations ?? {}).filter(([, r]) => r?.bond);
+            const rels = Object.entries(relationsOf(who));
             if (secrets.length) bits.push(P('narration.npc_secrets', { secrets: secrets.join('; ') }));
-            if (bonds.length) bits.push(P('narration.npc_relationships', { relationships: bonds.map(([k, r]) => `${k}: ${r.bond}`).join('; ') }));
+            if (rels.length) bits.push(P('narration.npc_relationships', { relationships: rels.map(([k, r]) => relationText(k, r, everyone)).join('; ') }));
         }
         npc_focus = bits.join('\n');
     }
