@@ -77,7 +77,7 @@ test('the robe and a mesh eye-veil in one turn: in view too', async () => {
     assert.equal(fig(h.c, play(h.c)).inView, true);
 });
 
-test('a swap that keeps her full but adds the figure item counts (robe and blindfold off, power armour on, one turn)', async () => {
+test('a swap that keeps her full but changes the figure (robe and blindfold off, power armour on, one turn) does not restart an unseen run', async () => {
     await withFile([ROBE, BLIND], async () => {
         const h = inn();
         assert.equal(fig(h.c, play(h.c)).inView, false);
@@ -85,8 +85,8 @@ test('a swap that keeps her full but adds the figure item counts (robe and blind
         const p = play(h.c);
         assert.equal(p.why.concealment.level, 'full');
         assert.equal(p.why.concealment.figureWord, 'armoured');
-        assert.equal(fig(h.c, p).inView, true, 'the stamp added the figure item');
-        assert.equal(shown(h.c), 'Hesk, armoured');
+        assert.equal(fig(h.c, p).inView, false, 'the run began in her file, unseen: switching the outer item while she stays at full does not restart it');
+        assert.equal(shown(h.c), p.why.concealment.figureLabel);
     }, ['dress', 'apron', 'belt']);
 });
 
@@ -199,7 +199,7 @@ test('Reveal names stays names-only: every name is known, but a concealed person
             assert.equal(N.maskText('Hesk waits.', [p]), 'A bulky shrouded figure waits.');
             assert.deepEqual(N.nameLeaks('Hesk waits', [p]), [{ id: 'hesk', name: 'Hesk' }]);
             await turn(h, 'Hesk sheds robe and blindfold and clanks into power armour.', remove('black full veil robe'), remove('blindfold'), add('power armour'));
-            assert.equal(N.shownName(play(h.c)), 'Hesk, armoured', 'seen going on: the name stays, as for anyone known');
+            assert.equal(N.shownName(play(h.c)), play(h.c).why.concealment.figureLabel, 'the run began unseen: a swap while she stays at full does not make it seen');
         }, ['dress', 'apron', 'belt']);
         const bare = inn();
         assert.equal(N.shownName(play(bare.c)), 'Hesk', 'a person who is not concealed has their name');
@@ -208,7 +208,7 @@ test('Reveal names stays names-only: every name is known, but a concealed person
     } finally { N.configureNames({ reveal: () => false }); }
 });
 
-test('walk-back details through figureOf frames: a figure item revealed by taking another off was not seen going on; a stamp on message 0 over a shrouded baseline starts nothing', async () => {
+test('walk-back details through figureOf frames: a figure item revealed by taking another off keeps the run the player saw begin', async () => {
     // armour worn over the robe came off, revealing the robe (frames built from the real chat, the armour added to its worn list)
     const h = inn();
     const i = await turn(h, 'Hesk veils herself, robe and blindfold.', add('black full veil robe'), add('blindfold'));
@@ -222,7 +222,7 @@ test('walk-back details through figureOf frames: a figure item revealed by takin
     assert.equal(H.npcMod.dressView(f2).silhouette.figureItem.id, 'arm');
     assert.equal(H.npcMod.dressView(f3).silhouette.level, 'full'); assert.equal(H.npcMod.dressView(f3).silhouette.figureItem.id, 'full_veil_robe');
     assert.equal(figureOf(f2, { chat: h.c.chat, end: i, env: env(h.c), frames }).inView, true, 'the armour on top: seen going on');
-    assert.equal(figureOf(f3, { chat: h.c.chat, env: env(h.c), frames }).inView, false, 'the robe revealed under it was never seen going on');
+    assert.equal(figureOf(f3, { chat: h.c.chat, env: env(h.c), frames }).inView, true, 'she stayed at full since the robe went on in view: one run');
 });
 
 test('a clothing change on message 0 over a baseline that was already shrouded starts no concealment', async () => {
@@ -242,4 +242,96 @@ test('a clothing change on message 0 over a baseline that was already shrouded s
     h.c.chat[0].extra.worldscrawl_npc = [...(h.c.chat[0].extra.worldscrawl_npc ?? []), ...h.c.chat[i].extra.worldscrawl_npc]; h.c.chat[i].extra.worldscrawl_npc = [];
     assert.equal(play(h.c).why.concealment.level, 'full');
     assert.equal(fig(h.c, play(h.c)).inView, true);
+});
+
+// ------------------------------------------------------------------ R1 nits: layered removal, id-less worn entries, the per-turn cache
+const CLOAK = { id: 'clk', garment: 'cloak', color: 'grey', toggled: ['hood'] };
+test('layered removal: robe on in view, a hooded cloak over it, the cloak off while she stays at full: still witnessed ("Hesk, shrouded")', async () => {
+    const h = inn();
+    await turn(h, 'Hesk veils herself, robe and blindfold.', add('black full veil robe'), add('blindfold'));
+    assert.equal(shown(h.c), 'Hesk, shrouded');
+    await turn(h, 'Hesk, shrouded, throws a grey cloak over it, hood up.', add('grey cloak'));
+    await turn(h, 'Hesk pulls the grey cloak hood up.', { action: 'outfit', op: 'toggle', item: 'grey cloak', toggle: 'hood' }).catch(() => null);
+    const mid = play(h.c);
+    assert.equal(mid.why.concealment.level, 'full');
+    assert.equal(fig(h.c, mid).inView, true, 'a cloak over it does not restart the run');
+    await turn(h, 'Hesk takes the grey cloak off.', remove('grey cloak'));
+    const p = play(h.c);
+    assert.equal(p.why.concealment.level, 'full'); assert.equal(p.why.concealment.figureWord, 'shrouded');
+    assert.equal(fig(h.c, p).inView, true);
+    assert.equal(shown(h.c), 'Hesk, shrouded');
+});
+
+test('layered removal: robe on unseen, a cloak over it in view, the cloak off: the run began unseen, so she stays masked', async () => {
+    await withFile([ROBE, BLIND], async () => {
+        const h = inn();
+        assert.equal(fig(h.c, play(h.c)).inView, false);
+        await turn(h, 'Hesk, the landlady, the bulky shrouded figure, throws a grey cloak over it.', add('grey cloak'));
+        assert.equal(play(h.c).why.concealment.level, 'full');
+        assert.equal(fig(h.c, play(h.c)).inView, false, 'seen putting a cloak on over an unseen concealment does not start a witnessed run');
+        await turn(h, 'Hesk takes the grey cloak off.', remove('grey cloak'));
+        assert.equal(fig(h.c, play(h.c)).inView, false);
+        assert.equal(shown(h.c), 'a bulky shrouded figure');
+    });
+});
+
+test('layered removal: drop below full and re-cover unseen: masked again', async () => {
+    const h = inn();
+    await turn(h, 'Hesk veils herself, robe and blindfold.', add('black full veil robe'), add('blindfold'));
+    assert.equal(shown(h.c), 'Hesk, shrouded');
+    await turn(h, 'Hesk lifts the blindfold.', remove('blindfold'));
+    assert.equal(play(h.c).why.concealment.level, 'heavy');
+    away(h.c, await turn(h, 'Hesk ties the blindfold on again.', add('blindfold')));
+    assert.equal(play(h.c).why.concealment.level, 'full');
+    assert.equal(fig(h.c, play(h.c)).inView, false);
+    assert.equal(shown(h.c), 'a bulky shrouded figure');
+    // then a cloak over it, in view: still the unseen run
+    await turn(h, 'A bulky shrouded figure throws a grey cloak over it.', add('grey cloak'));
+    assert.equal(fig(h.c, play(h.c)).inView, false);
+});
+
+test('an id-less worn entry (robe and blindfold with no id) keeps a witnessed concealment after later messages', async () => {
+    await withFile([{ garment: 'full_veil_robe', color: 'black' }, { garment: 'blindfold', color: 'black' }], async () => {
+        const h = inn();
+        // from the file: unseen
+        assert.equal(fig(h.c, play(h.c)).inView, false);
+    });
+    const h = inn();
+    const i = await turn(h, 'Hesk veils herself, robe and blindfold.', add('black full veil robe'), add('blindfold'));
+    for (const m of h.c.chat) for (const s of m.extra?.worldscrawl_npc ?? []) if (s.committed?.text && typeof s.committed.text === 'object') delete s.committed.text.id;
+    const p = play(h.c);
+    const added = p.worn.filter(w => /full_veil_robe|blindfold/.test(w.garment));
+    assert.equal(added.length, 2);
+    for (const w of added) delete w.id; // an id-less worn entry, as a hand-written file may hold
+    assert.equal(p.why.concealment.level, 'full');
+    reply(h.c, 'She pours a drink.');
+    reply(h.c, 'She wipes the bar.');
+    assert.equal(fig(h.c, play(h.c)).inView, true);
+    assert.equal(shown(h.c), 'Hesk, shrouded');
+});
+
+test('the per-turn cache: repeated portal calls build the frames once; a new message, a swipe change or another chat rebuilds them', async () => {
+    const NPC = H.npcMod;
+    const h = inn();
+    await turn(h, 'Hesk veils herself, robe and blindfold.', add('black full veil robe'), add('blindfold'));
+    const p = knownP(play(h.c));
+    const before = NPC.figureFrameStats.builds;
+    for (let n = 0; n < 5; n++) { assert.equal(N.shownName(p), 'Hesk, shrouded'); N.maskText('Hesk waits.', [p]); }
+    const built = NPC.figureFrameStats.builds - before;
+    assert.ok(built <= 1, 'built ' + built);
+    const again = NPC.figureFrameStats.builds;
+    N.shownName(p);
+    assert.equal(NPC.figureFrameStats.builds, again, 'cached');
+    reply(h.c, 'She pours a drink.');
+    N.shownName(knownP(play(h.c)));
+    assert.equal(NPC.figureFrameStats.builds, again + 1, 'a message added: rebuilt');
+    const last = h.c.chat[h.c.chat.length - 1];
+    last.swipe_id = 1; last.swipes = [last.mes, last.mes]; last.swipe_info = [{ extra: {} }, { extra: {} }];
+    N.shownName(knownP(play(h.c)));
+    assert.equal(NPC.figureFrameStats.builds, again + 2, 'the swipe changed: rebuilt');
+    const saved = h.c.chatId, savedGet = h.c.getCurrentChatId;
+    h.c.chatId = 'other-chat'; h.c.getCurrentChatId = () => 'other-chat';
+    N.shownName(knownP(play(h.c)));
+    assert.equal(NPC.figureFrameStats.builds, again + 3, 'another chat: rebuilt');
+    h.c.chatId = saved; h.c.getCurrentChatId = savedGet;
 });
