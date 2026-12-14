@@ -41,7 +41,7 @@ test('the core pack loads clean through loadCatalog: counts, one pack, nothing l
     assert.deepEqual(LOADED.problems, []);
     assert.deepEqual(LOADED.warnings, []);
     assert.deepEqual(CAT.packs, ['core']);
-    assert.equal(Object.keys(CAT.garments).length, 56);
+    assert.equal(Object.keys(CAT.garments).length, 58);
     assert.equal(Object.keys(CAT.materials).length, 10);
     assert.equal(Object.keys(CAT.colors).length, 21);
     assert.equal(Object.keys(CAT.palettes).length, 8);
@@ -592,7 +592,7 @@ test('generic template rolls over the whole test catalog: no clash, the floor ho
         if (style === 'default' || style === 'conservative') for (const w of r.worn) assert.ok(!['fishnet_top', 'bodystocking', 'chiffon_overdress'].includes(w.garment), w.garment + ' on a covered zone in ' + style);
     }
     // what the template can reach, and what only presets (or the author) dress in
-    assert.deepEqual(Object.keys(CAT.garments).filter(g => !rolled.has(g)).sort(), ['corset', 'fingerless_gloves', 'full_plate', 'keys', 'necklace', 'piercing', 'power_armour', 'ring', 'single_bracer', 'brooch'].sort());
+    assert.deepEqual(Object.keys(CAT.garments).filter(g => !rolled.has(g)).sort(), ['blindfold', 'corset', 'fingerless_gloves', 'full_plate', 'keys', 'necklace', 'piercing', 'power_armour', 'ring', 'single_bracer', 'brooch'].sort()); // the blindfold is for a prisoner role no context has
 });
 
 test('rollOutfit with a preset: a missing preset, a custom object and "auto"', () => {
@@ -799,7 +799,7 @@ test('GET /catalog and POST /catalog/roll carry presets through the real routes'
     const j = c.get('/catalog').json();
     assert.deepEqual(Object.keys(j.presets).sort(), [...PRESETS].sort());
     assert.equal(j.presets.town_guard.name, 'town guard');
-    assert.equal(Object.keys(j.garments).length, 56);
+    assert.equal(Object.keys(j.garments).length, 58);
     assert.deepEqual(j.problems, []);
     const body = { npc: 'hesk', tags: ['era:medieval', 'role:guard'] };
     const none = c.post('/catalog/roll', { json: body });
@@ -860,12 +860,15 @@ const NEW_GARMENTS = {
     necklace: { layers: ['skin', 'inner', 'middle', 'outer'], covers: [], at: ['neck_front'] },
     ring: { layers: ['skin'], covers: [], at: ['finger_l'] },
     keys: { layers: ['outer'], covers: [], at: ['abdomen'] },
+    // M3d slice 2: the blindfold and the mesh eye-veil (opaque over both eyes; the M3d tests hold their worked cases)
+    blindfold: { layers: ['outer'], covers: ['eye_l', 'eye_r'] },
+    eye_veil: { layers: ['outer'], covers: ['eye_l', 'eye_r'] },
 };
 const UNIFORM = { armor_vest: ['guard', 'soldier'], power_armour: ['soldier'], tabard: ['guard', 'herald'], cuirass: ['guard', 'knight', 'soldier'], full_plate: ['knight'], open_helm: ['guard', 'knight', 'soldier'],
-    full_helm: ['knight', 'soldier'], visored_helm: ['guard', 'knight', 'soldier'], half_mask: ['thief'], domino_mask: ['thief'], full_veil_robe: ['clergy'], keys: ['innkeeper', 'jailer'] };
+    full_helm: ['knight', 'soldier'], visored_helm: ['guard', 'knight', 'soldier'], half_mask: ['thief'], domino_mask: ['thief'], blindfold: ['prisoner'], eye_veil: ['clergy'], full_veil_robe: ['clergy'], keys: ['innkeeper', 'jailer'] };
 
 test('the review table: every garment M3c added has exactly the coverage, layers, tightness, transparency and anchors that were reviewed', () => {
-    assert.equal(Object.keys(NEW_GARMENTS).length + 22, Object.keys(CAT.garments).length, '22 from M3a and the table');
+    assert.equal(Object.keys(NEW_GARMENTS).length + 22, Object.keys(CAT.garments).length, '22 from M3a and M3d and the table');
     for (const [id, e] of Object.entries(NEW_GARMENTS)) {
         const g = CAT.garments[id];
         assert.ok(g, id);

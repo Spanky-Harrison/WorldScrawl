@@ -45,7 +45,7 @@ test('silhouette.json loads through loadSilhouette, passes its checks, and weigh
     assert.deepEqual(loadSilhouette(SILHOUETTE_FILE, ANATOMY), D);
     assert.deepEqual(D.sizes, SIZES); assert.deepEqual(D.builds, BUILDS);
     assert.deepEqual(D.size_words, { fine: 'minute', diminutive: 'tiny', tiny: 'tiny', large: 'large', huge: 'huge', gargantuan: 'gigantic', colossal: 'colossal' });
-    assert.deepEqual(D.height_thresholds, { short_below: 0.12, tall_above: 0.08, towering_above: 0.15 });
+    assert.deepEqual(D.height_thresholds, { short_below: 0.09, tall_above: 0.06, towering_above: 0.15 });
     assert.deepEqual(D.plain_words, { slight: 'slight', average: '', heavy: 'heavyset' });
     assert.deepEqual(D.coarse_words, { slight: 'thin', average: '', heavy: 'bulky' });
     assert.deepEqual(D.concealment_thresholds, { heavy: 0.7, full: 0.85 });
@@ -101,13 +101,13 @@ test('size and height: bulk steps clamp, kinds are measured against their own ki
     assert.equal(kindSize('Halfling', D), 'small'); assert.equal(kindSize('ogre', D), 'large'); assert.equal(kindSize('gelatinous cube', D), 'medium');
     assert.equal(typicalHeight('small', 'halfling', D), 36); assert.equal(typicalHeight('small', 'human', D), 40); assert.equal(typicalHeight('large', 'human', D), 108);
     assert.equal(heightClass(36, 36, D), ''); assert.equal(heightClass(31, 36, D), 'short'); assert.equal(heightClass(0, 36, D), ''); assert.equal(heightClass(70, null, D), '');
-    // exact thresholds land on their side (12% below, 8% and 15% above)
-    assert.equal(heightClass(88, 100, D), 'short'); assert.equal(heightClass(89, 100, D), '');
-    assert.equal(heightClass(108, 100, D), 'tall'); assert.equal(heightClass(107, 100, D), '');
+    // exact thresholds land on their side (9% below, 6% and 15% above)
+    assert.equal(heightClass(91, 100, D), 'short'); assert.equal(heightClass(92, 100, D), '');
+    assert.equal(heightClass(106, 100, D), 'tall'); assert.equal(heightClass(105, 100, D), '');
     assert.equal(heightClass(115, 100, D), 'towering'); assert.equal(heightClass(114, 100, D), 'tall');
     assert.equal(sizeWord('small', 36, 'halfling', D), '');
     assert.equal(sizeWord('small', 30, 'halfling', D), 'short');
-    assert.equal(sizeWord('small', 36, 'human', D), '');
+    assert.equal(sizeWord('small', 36, 'human', D), 'short'); // 10% under a small human's 40
     assert.equal(sizeWord('medium', 60, 'human', D), 'short');
     assert.equal(sizeWord('medium', 75, 'human', D), 'tall');
     assert.equal(sizeWord('medium', 80, 'human', D), 'towering');
@@ -309,7 +309,7 @@ test('concealment edge cases: no anatomy conceals nothing, the face needs every 
 
 test('concealedLooks: full is silhouette only, heavy leads with the silhouette, none and partial keep the caller\'s line', () => {
     const s = sil([DRESS, VEIL, CLOAK()], { ...SLIGHT, gait: 'a quick, light step' });
-    assert.equal(concealedLooks({ pronouns: 'she/her' }, s, { looks: 'copper braids', clothing: 'in a white veil', say, data: D }), 'a short, thin figure in a grey hooded cloak, a quick, light step');
+    assert.equal(concealedLooks({ pronouns: 'she/her' }, s, { looks: 'copper braids', clothing: 'in a white veil', say, data: D }), 'a short, thin cloaked figure, a quick, light step');
     const d = sil([DRESS, VEIL, CLOAK(false)], { ...HEAVY, height: 76 });
     assert.equal(concealedLooks({ pronouns: 'she/her' }, d, { looks: 'copper braids', clothing: 'in a white veil', say, data: D }), 'a tall, bulky woman in a grey hooded cloak, copper braids, in a white veil');
     assert.equal(concealedLooks({ pronouns: 'he/him' }, d, { say, data: D }), 'a tall, bulky man in a grey hooded cloak');
@@ -319,7 +319,7 @@ test('concealedLooks: full is silhouette only, heavy leads with the silhouette, 
     const plain = sil([DRESS, VEIL, CLOAK(false)], {});
     assert.equal(concealedLooks({ pronouns: 'they' }, plain, { say, data: D }), 'a person in a grey hooded cloak');
     const full0 = sil([{ id: 'p', garment: 'full_plate', color: 'black' }], { size: 'small' });
-    assert.equal(concealedLooks({}, full0, { say, data: D }), 'a figure in a black ' + CAT.garments.full_plate.name + ', moves with a clank of plate');
+    assert.equal(concealedLooks({}, full0, { say, data: D }), full0.figureLabel + ', moves with a clank of plate');
     assert.equal(concealedLooks({}, null, { say, data: D }), null);
     assert.equal(concealedLooks({}, { ...s, level: 'partial' }, { say, data: D }), null);
     assert.equal(concealedLooks({}, { ...s, level: 'none' }, { say, data: D }), null);
@@ -333,7 +333,7 @@ test('the people block: full concealment is silhouette-only (no hidden features,
     const appearance = { gist: 'a raw-boned woman in her late forties with copper braids', age: 'late forties', ...SLIGHT, gait: 'a quick, light step', features: { hair: 'copper braids' }, gistFrom: ['age', 'hair'] };
     const full = person('mira', { appearance, looks: appearance.gist, worn: [DRESS, VEIL, CLOAK()] });
     const out = looksOf([full], { catalog: CAT, anatomy: ANATOMY, silhouette: D });
-    assert.match(out, /a short, thin figure in a grey hooded cloak, a quick, light step/);
+    assert.match(out, /a short, thin cloaked figure, a quick, light step/);
     assert.doesNotMatch(out, /copper|forties|white veil/);
     const heavy = person('mira', { appearance, looks: appearance.gist, worn: [DRESS, VEIL, CLOAK(false)] });
     const h = looksOf([heavy], { catalog: CAT, anatomy: ANATOMY, silhouette: D });

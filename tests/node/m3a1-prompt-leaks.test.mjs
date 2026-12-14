@@ -119,7 +119,7 @@ test('prompt-wide: tracker lines, engaged slices, light edit, gist rewrite and s
 });
 
 test('a feature key that is a field name warns in the validator and in the editor; the feature still wins', () => {
-    assert.deepEqual(RESERVED_FEATURE_KEYS, ['age', 'size', 'height', 'build', 'build_detail', 'gait', 'notes', 'marks', 'gist', 'gistFrom']);
+    assert.deepEqual(RESERVED_FEATURE_KEYS, ['age', 'size', 'height', 'build', 'build_detail', 'gait', 'disguise', 'notes', 'marks', 'gist', 'gistFrom']);
     const raw = { schema: 2, id: 'wren', name: 'Wren', identity: { gist: 'a ferry hand' }, appearance: { features: { hair: 'red', build: 'a big, raw-boned frame', marks: 'freckles' } } };
     const res = validateRecord(raw);
     assert.equal(res.ok, true, JSON.stringify(res.problems));
