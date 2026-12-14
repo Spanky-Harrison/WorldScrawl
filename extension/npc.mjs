@@ -1066,7 +1066,7 @@ function witnessed(p, last, { chat, env, frames }) {
     for (let k = last; k >= 0; k--) {
         const now = cur(k);
         if (!now || !fullAt(now) || figureIdOf(now) !== fid) return false;
-        const before = k > 0 ? cur(k - 1) : (now ? { ...now, worn: base?.worn ?? [] } : null);
+        const before = k > 0 ? cur(k - 1) : { ...now, worn: base?.worn ?? [] };
         const wornBefore = new Set((before?.worn ?? []).map(w => String(w?.id ?? '')));
         if (before && fullAt(before) && wornBefore.has(fid)) continue;
         // k is where this concealment began: was it a clothing change the player saw?
