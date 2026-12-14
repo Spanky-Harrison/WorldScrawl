@@ -124,3 +124,42 @@ test("the inspector's What the narrator was told: each person's relation keys fe
     assert.deepEqual(her.relations, { present: [], named: ['old-tom'] });
     assert.match(v.npcs_present, /Relationships: the old farmer: unfriendly \(he never pays\), owes him money; avoids him/);
 });
+
+test('npcTiers: a row keyed by the person themselves is never fed as a relation to someone present', () => {
+    const p = { id: 'hesk', name: 'Hesk', relations: { hesk: { bond: 'talks to herself' }, 'old-tom': { bond: 'owes him' } } };
+    const q = { id: 'old-tom', name: 'Old Tom' };
+    assert.deepEqual(NPC.npcTiers([p, q], {}, {}).hesk.relations, { present: ['old-tom'], named: [] });
+});
+
+const viewEnv = c => ({ exists: a => !!a, relocate: {}, names: a => a, clock: k => scene.npcClock(c.chat, k), playerAt: k => positionOf(c.chat, Math.min(k, c.chat.length - 1))?.address ?? '' });
+const msg = (is_user, mes, extra = {}) => ({ is_user, mes, swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_intent_checked: true, ...extra } });
+
+test('T3 by the last reply when that reply is the first message of the chat', async () => {
+    const h = boot(AWAY);
+    h.c.chat[0].mes = 'The landlady glares at the stool the old farmer left empty.';
+    const text = await narrate(h, 'I nod.');
+    assert.match(herLine(text), /the old farmer: unfriendly/);
+});
+
+test("the inspector: a chat that opens with the player's line, and a name learned later counts from the cast as it stood at that reply", async () => {
+    const h = boot(AWAY);
+    const c = h.c;
+    const first = c.chat[0].extra;
+    c.chat = [msg(true, 'I ask Hesk about the old farmer.', first), msg(false, 'She scowls.')];
+    let v = NPC.narratorView(c.chat, 1, scene.castPack().npcs, viewEnv(c));
+    let her = v.listed.find(x => x.id === 'hesk');
+    assert.deepEqual(her.relations, { present: [], named: ['old-tom'] });
+    assert.match(v.npcs_present, /Attitude toward the player/);
+    assert.doesNotMatch(v.npcs_present, /undefined/);
+    c.chat.push(msg(true, 'Who is the old farmer?'), msg(false, 'Hesk says his name is Old Tom.', { worldscrawl_npc: [{ swipe: 0, type: 'npc_name', v: 2, id: 'old-tom', who: 'player', source: 'bracket' }] }),
+        msg(true, 'I ask Hesk whether Old Tom is coming tonight.'), msg(false, 'She shrugs.'));
+    v = NPC.narratorView(c.chat, 5, scene.castPack().npcs, viewEnv(c));
+    her = v.listed.find(x => x.id === 'hesk');
+    assert.deepEqual(her.relations, { present: [], named: ['old-tom'] }, 'now known: his real name is a trigger');
+    assert.match(v.npcs_present, /Relationships: Old Tom: unfriendly/);
+});
+
+test('portal words: a cast person with no unknownAs is named by name', () => {
+    const p = { id: 'hesk', name: 'Hesk', relations: { bryn: { bond: 'her cousin' } } };
+    assert.deepEqual(NPC.npcTiers([p], {}, { said: 'Is Bryn about?', people: [{ id: 'bryn', name: 'Bryn' }] }).hesk.relations, { present: [], named: ['bryn'] });
+});
