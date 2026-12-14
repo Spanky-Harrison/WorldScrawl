@@ -100,12 +100,18 @@ test('an unconcealed stranger and an unconcealed known person get no secret line
     assert.match(text, /^Hesk: /m);
 });
 
-test('the focus slice carries the secret line when the concealed person is the focus', async () => {
-    const h = inn();
-    await veil(h);
-    const text = await narrate(h, 'I talk to the figure about her past.');
-    const focus = text.slice(text.indexOf('More about'));
-    assert.match(focus, /Secret identity: A [a-z ]*shrouded figure is really the landlady/i);
+test('when the concealed person is the focus, the secret line appears exactly once (in their people-here entry, not in the focus slice)', async () => {
+    for (const known of [false, true]) {
+        const h = inn();
+        const i = await veil(h);
+        if (known) { nameStamp(h, i); for (const st of h.c.chat[i].extra.worldscrawl_npc) if (st.committed) st.source = 'map'; }
+        const text = await narrate(h, 'I talk to the figure about her past.');
+        assert.ok(text.indexOf('More about') > 0, 'the focus slice was fed: ' + text);
+        assert.equal((text.match(/Secret identity:/g) ?? []).length, 1, (known ? 'known' : 'stranger') + ': ' + text);
+        const entry = text.split('\n').find(l => /^A [a-z ]*shrouded figure: /i.test(l)) ?? '';
+        assert.match(entry, new RegExp('Secret identity: a bulky shrouded figure is really ' + (known ? 'Hesk' : 'the landlady'), 'i'));
+        assert.doesNotMatch(text.slice(text.indexOf('More about')), /Secret identity/);
+    }
 });
 
 test('the leak check: the known name is allowed in the secret line only; the same name anywhere else is still caught', async () => {
