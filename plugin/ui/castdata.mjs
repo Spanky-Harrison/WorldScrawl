@@ -358,8 +358,20 @@ export function formProblems(f, { places = null, ids = new Set(), resolve = null
  * Inline warnings that do not block saving (the load notes the server gives too): a might block overlapping another timed
  * row, a might option not on the map yet, a single-word off-map option (probably a typo). {field: message}, keys 'schedule.N.warn'.
  */
-export function formWarnings(f, { resolve = null, baseMode = false, catalog = null, anatomy = null } = {}) {
+export function formWarnings(f, { resolve = null, baseMode = false, catalog = null, anatomy = null, people = [] } = {}) {
     const w = {};
+    // M4d: a relation row's who. A cast id is looked up and named through the name portal; a plain name is fed as written, so a cast person's
+    // own name or alias there would tell the narrator a name the player may not know yet. Warned, never blocked.
+    const relWarn = [];
+    for (const r of f.relations ?? []) {
+        const who = s(r.who);
+        if (!who) continue;
+        const hit = people.find(x => normName(x.name) === normName(who) || (x.aliases ?? []).some(a => normName(a) === normName(who)));
+        if (who === 'player') relWarn.push('The player has their own fields above; a row named player is not used.');
+        else if (s(f.id) && (who === s(f.id) || hit?.id === s(f.id))) relWarn.push('A person\u2019s relation to themselves is never fed.');
+        else if (hit && !people.some(x => x.id === who)) relWarn.push(`"${who}" is ${hit.name}\u2019s name. Use their id (${hit.id}) so the narrator is only given the name the player knows.`);
+    }
+    if (relWarn.length) w['relations.warn'] = [...new Set(relWarn)].join(' ');
     // M3a: the worn items against this world's catalog (a clash, a strict garment sharing its layer, a layer it cannot take,
     // a garment not in the packs, the Looks line naming a garment): the validator's own sentences, shown before saving.
     if (catalog) {
@@ -637,7 +649,7 @@ export function editSeed(play, rec = null, { includePlay = false, includeEffects
     if (!play) return formFromRecord(rec ?? null);
     // "Include active effects" (off by default): the temporary changes in force, as a separate list. The base above stays lasting only.
     const authored = authorRecord(play, { includePlay, effects: includeEffects ? (play.effectsNow ?? []) : null });
-    return formFromRecord(authored ?? play.record ?? play);
+    return overlayPlay(formFromRecord(authored ?? play.record ?? play), play, { rows: includePlay });
 }
 /** Field changes Update would write. Empty when a temporary transformation is the only difference. */
 export function authoringChanges(rec, play) {
@@ -662,7 +674,7 @@ export function playSummary(play, placeName = a => a) {
     if (play.memory?.length) rows.push(['Remembers', play.memory.slice(-3).join('; ')]);
     return rows;
 }
-const REL_SHOWN = { unmet: "hasn't met you", met: "met you, doesn't know your name", named: 'knows your name' };
+export const REL_SHOWN = { unmet: "hasn't met you", met: "met you, doesn't know your name", named: 'knows your name' };
 /** "met you, doesn't know your name (message #4, memory)": the relationship state and the stamp that set it. */
 export function relText(r) {
     if (!r?.state) return REL_SHOWN.unmet;
@@ -725,11 +737,33 @@ export const FORM_FIELDS = { pronouns: 'pronouns', kind: 'kind', role: 'identity
     manner: 'personality.manner', speech: 'personality.speech', says: 'personality.says', wants: 'personality.wants' };
 /** Form parts a chat stamp cannot set yet (a cast file edit only, until the milestone that stamps them). */
 const FILE_ONLY = { age: 'age', size: 'size', height: 'height', build: 'build', build_detail: 'build detail', gait: 'gait', features: 'features', marks: 'marks', worn: 'worn items', carried: 'carried items' };
+/** npc.mjs JUST_MET: the attitude a first meeting sets (the engine's default, not a relation). */
+const JUST_MET = { value: 'indifferent', reason: 'just met' };
+/**
+ * M4d: this chat's relation state laid over a form: how well they know the player (knows), and with rows, the others' rows as the chat
+ * has them now (the play attitude and bond over the file's; a first meeting's default is not an attitude, and a row left with nothing is no row).
+ */
+function overlayPlay(f, play, { rows = true } = {}) {
+    f.knows = s(play?.relations?.player?.knows?.state) || 'unmet';
+    if (!rows) return f;
+    for (const [who, r] of Object.entries(play?.relations ?? {})) {
+        if (who === 'player' || !r || typeof r !== 'object') continue;
+        const att = s(r.attitude) === JUST_MET.value && s(r.reason) === JUST_MET.reason ? '' : s(r.attitude);
+        let row = f.relations.find(x => x.who === who);
+        if (!row && !att && !s(r.bond)) continue;
+        if (!row) f.relations.push(row = { who, attitude: '', reason: '', bond: '' });
+        row.attitude = att; row.reason = att ? s(r.reason) : '';
+        if (r.bond !== undefined) row.bond = s(r.bond);
+    }
+    f.relations = f.relations.filter(r => r.attitude || r.reason || r.bond);
+    return f;
+}
 /** A form for "In this chat": the person as the chat has them now (their folded state, not the cast file), with this chat's memories and attitude toward the player. */
 export function formFromPlay(play) {
     const f = formFromRecord(play?.record ?? play ?? {});
     const d = play?.relations?.player;
     if (d) { f.disposition = d.attitude ?? ''; f.reason = d.reason ?? ''; }
+    overlayPlay(f, play);
     if (Array.isArray(play?.memory)) f.memory = play.memory.map(String);
     return f;
 }
@@ -776,15 +810,25 @@ export function chatStamps(playOrSeed, f, ctx = {}) {
     for (const t of added(f.secrets, base.secrets)) stamps.push({ type: 'npc_fact', field: 'secrets', text: t });
     for (const t of added(f.memory, base.memory)) stamps.push({ type: 'npc_memory', note: t });
     // M4b (Ast R1): a bond is stamped only when set; clearing one, or dropping or renaming a row that has one, is reported, never dropped silently.
-    const clearBond = who => cannot.push(`clear the bond with ${who} (turn its stamp off in the chat instead)`);
+    // M4d: the same for an attitude toward someone else: set, it is one dramatic npc_disposition for that person (it lands as chosen); cleared, it is reported.
+    const named = who => bondWho(who, ctx?.nameOf); // the cast person's name, not their id
+    const clearBond = who => cannot.push(`clear the bond with ${named(who)} (turn its stamp off in the chat instead)`);
+    const clearAttitude = who => cannot.push(`set the attitude toward ${named(who)} back to unknown`);
     const nowRows = (f.relations ?? []).filter(r => s(r.who)), baseRows = base.relations ?? [];
     for (const r of nowRows) {
         const was = baseRows.find(x => x.who === s(r.who));
+        if (s(r.attitude) !== s(was?.attitude) || (s(r.attitude) && s(r.reason) !== s(was?.reason))) {
+            if (s(r.attitude)) stamps.push({ type: 'npc_disposition', who: s(r.who), value: s(r.attitude), reason: s(r.reason), dramatic: true });
+            else clearAttitude(s(r.who));
+        }
         if (s(r.bond) === s(was?.bond)) continue;
         if (s(r.bond)) stamps.push({ type: 'npc_bond', who: s(r.who), text: s(r.bond) });
         else clearBond(s(r.who));
     }
-    for (const was of baseRows) if (s(was.who) && s(was.bond) && !nowRows.some(r => s(r.who) === s(was.who))) clearBond(s(was.who));
+    for (const was of baseRows) if (s(was.who) && !nowRows.some(r => s(r.who) === s(was.who))) {
+        if (s(was.attitude)) clearAttitude(s(was.who));
+        if (s(was.bond)) clearBond(s(was.who));
+    }
     if (s(f.playerBond) !== s(base.playerBond)) {
         if (s(f.playerBond)) stamps.push({ type: 'npc_bond', who: 'player', text: s(f.playerBond) });
         else clearBond('the player');
@@ -792,18 +836,19 @@ export function chatStamps(playOrSeed, f, ctx = {}) {
     for (const [k, list] of [['facts', 'fact'], ['memory', 'memory'], ['secrets', 'secret']]) for (const t of removed(f[k], base[k])) cannot.push(`remove ${list} "${t}" (turn its stamp off in the chat instead)`);
     const coreNow = (f.facts ?? []).filter(x => x?.core).map(x => s(x.text)), coreWas = (base.facts ?? []).filter(x => x?.core).map(x => s(x.text));
     if (!same(coreNow, coreWas)) cannot.push('change which facts are core in this chat (edit the cast file instead)');
-    for (const r of f.relations ?? []) { const was = (base.relations ?? []).find(x => x.who === s(r.who)); if (s(r.who) && (s(r.attitude) !== s(was?.attitude) || s(r.reason) !== s(was?.reason))) cannot.push(`change the attitude toward ${s(r.who)} in this chat`); }
     if (s(f.disposition) !== s(base.disposition) || (s(f.disposition) && s(f.reason) !== s(base.reason))) {
         if (s(f.disposition)) stamps.push({ type: 'npc_disposition', who: 'player', value: s(f.disposition), reason: s(f.reason), dramatic: true });
         else cannot.push('set disposition back to unknown');
     }
+    // M4d: how well they know the player (unmet / met / named) is one npc_rel stamp (a player edit: it can go back).
+    if ('knows' in f && s(f.knows) !== s(base.knows) && REL_SHOWN[s(f.knows)]) stamps.push({ type: 'npc_rel', who: 'player', state: s(f.knows) });
     // One format: a schedule edit is the full timed entries (never a pick); scene.mjs npcChatEdit stamps it with v: 2.
     if (scheduleJson(f, ctx) !== scheduleJson(base, ctx)) stamps.push({ type: 'npc_schedule', schedule: recordFromForm({ id: 'x', name: 'x', gist: 'x', schedule: f.schedule ?? [] }, ctx).schedule ?? [] });
     return { stamps, cannot };
 }
 // M4b (Ast R1): a bond names its person as the chat editor shows them (nameOf: cast id -> name), "the player" for the player.
 const bondWho = (who, nameOf) => (!who || who === 'player' ? 'the player' : nameOf?.(who) || who);
-const stampText = (x, nameOf) => (x.type === 'npc_memory' ? `memory: ${x.note}` : x.type === 'npc_bond' ? `bond with ${bondWho(x.who, nameOf)}: ${x.text}` : x.type === 'npc_disposition' ? `toward the player: ${x.value}${x.reason ? ` (${x.reason})` : ''}` : x.type === 'npc_schedule' ? `schedule: ${(x.schedule ?? []).map(e => `${Array.isArray(e.might) ? `might be at ${e.might.join(', ')}` : e.place || e.where || 'off the map'} — ${e.activity || ''}`).join('; ') || '(none)'}` : `${x.field === 'fact' ? 'fact' : x.field === 'secrets' ? 'secret' : x.field}: ${x.text}`);
+const stampText = (x, nameOf) => (x.type === 'npc_memory' ? `memory: ${x.note}` : x.type === 'npc_bond' ? `bond with ${bondWho(x.who, nameOf)}: ${x.text}` : x.type === 'npc_disposition' ? `toward ${bondWho(x.who, nameOf)}: ${x.value}${x.reason ? ` (${x.reason})` : ''}` : x.type === 'npc_rel' ? `knows you: ${REL_SHOWN[x.state] ?? x.state}` : x.type === 'npc_schedule' ? `schedule: ${(x.schedule ?? []).map(e => `${Array.isArray(e.might) ? `might be at ${e.might.join(', ')}` : e.place || e.where || 'off the map'} — ${e.activity || ''}`).join('; ') || '(none)'}` : `${x.field === 'fact' ? 'fact' : x.field === 'secrets' ? 'secret' : x.field}: ${x.text}`);
 export const chatStampLines = (stamps, nameOf = null) => stamps.map(x => stampText(x, nameOf));
 
 /** Latest found room per `where` label (off stamps are ignored; a later stamp for the same label wins). */

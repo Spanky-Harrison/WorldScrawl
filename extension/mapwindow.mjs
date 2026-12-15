@@ -9,7 +9,7 @@ import { MAP_URL, NOT_RUNNING, PATCH_KEY, PLUGIN_URL, WAIT_KEY, activeWorld, bas
 import { discoveredPlaces, lastUserIndex, revealedDoors, stoodInAddresses } from './movement.mjs';
 import { liveEdit, mapCtx, restampChange, swipeOf, toggleChange } from './patches.mjs';
 import { runGuiCardAction } from './cardacts.mjs';
-import { exportNpc, mapActivity, mapInspect, mapNpcs, npcChatEdit, retryAppearance, settleNpc, rewriteStaleGist, splitIntoFeatures } from './scene.mjs';
+import { exportNpc, mapActivity, mapInspect, mapNpcs, npcChatEdit, npcPreview, retryAppearance, settleNpc, rewriteStaleGist, splitIntoFeatures } from './scene.mjs';
 import { renderPatchCards } from './waits.mjs';
 
 const THEME_VARS = ['--SmartThemeBodyColor', '--SmartThemeEmColor', '--SmartThemeUnderlineColor', '--SmartThemeQuoteColor', '--SmartThemeBlurTintColor',
@@ -132,6 +132,11 @@ function openMapChannel() {
         if (ev.data?.type === 'npc_chat_edit') {
             const d = ev.data;
             npcChatEdit(d).then(r => ch.postMessage({ type: 'npc_chat_edit_result', req: d.req, ...r })).catch(e => ch.postMessage({ type: 'npc_chat_edit_result', req: d.req, ok: false, error: e.message }));
+        }
+        // M4d: the Cast pane's narrator preview: read-only (it stamps nothing and changes nothing that is fed).
+        if (ev.data?.type === 'npc_preview') {
+            const d = ev.data;
+            npcPreview(d).then(r => ch.postMessage({ type: 'npc_preview_result', req: d.req, ...r })).catch(e => ch.postMessage({ type: 'npc_preview_result', req: d.req, ok: false, error: e.message }));
         }
         if (ev.data?.type === 'cast_changed') api('/worlds').then(r => { rememberWorlds(r?.body); broadcastMapState(); }).catch(() => {});
         if (ev.data?.type === 'show_message') {
