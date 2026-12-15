@@ -14,7 +14,7 @@ import { anatomyFor, describeZones } from '../shared/zones.mjs';
 import { paperDoll } from './paperdoll.mjs';
 import { LAYER_LABEL, TIGHTNESS, TRANSPARENCY, colorWords, coverableZones, dropOn, garmentOf, layerChoice, layerGroups, materialWords, moveInLayer, outfitPicture, rowKind, rowLayout, rollBody, rollError, rollLine, rolledRows, rowNotes, searchGarments, setRest, setRowBare, setRowGarment, setRowLayer, setRowToggle, stackLine } from './wornrows.mjs';
 import { unconfirmedKey, permanentProblem, liveSchedule, mightText, placeResolver, mightOptionsShown, toggleRowKind, formWarnings, MIGHT_HELP, IMPORTANCE_HELP, OFFMAP_HELP } from './castdata.mjs';
-import { castRows, filterRows, formFromRecord, recordFromForm, formProblems, slugFor, playSummary, stampRows, DISPOSITIONS, IMPORTANCE, recordChanges, chatStamps, chatStampLines, whyRows, activeFounds, permanentSchedule, cardAppearance, resolvedCard, editSeed, authoringChanges, editPartOf, partForm } from './castdata.mjs';
+import { REL_SHOWN, castRows, filterRows, formFromRecord, recordFromForm, formProblems, slugFor, playSummary, stampRows, DISPOSITIONS, IMPORTANCE, recordChanges, chatStamps, chatStampLines, whyRows, activeFounds, permanentSchedule, cardAppearance, resolvedCard, editSeed, authoringChanges, editPartOf, partForm } from './castdata.mjs';
 import { pickField, pickList, pathOf } from './picker.mjs';
 import { stampCard } from './castdata.mjs';
 import { renderCard, cardButton, noticeRow } from './card.mjs';
@@ -128,7 +128,7 @@ export function castPanel(doc, io) {
         if (!shown.length) list.append($('li', { class: 'muted' }, rows.length ? 'Nobody matches.' : 'No cast yet. New person adds one.'));
     }
     const row = () => rows.find(r => r.key === selKey) ?? null;
-    const TABS = ['resolved', 'raw', 'state', 'warnings', 'changes'];
+    const TABS = ['resolved', 'raw', 'state', 'preview', 'warnings', 'changes'];
     const liveChat = () => { const at = io.chatAt?.(); return !!(at && at.msg >= 0); };
     function select(key, t = null) {
         selKey = key; editing = null;
@@ -141,7 +141,7 @@ export function castPanel(doc, io) {
     function tabLabel(r, k) {
         if (k === 'warnings') return `Warnings${r.problems?.length ? ` (${r.problems.length})` : ''}`;
         if (k === 'changes') { const n = r.play ? stampRows(r.play).length : 0; return `Changes${n ? ` (${n})` : ''}`; }
-        return { resolved: 'Resolved', raw: 'Raw', state: 'State' }[k];
+        return { resolved: 'Resolved', raw: 'Raw', state: 'State', preview: 'Narrator preview' }[k];
     }
     function placeLink(a, broken = false, label = null) {
         return $('button', { type: 'button', class: `linkish cast-placelink${broken ? ' broken' : ''}`, 'data-place': a, title: broken ? 'Not in this world' : 'Show on the map', onclick: () => io.showPlace?.(a) }, label ?? placeName(a));
@@ -217,6 +217,33 @@ export function castPanel(doc, io) {
         return [why.length ? $('b', {}, 'Right now') : null, why.length ? $('table', { class: 'resolved cast-why' }, ...why.map(([k, v]) => $('tr', { 'data-row': k }, $('th', {}, k), $('td', {}, v)))) : null,
             $('b', {}, 'In this chat'), sourcedTable(chat, { cls: 'cast-inchat' }), permanentBox(r)].filter(Boolean);
     }
+    // M4d: what the narrator is given for this person at each tier (present / engaged / in focus / deep focus), and how concealment
+    // and the secret-identity line change it. Read from the open chat by the same code that feeds the narrator; shows, never changes.
+    // The token counts are a rough estimate for information only.
+    let previewKnown = 'chat';
+    function previewPane(r) {
+        if (!r.play || !io.preview) return [$('p', { class: 'muted' }, 'Open a chat to see what the narrator is given for them.')];
+        const body = $('div', { class: 'cast-preview-body' }, $('p', { class: 'muted' }, 'Loading…'));
+        const sel = $('select', { class: 'pf-input cast-preview-known' }, ...[['chat', "the name as this chat has it"], ['known', 'as if the player knows their name'], ['unknown', 'as if the player does not know their name']].map(([v, t]) => $('option', { value: v }, t)));
+        sel.value = previewKnown;
+        const draw = res => {
+            if (!res?.ok) return [$('p', { class: 'muted' }, res?.error ?? 'No answer from SillyTavern. Is the chat open in a tab?')];
+            const c = res.concealment ?? {};
+            const rows = [['Shown as', c.shownAs], ['Secret identity', c.secretIdentity ? `${c.secretIdentity.as} is really ${c.secretIdentity.who}` : 'none'], ['Secret-identity line', c.line || '(none)']];
+            return [$('table', { class: 'resolved cast-preview-conceal' }, ...rows.map(([k, v]) => $('tr', { 'data-row': k }, $('th', {}, k), $('td', {}, v)))),
+                ...res.views.map(v => $('div', { class: 'cast-preview-view', 'data-view': v.key },
+                    $('b', {}, v.label), $('span', { class: 'muted cast-preview-tokens' }, ` ~${v.tokens} tokens`), $('div', { class: 'muted' }, v.about),
+                    $('pre', { class: 'raw cast-preview-text' }, [v.present, v.focus].filter(Boolean).join('\n\n') || '(nothing)'))),
+                $('p', { class: 'muted cast-preview-note' }, 'Token counts are a rough estimate (characters ÷ 4), for information only: nothing here is trimmed or capped, and the narrator is given all of it. Names go through the name portal when it is sent. Their activity is the first schedule entry; relations to people in the cast count as people who are here.')];
+        };
+        const load = async () => {
+            const res = await io.preview(r.id, previewKnown);
+            if (row() === r && tab === 'preview' && !editing) body.replaceChildren(...draw(res));
+        };
+        sel.addEventListener('change', () => { previewKnown = sel.value; body.replaceChildren($('p', { class: 'muted' }, 'Loading…')); load(); });
+        load();
+        return [$('p', { class: 'muted' }, 'What the narrator is given for this person at each level, from this chat as it stands. It shows only; it changes nothing that is sent.'), sel, body];
+    }
     // Changes: the same cards as the chat (plugin/shared/cards.mjs), collapsed to their title until opened.
     const openCards = new Set();
     function changesPane(r) {
@@ -285,6 +312,7 @@ export function castPanel(doc, io) {
         } else if (tab === 'resolved') drawResolved(r, pane);
         else if (tab === 'raw') pane.append(...rawPane(r));
         else if (tab === 'state') pane.append(...statePane(r));
+        else if (tab === 'preview') pane.append(...previewPane(r));
         else if (tab === 'warnings') pane.append(...warnPane(r));
         else pane.append(...changesPane(r));
         detail.replaceChildren($('h3', {}, r.name), fileActs(r), bar, pane);
@@ -412,7 +440,7 @@ export function castPanel(doc, io) {
                 if (c.kind === 'check') { const cb = $('input', { type: 'checkbox', class: `cf-${key}-${c.k}`, title: c.title ?? '' }); cb.checked = !!r[c.k]; cb.addEventListener('change', () => { r[c.k] = cb.checked; check(); }); return $('label', { class: 'cf-check', title: c.title ?? '' }, cb, ` ${c.label}`); }
                 if (c.kind === 'select') { const e = $('select', { class: `pf-input cf-${key}-${c.k}` }, ...c.options.map(o => $('option', { value: o }, o || c.blank))); e.value = r[c.k] ?? ''; e.addEventListener('change', () => { r[c.k] = e.value; check(); }); return e; }
                 if (c.kind === 'zones') return zonesCell(r, c, key);
-                const i = $('input', { type: 'text', class: `pf-input cf-${key}-${c.k}`, placeholder: c.ph ?? '', title: c.title ?? c.ph ?? '' }); i.value = r[c.k] ?? ''; i.addEventListener('input', () => { c.onEdit?.(r, i.value); r[c.k] = i.value; check(); }); return i;
+                const i = $('input', { type: 'text', class: `pf-input cf-${key}-${c.k}`, ...(c.list ? { list: c.list } : {}), placeholder: c.ph ?? '', title: c.title ?? c.ph ?? '' }); i.value = r[c.k] ?? ''; i.addEventListener('input', () => { c.onEdit?.(r, i.value); r[c.k] = i.value; check(); }); return i;
             };
             // One line per entry: the ✕ leads, then any checkbox (core), then the text boxes; the errors drop under the line.
             const draw = () => box.replaceChildren(...(f[key] ?? []).map((r, i) => $('div', { class: `cf-item cf-listrow cf-${key}row`, 'data-i': i },
@@ -744,6 +772,9 @@ export function castPanel(doc, io) {
             fieldRow('wants', 'Wants', text('wants')),
             ...(chatMode ? [] : [fieldRow('memory', 'Before the game (one memory per line)', lines('memory'))]));
         if (part === 'outfit') form.append(section('outfit', 'Outfit', 'Fed when the player looks at or deals with them: what they wear and carry.'), ...outfitRows());
+        const knowsSel = $('select', { class: 'pf-input cf-knows' }, ...Object.entries(REL_SHOWN).map(([v, t]) => $('option', { value: v }, t)));
+        knowsSel.value = f.knows || 'unmet'; knowsSel.addEventListener('change', () => { f.knows = knowsSel.value; check(); });
+        const castList = () => $('datalist', { id: 'cf-cast-people' }, ...rows.filter(x => x.id).map(x => $('option', { value: x.id }, x.name)));
         const dsel = $('select', { class: 'pf-input' }, $('option', { value: '' }, 'unknown'), ...DISPOSITIONS.map(d => $('option', { value: d }, d)));
         dsel.value = f.disposition; dsel.addEventListener('change', () => { f.disposition = dsel.value; check(); });
         const includeBox = ed.mode === 'update' ? (() => {
@@ -772,9 +803,9 @@ export function castPanel(doc, io) {
             });
             return $('label', { class: 'cf-check cf-include', title: 'Write the temporary changes in force now, with the time they have left, as a separate list. The base stays as it is.' }, cb, ` Include active effects (${n ? `${n} temporary change${n === 1 ? '' : 's'} now` : 'none right now'})`);
         })() : null;
-        if (shows('profile')) form.append(...kept(section('relations', 'Relations', 'Toward the player is fed while they are here; bonds are fed when they are the focus of a deep question.'),
-            fieldRow('disposition', 'Starts toward the player', dsel), fieldRow('reason', 'Because', text('reason')), fieldRow('playerBond', 'Bond with the player', text('playerBond')),
-            labelled('relations', 'Others', rowList('relations', [{ k: 'who', ph: 'who (a name)' }, { k: 'attitude', kind: 'select', options: ['', ...DISPOSITIONS], blank: '(attitude)' }, { k: 'reason', ph: 'because' }, { k: 'bond', ph: 'bond (late husband…)' }], { who: '', attitude: '', reason: '', bond: '' }, 'Add relation')),
+        if (shows('profile')) form.append(...kept(section('relations', 'Relations', chatMode ? 'This chat as it stands. An attitude you change is stamped as a dramatic change (it lands as chosen); clearing one or a bond cannot be stamped.' : 'Toward the player is fed while they are here; bonds are fed when they are the focus of a deep question.'),
+            fieldRow('disposition', chatMode ? 'Toward the player' : 'Starts toward the player', dsel), fieldRow('reason', 'Because', text('reason')), fieldRow('playerBond', 'Bond with the player', text('playerBond')),
+            labelled('relations', 'Others', rowList('relations', [{ k: 'who', ph: 'who (a cast id, or a name)', list: 'cf-cast-people', title: 'A cast id is named only as the player knows them. A plain name is fed as written.' }, { k: 'attitude', kind: 'select', options: ['', ...DISPOSITIONS], blank: '(attitude)' }, { k: 'reason', ph: 'because' }, { k: 'bond', ph: 'bond (late husband…)' }], { who: '', attitude: '', reason: '', bond: '' }, 'Add relation'), warnEl('relations.warn'), castList()), ...(chatMode ? [fieldRow('knows', 'Knows you', knowsSel)] : []),
             section('secrets', 'Secrets', 'The truth is fed only when they are the focus of a deep question.'),
             labelled('secrets', 'Secrets', rowList('secrets', [{ k: 'text', ph: 'the truth' }, { k: 'cover', ph: 'what they say instead' }], { id: '', text: '', cover: '' }, 'Add secret')),
             section('facts', 'Facts', 'Every fact is fed when they are the focus; the non-core ones also when a lore request names them ([lore] Hesk).'),
@@ -887,7 +918,7 @@ export function castPanel(doc, io) {
             const p = Object.fromEntries(Object.entries(formProblems(f, { places, ids, resolve: rctx.resolve })).filter(([k]) => part === 'all' || editPartOf(k) === part));
             for (const [k, e] of errs) e.textContent = p[k] ?? '';
             // Warnings (overlap, not on the map yet, a probable typo) are shown but never block saving.
-            const w = formWarnings(f, { resolve: rctx.resolve, baseMode: !chatMode, catalog: data?.catalog ?? null, anatomy: data?.anatomy ?? null });
+            const w = formWarnings(f, { resolve: rctx.resolve, baseMode: !chatMode, catalog: data?.catalog ?? null, anatomy: data?.anatomy ?? null, people: rows.filter(x => x.id).map(x => ({ id: x.id, name: x.name, aliases: x.rec?.aliases ?? x.play?.aliases ?? [] })) });
             for (const [k, e] of warns) e.textContent = w[k] ?? '';
             form.querySelectorAll('.cf-row, .cf-sched').forEach(x => x.classList.remove('bad'));
             for (const k of Object.keys(p)) errs.get(k)?.parentElement?.classList.add('bad');

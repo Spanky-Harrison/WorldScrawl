@@ -1843,6 +1843,60 @@ export function npcSlices(present, focus = {}, { tiers = null, pc = 'the player'
     return { npcs_present: lines.join('\n'), npc_focus };
 }
 
+/** M4d: a rough token count (characters / 4, rounded up), shown for information only. Nothing is capped, trimmed or chosen by it. */
+export const estimateTokens = text => Math.ceil(String(text ?? '').length / 4);
+
+/**
+ * M4d: one cast person as the narrator feeding would read them (the shape presentAt builds), for the Cast pane's preview.
+ * Read-only: npcAt already hands back a copy, and nothing is fed. Their current activity is the first schedule entry's (an illustration; the
+ * live line uses where the clock puts them). Null when the person is not in the chat.
+ */
+export function previewPerson(chat, cast, id) {
+    const n = npcAt(chat, Math.max(0, (chat?.length ?? 1) - 1), cast ?? [], id);
+    if (!n) return null;
+    const first = (n.schedule ?? []).find(e => e && !e.broken && e.activity);
+    return { ...n, activity: first?.activity ?? '', activityKind: '', place: '', here: true, overdue: '', kind: 'scene', known: knows(n) };
+}
+
+/** The four ways one person reaches the narrator (the order the preview shows them). */
+export const PREVIEW_VIEWS = [
+    { key: 'present', label: 'Present, in the background', tier: 'present', depth: 'present', about: 'In the room and nothing more: the first lines only.' },
+    { key: 'engaged', label: 'Engaged', tier: 'engaged', depth: 'present', about: 'Acting or spoken to this reply: adds features, clothing, manner, speech, disposition, bonds and the relations to people who are here.' },
+    { key: 'focus', label: 'In focus', tier: 'engaged', depth: 'focused', about: 'Engaged, plus the facts and what they remember.' },
+    { key: 'deep', label: 'Deep focus', tier: 'engaged', depth: 'deep', about: 'In focus, plus their secrets and every relation, however far away.' },
+];
+
+/**
+ * M4d: what the narrator is given for one person at each tier, and how concealment and the secret-identity line change it.
+ * It runs the same npcSlices the live feed runs, on a copy, so it cannot cap or change what is fed. nameKnown: 'chat' keeps
+ * the chat's own state; 'known' / 'unknown' shows the same person as if the player did / did not know their name.
+ * The relations a person has with cast people count as present in the Engaged and In focus views; a plain-name
+ * relation (and a name the player has not said) shows only in Deep focus, as it does in play.
+ * Returns {id, name, nameKnown, concealment:{shownAs, secretIdentity, line}, views:[{key, label, about, tier, depth, present, focus, tokens}], tokens}.
+ */
+export function tierPreview(person, { people = [], pc = 'the player', nameKnown = 'chat' } = {}) {
+    if (!person) return null;
+    const known = nameKnown === 'known' ? true : nameKnown === 'unknown' ? false : null;
+    const p = known == null ? person : {
+        ...person,
+        known: { known, reason: known ? 'known: previewed as known' : 'not known: previewed as not known' },
+        relations: { ...(person.relations ?? {}), [PLAYER]: { ...(person.relations?.[PLAYER] ?? {}), knows: { state: known ? 'named' : 'met', at: null, by: 'preview' } } },
+    };
+    const everyone = [p, ...people.filter(q => q && q.id !== p.id)];
+    const here = Object.keys(relationsOf(p)).filter(k => k !== p.id && relPerson(k, everyone));
+    const views = PREVIEW_VIEWS.map(v => {
+        const t = { tier: v.tier, why: v.key === 'present' ? 'in the background' : 'preview', topical: false, topicalWhy: '', relations: { present: v.tier === 'engaged' ? here : [], named: [] } };
+        const out = npcSlices([p], { id: p.id, depth: v.depth }, { tiers: { [p.id]: t }, pc, people: everyone });
+        return { key: v.key, label: v.label, about: v.about, tier: v.tier, depth: v.depth, present: out.npcs_present, focus: out.npc_focus, tokens: estimateTokens([out.npcs_present, out.npc_focus].filter(Boolean).join('\n')) };
+    });
+    const si = secretIdentity(p);
+    return {
+        id: p.id, name: p.name, nameKnown, // name-ok: the author's preview header, never model text
+        concealment: { shownAs: shownName(p), secretIdentity: si ? { as: si.as, who: si.who } : null, line: si ? secretIdentityLine(p, pc) : '' },
+        views, tokens: Object.fromEntries(views.map(v => [v.key, v.tokens])),
+    };
+}
+
 function diffLine(field, from, to, lines) {
     const a = from ?? '', b = to ?? '';
     if (a === b) return;
