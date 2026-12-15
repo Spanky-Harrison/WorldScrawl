@@ -7,6 +7,7 @@ import './ststub.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { makeDoc } from './fakedom.mjs';
 import { TAVERN, clientDir } from './helpers.mjs';
 import { hesk, person, worldsWith } from './fixtures/hesk.v2.mjs';
 
@@ -15,6 +16,7 @@ const scene = await import('../../extension/scene.mjs');
 const NPC = await import('../../extension/npc.mjs');
 const { knows } = await import('../../extension/names.mjs');
 const { exportRecord } = await import('../../plugin/shared/npc.mjs');
+const { castPanel } = await import('../../plugin/ui/castpanel.mjs');
 const { chatStamps, formFromPlay, playSummary, resolvedCard, castRows, chatStampLines, stampCard, whyRows } = await import('../../plugin/ui/castdata.mjs');
 const { createStamp } = await import('./fixtures/hesk.v2.mjs');
 const { exitsCache } = await import('../../extension/footer.mjs');
@@ -192,20 +194,90 @@ test('the chat editor writes bonds as npc_bond stamps and npcChatEdit keeps them
     const { stamps, cannot } = chatStamps(play, f);
     assert.deepEqual(cannot, []);
     assert.deepEqual(stamps, [{ type: 'npc_bond', who: 'old-tom', text: 'drinks on credit' }, { type: 'npc_bond', who: 'player', text: 'her best customer' }]);
-    assert.deepEqual(chatStampLines(stamps), ['bond with old-tom: drinks on credit', 'bond with player: her best customer']);
+    assert.deepEqual(chatStampLines(stamps), ['bond with old-tom: drinks on credit', 'bond with the player: her best customer']);
     const res = await scene.npcChatEdit({ chatId: h.c.chatId, msg: 0, swipe: 0, id: 'hesk', stamps });
     assert.equal(res.ok, true, JSON.stringify(res));
     assert.equal(her(h).relations['old-tom'].bond, 'drinks on credit');
     assert.equal(her(h).relations.player.bond, 'her best customer');
-    // Clearing a bond is not a stamp (a chat edit only adds); the bond stays.
+    // Clearing a bond is not a stamp (a chat edit only adds); it is reported, and the bond stays.
     const p2 = her(h), play2 = { ...p2, record: exportRecord(p2) };
     const g = formFromPlay(play2);
     assert.equal(g.playerBond, 'her best customer');
     g.playerBond = '';
-    assert.deepEqual(chatStamps(play2, g).stamps, []);
+    assert.deepEqual(chatStamps(play2, g), { stamps: [], cannot: ['clear the bond with the player (turn its stamp off in the chat instead)'] });
+    assert.equal(her(h).relations.player.bond, 'her best customer', 'nothing stamped: the bond stays');
     // The chat stamp lines: a schedule edit lists each entry (a might entry, a place, an off-map one, no activity) or "(none)".
     assert.deepEqual(chatStampLines([{ type: 'npc_schedule', schedule: [{ might: ['a', 'b'], activity: 'x' }, { place: 'p', where: 'w', activity: 'y' }, { where: 'w' }, {}] }, { type: 'npc_schedule', schedule: [] }, { type: 'npc_schedule' }]),
         ['schedule: might be at a, b — x; p — y; w — ; off the map — ', 'schedule: (none)', 'schedule: (none)']);
+});
+
+test('Ast R1: clearing a bond, deleting a row with a bond, or renaming such a row is reported through cannot; a bond-less row dropped is nothing', async () => {
+    const h = boot(HERE);
+    const p0 = her(h), play0 = { ...p0, record: exportRecord(p0) };
+    const seed = formFromPlay(play0);
+    seed.playerBond = 'her best customer';
+    seed.relations = [...seed.relations.map(r => (r.who === 'old-tom' ? { ...r, bond: 'drinks on credit' } : r)), { who: 'Bryn', attitude: 'friendly', reason: '', bond: '' }];
+    const res = await scene.npcChatEdit({ chatId: h.c.chatId, msg: 0, swipe: 0, id: 'hesk', stamps: chatStamps(play0, seed).stamps });
+    assert.equal(res.ok, true, JSON.stringify(res));
+    const p = her(h), play = { ...p, record: exportRecord(p) };
+    const base = formFromPlay(play);
+    assert.equal(base.relations.find(r => r.who === 'old-tom').bond, 'drinks on credit');
+    const edit = fn => { const f = formFromPlay(play); fn(f); return chatStamps(play, f); };
+    const CLEAR = who => `clear the bond with ${who} (turn its stamp off in the chat instead)`;
+    // Clear a row's bond.
+    assert.deepEqual(edit(f => { f.relations = f.relations.map(r => (r.who === 'old-tom' ? { ...r, bond: '' } : r)); }), { stamps: [], cannot: [CLEAR('old-tom')] });
+    // Delete a row that has a bond; a deleted row without one is nothing.
+    assert.deepEqual(edit(f => { f.relations = f.relations.filter(r => r.who !== 'old-tom'); }), { stamps: [], cannot: [CLEAR('old-tom')] });
+    assert.deepEqual(edit(f => { f.relations = f.relations.filter(r => r.who !== 'Bryn'); }), { stamps: [], cannot: [] });
+    // Rename a row that has a bond: the new person gets the bond, the old one is reported.
+    assert.deepEqual(edit(f => { f.relations = f.relations.map(r => (r.who === 'old-tom' ? { ...r, who: 'Tom' } : r)); }), { stamps: [{ type: 'npc_bond', who: 'Tom', text: 'drinks on credit' }], cannot: [CLEAR('old-tom'), 'change the attitude toward Tom in this chat'] });
+    // Unchanged bonds, and a file bond left as it is, report nothing.
+    assert.deepEqual(edit(() => {}), { stamps: [], cannot: [] });
+    // The Corran row (a file bond) cleared and the player bond cleared, together.
+    assert.deepEqual(edit(f => { f.relations = f.relations.map(r => (r.who === 'Corran' ? { ...r, bond: '' } : r)); f.playerBond = ''; }), { stamps: [], cannot: [CLEAR('Corran'), CLEAR('the player')] });
+});
+
+test('Ast R1: in the real Cast pane, "In this chat" review names bonds by display name and lists a cleared bond under Can\'t', async () => {
+    const h = boot(HERE);
+    const doc = makeDoc();
+    globalThis.document = doc;
+    const stamped = [];
+    const panel = castPanel(doc, {
+        load: async () => HERE.get('/cast?world=riverton').json(), outline: async () => null, play: () => scene.mapNpcs(h.c.chat, { address: TAVERN }), placeName: a => a,
+        chatAt: () => ({ msg: h.c.chat.length - 1, swipe: h.c.chat.at(-1).swipe_id ?? null }),
+        chatEdit: async (id, stamps, at) => { stamped.push(...stamps); return { ...(await scene.npcChatEdit({ chatId: h.c.chatId, msg: at.msg, swipe: at.swipe, id, stamps })), count: stamps.length }; },
+    });
+    await panel.refresh();
+    panel.selectId('hesk', 'resolved');
+    const q = sel => panel.el.querySelectorAll(sel);
+    const input = (el, v) => { el.value = v; el.dispatchEvent({ type: 'input' }); };
+    q('.cast-edit')[0].click();
+    const bonds = q('.cf-relations-bond');
+    const rows = q('.cf-relationsrow');
+    assert.equal(rows.length, bonds.length);
+    const tomRow = [...rows].findIndex(r => r.querySelector('.cf-relations-who').value === 'old-tom');
+    assert.ok(tomRow >= 0, 'Tom has a row');
+    input(bonds[tomRow], 'drinks on credit');
+    q('.castform .cast-save')[0].click();
+    assert.match(q('.cast-review')[0].textContent, /bond with Old Tom: drinks on credit/);
+    assert.doesNotMatch(q('.cast-review')[0].textContent, /old-tom/);
+    q('.cast-confirm')[0].click();
+    await new Promise(r => setTimeout(r, 80));
+    assert.equal(her(h).relations['old-tom'].bond, 'drinks on credit');
+    // Clear Corran's bond: reported, not dropped silently.
+    panel.selectId('hesk', 'resolved');
+    q('.cast-edit')[0].click();
+    const corran = [...q('.cf-relationsrow')].findIndex(r => r.querySelector('.cf-relations-who').value === 'Corran');
+    input(q('.cf-relations-bond')[corran], '');
+    q('.castform .cast-save')[0].click();
+    assert.match(q('.cast-review')[0].textContent, /Can't clear the bond with Corran \(turn its stamp off in the chat instead\)\./);
+});
+
+test('Ast R1: the chat edit summary names a bond\'s person by display name, and the player "the player"', () => {
+    const names = { 'old-tom': 'Old Tom' };
+    assert.deepEqual(chatStampLines([{ type: 'npc_bond', who: 'old-tom', text: 'a' }, { type: 'npc_bond', who: 'player', text: 'b' }, { type: 'npc_bond', text: 'c' }, { type: 'npc_bond', who: 'Corran', text: 'd' }], id => names[id]),
+        ['bond with Old Tom: a', 'bond with the player: b', 'bond with the player: c', 'bond with Corran: d']);
+    assert.deepEqual(chatStampLines([{ type: 'npc_bond', who: 'player', text: 'b' }]), ['bond with the player: b']);
 });
 
 test('first meeting: a starting attitude toward the player in the file is not asked again; none is, and the answer lands on the record', async () => {
