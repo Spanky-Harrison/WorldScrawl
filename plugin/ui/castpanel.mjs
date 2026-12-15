@@ -866,7 +866,7 @@ export function castPanel(doc, io) {
         function review() {
             if (Object.keys(check()).length) return;
             let lines = [], notes = [];
-            if (chatMode) { const c = chatStamps(ed.seed, partForm(ed.seed, f, part), rctx); ed.stamps = c.stamps; lines = chatStampLines(c.stamps); notes = c.cannot.map(x => `Can't ${x}.`); }
+            if (chatMode) { const c = chatStamps(ed.seed, partForm(ed.seed, f, part), rctx); ed.stamps = c.stamps; lines = chatStampLines(c.stamps, id => rows.find(r => r.id === id)?.name); notes = c.cannot.map(x => `Can't ${x}.`); }
             else {
                 const before = ed.mode === 'update' && current()?.rec ? recordFromForm(formFromRecord(current().rec)) : recordFromForm(formFromRecord(null));
                 lines = recordChanges(before, recordFromForm(f, rctx)).map(x => `${x.field}: ${x.from || '(none)'} → ${x.to || '(none)'}`);
