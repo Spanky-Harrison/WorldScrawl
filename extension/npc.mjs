@@ -1371,7 +1371,7 @@ export function narratorView(chat, reply, cast, env, focusKey = 'worldscrawl_foc
     const slices = npcSlices(present, focus, { tiers, pc: env?.pc || 'the player', lines: { said: ui >= 0 ? chat[ui]?.mes ?? '' : '' }, people });
     const listed = present.map(p => ({ id: p.id, name: p.name, depth: focus?.id === p.id && focus.depth !== 'present' ? focus.depth : 'present', // name-ok: inspector
         memories: focus?.id === p.id && focus.depth && focus.depth !== 'present' ? [...(p.memory ?? [])] : [],
-        tier: tiers[p.id].tier, why: tiers[p.id].why, topical: tiers[p.id].topical ? tiers[p.id].topicalWhy : '', relations: tiers[p.id].relations,
+        tier: tiers[p.id].tier, why: tiers[p.id].why, topical: tiers[p.id].topical ? tiers[p.id].topicalWhy : tiers[p.id].namedFacts?.length ? 'a fact names someone just named' : '', relations: tiers[p.id].relations,
         secretIdentity: (() => { const s = secretIdentity(p); return s ? { as: s.as, who: s.who } : null; })(),
         known: p.known?.known !== false, nameWhy: p.known?.reason ?? '', shownAs: p.known?.known === false ? p.unknownAs : p.name })); // name-ok: inspector
     let comings = [];
