@@ -15,7 +15,8 @@ const scene = await import('../../extension/scene.mjs');
 const NPC = await import('../../extension/npc.mjs');
 const { knows } = await import('../../extension/names.mjs');
 const { exportRecord } = await import('../../plugin/shared/npc.mjs');
-const { chatStamps, formFromPlay, playSummary, resolvedCard, castRows, chatStampLines } = await import('../../plugin/ui/castdata.mjs');
+const { chatStamps, formFromPlay, playSummary, resolvedCard, castRows, chatStampLines, stampCard, whyRows } = await import('../../plugin/ui/castdata.mjs');
+const { createStamp } = await import('./fixtures/hesk.v2.mjs');
 const { exitsCache } = await import('../../extension/footer.mjs');
 const { rememberWorlds, loadCalendar } = await import('../../extension/clock.mjs');
 await loadCalendar();
@@ -77,9 +78,15 @@ test('one record: the file rows are the start; disposition and npc_bond stamps w
     assert.equal(NPC.claimResult(now, d), 'landed');
     assert.equal(NPC.claimResult(now, b), 'landed');
     assert.equal(NPC.claimResult(now, { ...b, text: 'something else' }), 'missed');
+    assert.equal(NPC.claimResult(now, { ...b, text: '  paid his debt; drinks on credit again ' }), 'landed', 'the claim is compared trimmed');
+    assert.equal(NPC.claimResult({ relations: { player: { bond: ' trusted ' } } }, { type: 'npc_bond', text: 'trusted' }), 'landed', 'and so is the bond');
+    assert.equal(NPC.claimResult(now, { ...b, text: '  ' }), 'missed', 'an empty claim never lands');
     assert.equal(NPC.claimResult(now, { ...b, who: undefined }), 'missed', 'no who is the player, whose bond this is not');
     assert.equal(NPC.stampSummary(b, 'Hesk'), 'Hesk: bond with old-tom: paid his debt; drinks on credit again');
     assert.equal(NPC.stampSummary({ type: 'npc_bond', text: 'x' }, 'Hesk'), 'Hesk: bond with the player: x');
+    assert.equal(NPC.stampSummary({ type: 'npc_bond', who: 'player', text: 'x' }, 'Hesk'), 'Hesk: bond with the player: x');
+    assert.equal(NPC.claimResult(start, { type: 'npc_bond', who: 'bryn', text: '' }), 'missed', 'an empty claim on no bond is not a landing');
+    assert.match(JSON.stringify(stampCard({ ...b, msg: 0 }, { who: 'Hesk', editing: true })), /"label":"Bond"/, 'the Cast pane card edits a bond as Bond');
     // M4a feeding reads the one record: the relation line has the play attitude and the play bond.
     const text = await narrate(h, 'I talk to Hesk.');
     assert.match(herLine(text), /Relationships: the old farmer: friendly \(he paid at last\), paid his debt; drinks on credit again/);
@@ -129,7 +136,7 @@ test('export: the file start without the playthrough, the play attitude with it;
     const h = boot(HERE);
     stamp(h, { type: 'npc_disposition', who: 'old-tom', value: 'friendly', reason: 'he paid at last', dramatic: true });
     stamp(h, { type: 'npc_disposition', who: 'player', value: 'unfriendly', reason: '', dramatic: true });
-    stamp(h, { type: 'npc_bond', who: 'old-tom', text: 'paid his debt' });
+    h.c.chat.push({ is_user: false, mes: 'Tom settles up.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { [NPC.NPC_KEY]: [{ swipe: 0, v: 2, id: 'hesk', type: 'npc_bond', who: 'old-tom', text: 'paid his debt' }] } });
     stamp(h, { type: 'npc_name', who: 'player', source: 'bracket' });
     stamp(h, { type: 'npc_follow', who: 'Bryn' });
     const p = her(h);
@@ -142,9 +149,30 @@ test('export: the file start without the playthrough, the play attitude with it;
     assert.deepEqual(castRows([], [{ ...p, record: file }]).map(r => r.disposition), ['unfriendly'], 'the cast list shows the play attitude');
     const mapped = scene.mapNpcs(h.c.chat, await (await import('../../extension/doors.mjs')).currentLocation()).find(x => x.id === 'hesk');
     assert.equal(mapped.relations['old-tom'].bond, 'paid his debt', 'the map state carries the one record');
-    const card = resolvedCard(scene.castPack().npcs.find(x => x.id === 'hesk'), mapped);
+    const rec = scene.castPack().npcs.find(x => x.id === 'hesk');
+    const card = resolvedCard(rec, mapped);
+    assert.equal(card.find(r => r.key === 'Disposition')?.source, 'message #0', 'changed in play: not the cast file');
+    assert.deepEqual(castRows([rec], [mapped]).find(r => r.id === 'hesk').disposition, 'unfriendly', 'a cast person in play shows the play attitude');
+    assert.deepEqual(castRows([rec], []).find(r => r.id === 'hesk').disposition, 'indifferent', 'not in play: the file attitude');
+    assert.deepEqual(whyRows(mapped).find(r => r[0] === 'Toward the player'), ['Toward the player', 'unfriendly']);
+    const form = formFromPlay(mapped);
+    assert.deepEqual([form.disposition, form.reason], ['unfriendly', ''], 'In this chat starts from the play attitude, not the file one');
+    const form2 = formFromPlay({ ...mapped, relations: { ...mapped.relations, player: { attitude: 'friendly', reason: 'a kind word' } } });
+    assert.deepEqual([form2.disposition, form2.reason], ['friendly', 'a kind word']);
     assert.equal(card.find(r => r.key === 'Disposition')?.value, 'unfriendly');
-    assert.match(card.find(r => r.key === 'Bonds')?.source ?? '', /message #0/, 'the bond row names its npc_bond stamp');
+    assert.equal(card.find(r => r.key === 'Bonds')?.source, 'message #1', 'the bond row names its npc_bond stamp, and only it');
+});
+
+test('a kept bond is edited through decideNpc: the typed text replaces it on the record; an empty edit keeps it', async () => {
+    const h = boot(HERE);
+    scene.addNpcStamp(h.c.chat[0], { type: 'npc_bond', v: 2, id: 'hesk', who: 'old-tom', text: 'owes him' });
+    const s = h.c.chat[0].extra[NPC.NPC_KEY].find(x => x.type === 'npc_bond');
+    scene.decideNpc(h.c.chat, s.identity, s.decisionRev, 'edit', { text: '' });
+    assert.equal(s.text, 'owes him');
+    const res = scene.decideNpc(h.c.chat, s.identity, s.decisionRev, 'edit', { text: 'paid him back' });
+    assert.equal(res.ok, true, JSON.stringify(res));
+    assert.equal(s.text, 'paid him back');
+    assert.equal(her(h).relations['old-tom'].bond, 'paid him back');
 });
 
 test('the chat editor writes bonds as npc_bond stamps and npcChatEdit keeps them on the record', async () => {
@@ -161,6 +189,15 @@ test('the chat editor writes bonds as npc_bond stamps and npcChatEdit keeps them
     assert.equal(res.ok, true, JSON.stringify(res));
     assert.equal(her(h).relations['old-tom'].bond, 'drinks on credit');
     assert.equal(her(h).relations.player.bond, 'her best customer');
+    // Clearing a bond is not a stamp (a chat edit only adds); the bond stays.
+    const p2 = her(h), play2 = { ...p2, record: exportRecord(p2) };
+    const g = formFromPlay(play2);
+    assert.equal(g.playerBond, 'her best customer');
+    g.playerBond = '';
+    assert.deepEqual(chatStamps(play2, g).stamps, []);
+    // The chat stamp lines: a schedule edit lists each entry (a might entry, a place, an off-map one, no activity) or "(none)".
+    assert.deepEqual(chatStampLines([{ type: 'npc_schedule', schedule: [{ might: ['a', 'b'], activity: 'x' }, { place: 'p', where: 'w', activity: 'y' }, { where: 'w' }, {}] }, { type: 'npc_schedule', schedule: [] }, { type: 'npc_schedule' }]),
+        ['schedule: might be at a, b — x; p — y; w — ; off the map — ', 'schedule: (none)', 'schedule: (none)']);
 });
 
 test('first meeting: a starting attitude toward the player in the file is not asked again; none is, and the answer lands on the record', async () => {
@@ -175,6 +212,20 @@ test('first meeting: a starting attitude toward the player in the file is not as
         if (asks) assert.equal(her(h).relations.player.attitude, made[0].value);
         else assert.equal(her(h).relations.player.attitude, 'indifferent');
     }
+});
+
+test('the attitude line: fed when set (file or play), never as unknown; a remembered person is known by whoever remembered them', async () => {
+    let h = boot(HERE);
+    assert.match(herLine(await narrate(h, 'I talk to Hesk.')), /Attitude toward [^:]+: indifferent \(Strangers are customers until they make trouble\.\)/);
+    h = boot(COLD);
+    const line = herLine(await narrate(h, 'I talk to Hesk.'));
+    assert.ok(line, 'she is listed');
+    assert.doesNotMatch(line, /Attitude toward/);
+    h = boot(HERE);
+    h.c.chat[0].extra[NPC.NPC_KEY] = [{ swipe: 0, ...createStamp('maren', { name: 'Maren', gist: 'A knife-grinder.' }), knownBy: 'tam' }];
+    const m = NPC.npcAt(h.c.chat, 0, scene.castPack().npcs, 'maren');
+    assert.deepEqual(m.relations, { tam: { knows: { state: 'named', at: 0, by: 'remembered' } } });
+    assert.equal(NPC.relOf(m).state, 'unmet');
 });
 
 test('facts in the focus slice are text: the validated v2 file folds {text, core} into strings (Ast note: harness-only)', async () => {
