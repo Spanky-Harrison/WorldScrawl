@@ -37,6 +37,7 @@ const SAMPLE = {
     duration: 'an hour and a half', weather: 'Weather (outside): Light rain, cool.', opened: p => `${p} opened the north door first. `, beyond: 'It leads to the Hall, but that cannot be seen from here.',
     light: ' The light has changed from dawn to morning.', part_before: 'dawn', part: 'morning', items: 'the landlady: "turned into a gnoll"', people: p => ` These people are as they were before:\n- The landlady: "turned into a gnoll" has worn off.\nIf ${p} can see them, describe them as they are now.`,
     intent: 'turned into a gnoll', appearance: ' What they look like now: Looks: copper braids.', looks: 'copper braids', gone: 'Pop-up Stall', late: 'an hour', time: '18:00',
+    wants: 'to keep the inn out of debt', covers: 'says the brewer is paid up', // M6
     body: 'sturdy.', outfit: 'a wool apron.', manner: 'brisk.', speech: 'low.', pc: p => p, attitude: 'wary', reason: ' (a broken mug)', memories: 'a broken mug', history: 'She has run the inn for years.',
     identity: 'the landlady, landlady of the inn', facts: 'runs the inn', secrets: 'owes money', relationships: 'Bo: her cousin',
     // v2 (LD-7 M1): identity pieces.
