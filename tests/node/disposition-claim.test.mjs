@@ -101,8 +101,8 @@ test('a clamped disposition (indifferent -> hostile, not dramatic): no warning, 
     assert.equal(dispo(c), 'unfriendly', 'indifferent moves one step');
     assert.deepEqual(warnsOf(c.chat[id]), [], 'a clamped change is not a miss');
     const text = cardText(draw(c));
-    assert.match(text, /Character changed here: Hesk: moved one step to unfriendly \(asked for hostile: Frankie assaulted her with magic and told her to leave\)/);
-    assert.doesNotMatch(text, /Hesk: hostile/);
+    assert.match(text, /Character changed here: Hesk: toward the player: moved one step to unfriendly \(asked for hostile: Frankie assaulted her with magic and told her to leave\)/);
+    assert.doesNotMatch(text, /Hesk: toward the player: hostile/);
     const row = NPC.npcPlayState(c.chat, scene.castPack()?.npcs ?? [], env(c)).find(p => p.id === 'hesk').stamps.find(s => s.type === 'npc_disposition');
     assert.match(row.summary, /moved one step to unfriendly/, 'the Cast pane row says the same');
 });
@@ -115,7 +115,7 @@ test('a dramatic tracker change goes from indifferent straight to hostile: no wa
     assert.equal(stamps(c.chat[id], 'npc_disposition')[0]?.dramatic, true, 'the flag is on the stamp');
     assert.equal(dispo(c), 'hostile');
     assert.deepEqual(warnsOf(c.chat[id]), []);
-    assert.match(cardText(draw(c)), /Character changed here: Hesk: hostile \(Frankie assaulted her/);
+    assert.match(cardText(draw(c)), /Character changed here: Hesk: toward the player: hostile \(Frankie assaulted her/);
 });
 
 test('the tracker reads dramatic as true or "true", only on a disposition item', () => {
@@ -169,7 +169,7 @@ test('a full turn (name, memory, disposition, appearance) leaves zero warnings a
     assert.equal(owner.target, 'appearance.features.hair');
     assert.ok(owner.candidate, 'the hair add waits as a card, which is not a miss');
     const text = cardText(draw(c));
-    assert.match(text, /Hesk: hostile/);
+    assert.match(text, /Hesk: toward the player: hostile/);
     assert.doesNotMatch(text, /did not land/);
 });
 

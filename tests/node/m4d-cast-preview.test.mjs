@@ -544,3 +544,62 @@ test('chatStamps, the player\'s own attitude (old logic): a new attitude is stam
     assert.deepEqual(edit(f => { f.disposition = ''; }), { stamps: [], cannot: ['set disposition back to unknown'] });
     assert.deepEqual(edit(() => {}), { stamps: [], cannot: [] });
 });
+
+test('Ast R1: a disposition summary says who the attitude is toward: "toward the player", or "toward <display name>" for someone else (the id when no name is known)', async () => {
+    const h = boot(HERE);
+    const nm = id => ({ 'old-tom': 'Old Tom' })[id] ?? '';
+    assert.equal(NPC.stampSummary({ type: 'npc_disposition', value: 'wary', reason: 'debt' }, 'Mara'), 'Mara: toward the player: wary (debt)');
+    assert.equal(NPC.stampSummary({ type: 'npc_disposition', who: 'player', value: 'wary' }, 'Mara'), 'Mara: toward the player: wary');
+    assert.equal(NPC.stampSummary({ type: 'npc_disposition', who: 'old-tom', value: 'wary', reason: 'debt' }, 'Mara', { personName: nm }), 'Mara: toward Old Tom: wary (debt)');
+    assert.equal(NPC.stampSummary({ type: 'npc_disposition', who: 'old-tom', value: 'wary', reason: 'debt' }, 'Mara'), 'Mara: toward old-tom: wary (debt)', 'no lookup: the id');
+    assert.equal(NPC.stampSummary({ type: 'npc_disposition', who: 'zed', value: 'friendly' }, 'Mara', { personName: nm }), 'Mara: toward zed: friendly', 'a plain name stays as written');
+    // The Cast pane's Changes rows (play state summaries) name the person.
+    stamp(h, { type: 'npc_disposition', who: 'old-tom', value: 'friendly', reason: 'he paid at last', dramatic: true });
+    stamp(h, { type: 'npc_disposition', who: 'player', value: 'friendly', reason: 'paid her tab', dramatic: true });
+    const play = scene.mapNpcs(h.c.chat, { address: TAVERN }).find(n => n.id === 'hesk');
+    const sums = play.stamps.filter(x => x.type === 'npc_disposition').map(x => x.summary);
+    assert.ok(sums.includes('Hesk: toward Old Tom: friendly (he paid at last)'), JSON.stringify(sums));
+    assert.ok(sums.includes('Hesk: toward the player: friendly (paid her tab)'), JSON.stringify(sums));
+});
+
+test('Ast R1: a ladder-cut disposition says who it is toward too', async () => {
+    const h = boot(HERE);
+    // Hesk starts indifferent toward the player; a non-dramatic hostile is cut to one step.
+    stamp(h, { type: 'npc_disposition', who: 'player', value: 'hostile', reason: 'rude' });
+    const play = scene.mapNpcs(h.c.chat, { address: TAVERN }).find(n => n.id === 'hesk');
+    const sums = play.stamps.filter(x => x.type === 'npc_disposition').map(x => x.summary);
+    assert.ok(sums.some(t => /^Hesk: toward the player: moved one step to unfriendly \(asked for hostile: rude\)$/.test(t)), JSON.stringify(sums));
+});
+
+test('Ast R1: typing the person\'s own name or alias as a relation who gives the "never fed" self sentence, not "use their id"', () => {
+    const people = [{ id: 'mara', name: 'Mara', aliases: ['the Red'] }, { id: 'old-tom', name: 'Old Tom', aliases: [] }];
+    const w = (who, id = 'mara') => formWarnings({ id, relations: [{ who, attitude: '', reason: '', bond: '' }], schedule: [] }, { people })['relations.warn'];
+    assert.equal(w('Mara'), 'A person\u2019s relation to themselves is never fed.');
+    assert.equal(w('mara'), 'A person\u2019s relation to themselves is never fed.');
+    assert.equal(w('the Red'), 'A person\u2019s relation to themselves is never fed.');
+    assert.equal(w('  mara '), 'A person\u2019s relation to themselves is never fed.');
+    assert.equal(w('Old Tom'), '"Old Tom" is Old Tom\u2019s name. Use their id (old-tom) so the narrator is only given the name the player knows.');
+    assert.equal(w('Mara', 'old-tom'), '"Mara" is Mara\u2019s name. Use their id (mara) so the narrator is only given the name the player knows.', 'someone else\'s form: the id hint');
+});
+
+test('Ast R1: the chat Edit hint says that setting an attitude marks them as having met; a disposition toward someone else does mark them met', async () => {
+    const h = boot(HERE);
+    const doc = makeDoc();
+    globalThis.document = doc;
+    const panel = castPanel(doc, {
+        load: async () => HERE.get('/cast?world=riverton').json(), outline: async () => null, play: () => scene.mapNpcs(h.c.chat, { address: TAVERN }), placeName: a => a,
+        chatAt: () => ({ msg: h.c.chat.length - 1, swipe: h.c.chat.at(-1).swipe_id ?? null }),
+        chatEdit: async (id, stamps, at) => ({ ...(await scene.npcChatEdit({ chatId: h.c.chatId, msg: at.msg, swipe: at.swipe, id, stamps })), count: stamps.length }),
+    });
+    await panel.refresh();
+    panel.selectId('hesk', 'resolved');
+    panel.el.querySelectorAll('.cast-edit')[0].click();
+    const hint = [...panel.el.querySelectorAll('.cf-section[data-section="relations"] .cf-fed')].map(e => e.textContent).join(' ');
+    assert.match(hint, /Setting an attitude marks them as having met\./);
+    // The behaviour the hint describes.
+    const before = her(h).relations['bryn']?.knows?.state ?? 'unmet';
+    assert.equal(before, 'unmet');
+    const res = await scene.npcChatEdit({ chatId: h.c.chatId, msg: 0, swipe: 0, id: 'hesk', stamps: [{ type: 'npc_disposition', who: 'bryn', value: 'friendly', reason: 'kind', dramatic: true }] });
+    assert.equal(res.ok, true, JSON.stringify(res));
+    assert.equal(her(h).relations.bryn.knows.state, 'met');
+});
