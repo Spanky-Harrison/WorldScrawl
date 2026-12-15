@@ -22,7 +22,7 @@ import { openCardEditor, closeCardEditor, editorOpen, editorValues } from './car
 
 const s = v => (typeof v === 'string' ? v.trim() : '');
 /** The mouseover on a fact's core box: what a core fact is, as the narrator feed treats it (npc-design.md, Feeding tiers). */
-export const CORE_HELP = "Core fact: an essential fact about this person. Core facts are kept short (240 characters in all) and are not added again when a [lore] request names them; the non-core facts are the extras that [lore] pulls in. Every fact, core or not, is fed when they are the focus.";
+export const CORE_HELP = "Core fact: an essential fact about this person, fed whenever the player deals with them. Core facts are kept short (240 characters in all). The non-core facts are the extras: fed when they are the focus, when a [lore] request names them, or when the player or the story names someone the fact names.";
 
 export function castPanel(doc, io) {
     // Native append/replaceChildren write a null, undefined or false child as the text "null": every child list goes through `kept` first.
@@ -768,7 +768,7 @@ export function castPanel(doc, io) {
             splitFeaturesRow(),
             ...(part === 'all' ? outfitRows() : []),
             fieldRow('manner', 'Manner', text('manner', { area: true })), fieldRow('speech', 'Speech', text('speech')), fieldRow('says', 'Says', text('says', { ph: '"Two coppers."' })),
-            section('background', 'Background', 'Wants are saved, not fed yet. Memories from before the game are fed like memories when the player deals with them.'),
+            section('background', 'Background', 'Wants are fed while the player deals with them. Memories from before the game are fed like memories when the player deals with them.'),
             fieldRow('wants', 'Wants', text('wants')),
             ...(chatMode ? [] : [fieldRow('memory', 'Before the game (one memory per line)', lines('memory'))]));
         if (part === 'outfit') form.append(section('outfit', 'Outfit', 'Fed when the player looks at or deals with them: what they wear and carry.'), ...outfitRows());
@@ -806,9 +806,9 @@ export function castPanel(doc, io) {
         if (shows('profile')) form.append(...kept(section('relations', 'Relations', chatMode ? 'This chat as it stands. An attitude you change is stamped as a dramatic change (it lands as chosen); clearing one or a bond cannot be stamped. Setting an attitude marks them as having met.' : 'Toward the player is fed while they are here; bonds are fed when they are the focus of a deep question.'),
             fieldRow('disposition', chatMode ? 'Toward the player' : 'Starts toward the player', dsel), fieldRow('reason', 'Because', text('reason')), fieldRow('playerBond', 'Bond with the player', text('playerBond')),
             labelled('relations', 'Others', $('div', {}, rowList('relations', [{ k: 'who', ph: 'who (a cast id, or a name)', list: 'cf-cast-people', title: 'A cast id is named only as the player knows them. A plain name is fed as written.' }, { k: 'attitude', kind: 'select', options: ['', ...DISPOSITIONS], blank: '(attitude)' }, { k: 'reason', ph: 'because' }, { k: 'bond', ph: 'bond (late husband…)' }], { who: '', attitude: '', reason: '', bond: '' }, 'Add relation'), warnEl('relations.warn'), castList())), ...(chatMode ? [fieldRow('knows', 'Knows you', knowsSel)] : []),
-            section('secrets', 'Secrets', 'The truth is fed only when they are the focus of a deep question.'),
-            labelled('secrets', 'Secrets', rowList('secrets', [{ k: 'text', ph: 'the truth' }, { k: 'cover', ph: 'what they say instead' }], { id: '', text: '', cover: '' }, 'Add secret')),
-            section('facts', 'Facts', 'Every fact is fed when they are the focus; the non-core ones also when a lore request names them ([lore] Hesk).'),
+            section('secrets', 'Secrets', chatMode ? 'The cover is fed while the player deals with them; the truth only when they are the focus of a deep question. Known: the player has learned it, so it is fed as common ground. The story can only reveal a secret; unticking Known here is the way back.' : 'The cover (what they say instead) is fed while the player deals with them; the truth only when they are the focus of a deep question, until the player learns it.'),
+            labelled('secrets', 'Secrets', rowList('secrets', [{ k: 'text', ph: 'the truth' }, { k: 'cover', ph: 'what they say instead' }, ...(chatMode ? [{ k: 'known', kind: 'check', label: 'known', title: 'The player knows this secret: it is fed as common ground (an npc_reveal stamp in this chat)' }] : [])], { id: '', text: '', cover: '', ...(chatMode ? { known: false } : {}) }, 'Add secret')),
+            section('facts', 'Facts', 'Core facts are fed while the player deals with them. The rest are fed when they are the focus, when a lore request names them ([lore] Hesk), or when the player or the story names someone a fact names.'),
             labelled('facts', 'Facts', rowList('facts', [{ k: 'text', ph: 'a fact with no end date' }, { k: 'core', kind: 'check', label: 'core', title: CORE_HELP }], { text: '', core: false }, 'Add fact')),
             includeBox, effectsBox)); // includeBox and effectsBox are null outside Update
         const schedBox = $('div', { class: 'cf-schedule' });

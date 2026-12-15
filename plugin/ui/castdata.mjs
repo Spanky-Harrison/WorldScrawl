@@ -1,7 +1,7 @@
 // The cast browser and editor's data side (pure, no DOM): the list (cast files plus people created in play), search and
 // filters, the editor form <-> cast record, inline validation, the in-play view's rows, and the map's NPC markers.
 // The server validates again on save (plugin/npc.mjs validateRecord); these checks are for showing problems inline.
-import { BUILDS, CAPS, GIST_FIELDS, formatHeight, parseHeight, NPC_ID, RESERVED_FEATURE_KEYS, SIZES, authorRecord, exportRecord, gistKeyOfTarget, isNowhere, mightTable, normName, parseHm, parseMightOption, renameGistKey, suggestGistFrom, windowsOverlap, wornWarnings } from '../shared/npc.mjs';
+import { BUILDS, CAPS, GIST_FIELDS, formatHeight, parseHeight, NPC_ID, RESERVED_FEATURE_KEYS, SIZES, authorRecord, exportRecord, gistKeyOfTarget, isNowhere, mightTable, normName, parseHm, parseMightOption, renameGistKey, secretKey, suggestGistFrom, windowsOverlap, wornWarnings } from '../shared/npc.mjs';
 export { suggestGistFrom, renameGistKey };
 import * as C from '../shared/cards.mjs';
 import { ITEM_KEYS, itemLabel } from '../shared/outfit.mjs';
@@ -265,7 +265,8 @@ export function recordFromForm(f, ctx = {}) {
         if (Object.keys(x).length) rel[s(r.who)] = x;
     }
     if (Object.keys(rel).length) out.relations = rel;
-    const secrets = (f.secrets ?? []).filter(x => s(x.text)).map(x => ({ ...(s(x.id) ? { id: s(x.id) } : {}), text: s(x.text), ...(s(x.cover) ? { cover: s(x.cover) } : {}) }));
+    // M6: every secret is saved with an id (made from its text when the row has none): an npc_reveal stamp names it.
+    const secrets = (f.secrets ?? []).filter(x => s(x.text)).map(x => ({ id: secretKey({ id: s(x.id), text: s(x.text) }), text: s(x.text), ...(s(x.cover) ? { cover: s(x.cover) } : {}) }));
     if (secrets.length) out.secrets = secrets;
     const facts = (f.facts ?? []).filter(x => s(x.text)).map(x => (x.core ? { text: s(x.text), core: true } : s(x.text)));
     if (facts.length) out.facts = facts;
@@ -765,6 +766,8 @@ export function formFromPlay(play) {
     if (d) { f.disposition = d.attitude ?? ''; f.reason = d.reason ?? ''; }
     overlayPlay(f, play);
     if (Array.isArray(play?.memory)) f.memory = play.memory.map(String);
+    // M6: whether the player knows each secret (this chat's npc_reveal stamps; the file never says).
+    for (const row of f.secrets) row.known = (play?.secrets ?? []).some(x => x?.known?.player && secretKey(x) === secretKey(row));
     return f;
 }
 /** A cast editor form (not a play record): relations are rows and disposition is a string. */
@@ -773,7 +776,8 @@ const scheduleJson = (f, ctx = {}) => JSON.stringify(recordFromForm({ id: 'x', n
 /**
  * The stamps that make the chat match the form, diffed against the opening seed (a form) or, if given a play
  * record, against that record as it is now. Unchanged fields, including appearance the user did not edit, are not stamped.
- * Removals of facts, secrets and memories cannot be stamped; they are reported. A schedule change is one npc_schedule stamp.
+ * Removals of facts, secrets and memories cannot be stamped; they are reported. M6: a secret's cover is stamped with it, and
+ * ticking or unticking "known" is an npc_reveal stamp for the player. A schedule change is one npc_schedule stamp.
  */
 /** The form fields each chat editor owns: Edit schedule the schedule, Edit outfit the worn and carried items and the outfit note, Edit everything else. */
 export const EDIT_PARTS = { schedule: ['schedule'], outfit: ['worn', 'carried', 'outfit'] };
@@ -807,7 +811,13 @@ export function chatStamps(playOrSeed, f, ctx = {}) {
     const added = (now, was) => texts(now).filter(x => !texts(was).includes(x));
     const removed = (now, was) => texts(was).filter(x => !texts(now).includes(x));
     for (const t of added(f.facts, base.facts)) stamps.push({ type: 'npc_fact', field: 'fact', text: t });
-    for (const t of added(f.secrets, base.secrets)) stamps.push({ type: 'npc_fact', field: 'secrets', text: t });
+    // M6: a new secret is stamped with its cover; a new cover on a secret is the same truth stamped again; "known" is an npc_reveal (a player edit: it can go back).
+    for (const row of (f.secrets ?? []).filter(x => s(x.text))) {
+        const was = (base.secrets ?? []).find(x => s(x.text) === s(row.text));
+        if (!was || (s(row.cover) && s(row.cover) !== s(was.cover))) stamps.push({ type: 'npc_fact', field: 'secrets', text: s(row.text), ...(s(row.cover) ? { cover: s(row.cover) } : {}) });
+        else if (!s(row.cover) && s(was.cover)) cannot.push(`clear the cover of the secret "${s(row.text)}"`);
+        if (!!row.known !== !!was?.known) stamps.push({ type: 'npc_reveal', secret: secretKey(was ?? { text: s(row.text) }), to: 'player', known: !!row.known });
+    }
     for (const t of added(f.memory, base.memory)) stamps.push({ type: 'npc_memory', note: t });
     // M4b (Ast R1): a bond is stamped only when set; clearing one, or dropping or renaming a row that has one, is reported, never dropped silently.
     // M4d: the same for an attitude toward someone else: set, it is one dramatic npc_disposition for that person (it lands as chosen); cleared, it is reported.
@@ -848,7 +858,7 @@ export function chatStamps(playOrSeed, f, ctx = {}) {
 }
 // M4b (Ast R1): a bond names its person as the chat editor shows them (nameOf: cast id -> name), "the player" for the player.
 const bondWho = (who, nameOf) => (!who || who === 'player' ? 'the player' : nameOf?.(who) || who);
-const stampText = (x, nameOf) => (x.type === 'npc_memory' ? `memory: ${x.note}` : x.type === 'npc_bond' ? `bond with ${bondWho(x.who, nameOf)}: ${x.text}` : x.type === 'npc_disposition' ? `toward ${bondWho(x.who, nameOf)}: ${x.value}${x.reason ? ` (${x.reason})` : ''}` : x.type === 'npc_rel' ? `knows you: ${REL_SHOWN[x.state] ?? x.state}` : x.type === 'npc_schedule' ? `schedule: ${(x.schedule ?? []).map(e => `${Array.isArray(e.might) ? `might be at ${e.might.join(', ')}` : e.place || e.where || 'off the map'} — ${e.activity || ''}`).join('; ') || '(none)'}` : `${x.field === 'fact' ? 'fact' : x.field === 'secrets' ? 'secret' : x.field}: ${x.text}`);
+const stampText = (x, nameOf) => (x.type === 'npc_memory' ? `memory: ${x.note}` : x.type === 'npc_bond' ? `bond with ${bondWho(x.who, nameOf)}: ${x.text}` : x.type === 'npc_disposition' ? `toward ${bondWho(x.who, nameOf)}: ${x.value}${x.reason ? ` (${x.reason})` : ''}` : x.type === 'npc_rel' ? `knows you: ${REL_SHOWN[x.state] ?? x.state}` : x.type === 'npc_reveal' ? `${x.known === false ? 'you no longer know' : 'you know'} the secret "${x.secret}"` : x.type === 'npc_schedule' ? `schedule: ${(x.schedule ?? []).map(e => `${Array.isArray(e.might) ? `might be at ${e.might.join(', ')}` : e.place || e.where || 'off the map'} — ${e.activity || ''}`).join('; ') || '(none)'}` : `${x.field === 'fact' ? 'fact' : x.field === 'secrets' ? 'secret' : x.field}: ${x.text}`);
 export const chatStampLines = (stamps, nameOf = null) => stamps.map(x => stampText(x, nameOf));
 
 /** Latest found room per `where` label (off stamps are ignored; a later stamp for the same label wins). */

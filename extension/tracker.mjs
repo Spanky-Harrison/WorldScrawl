@@ -70,7 +70,9 @@ export function trackerPeopleLines(people) {
         // R5.4: the labels are the npc.tracker_person piece; the game fills the shown name, the handle and the fields.
         const targets = bare(p.targets) ? ` ${P('npc.tracker_targets', { targets: bare(p.targets) })}` : '';
         return P('npc.tracker_person', { name: p.name || p.id, handle: p.id || p.name, unnamed: unnamed ? ` ${P('npc.tracker_unnamed')}` : '', // name-ok: listedPeople gives the shown name and handle
-            pronouns: bare(p.pronouns) ? ` ${P('npc.tracker_pronouns', { pronouns: bare(p.pronouns) })}` : '', looks: textOf(p.looks), body: textOf(p.body), outfit: textOf(p.outfit), targets, facts: listOf(p.facts), memories: listOf(p.memory ?? p.memories), disposition: dispoLine })
+            pronouns: bare(p.pronouns) ? ` ${P('npc.tracker_pronouns', { pronouns: bare(p.pronouns) })}` : '', looks: textOf(p.looks), body: textOf(p.body), outfit: textOf(p.outfit), targets, facts: listOf(p.facts),
+            // M6: the secrets the player does not know yet, each with the id a reveal item names ([kettle] …).
+            secrets_line: p.secrets?.length ? ` ${P('npc.tracker_secrets', { secrets: p.secrets.map(x => `[${x.key}] ${bare(x.text)}`).join('; ') })}` : '', memories: listOf(p.memory ?? p.memories), disposition: dispoLine })
             // LD-20 item 9: their temporary changes in force, each with the ref an "end" item names ([e1] …).
             + (p.effects?.length ? `${P('npc.tracker_active_effects', { effects: p.effects.map(e => P('npc.tracker_active_effect', { ref: e.ref, text: bare(e.text), left: e.left ? P('npc.tracker_effect_left', { left: e.left }) : '' })).join('; ') })}` : '');
     }).filter(Boolean);
@@ -248,7 +250,7 @@ function readPerson(p) {
     if (action === 'disposition' && !DISPOSITIONS.includes(String(p.value ?? '').toLowerCase())) return null;
     const item = { action, id: id || name };
     if (name) item.name = name;
-    for (const k of ['intent', 'fields', 'lasts', 'text', 'value', 'reason', 'looks', 'body', 'outfit', 'scope', 'why', 'op', 'target', 'where', 'effect']) {
+    for (const k of ['intent', 'fields', 'lasts', 'text', 'value', 'reason', 'looks', 'body', 'outfit', 'scope', 'why', 'op', 'target', 'where', 'effect', 'secret']) {
         if (p[k] != null && String(p[k]).trim()) item[k] = String(p[k]).trim();
     }
     if (item.value) item.value = item.value.toLowerCase();

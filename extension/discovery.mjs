@@ -4,7 +4,7 @@ import { DECIDED_KEY, noticeIdOf, markDecided } from './notices.mjs';
 import { narratorNote } from './calllog.mjs';
 import { render as P } from './shared.mjs';
 import { PLAYER, positionOf } from './actors.mjs';
-import { NPC_KEY, NPC_WARN_KEY, FOUND_KEY, factHasEnd, presentAt, framesOf, takeNameFlags, takeFoundFlags, lastsMinutes, takeNpcTags, NPC_FLAG_KEY, takeNpcFlags, takeLoreFlags, LORE_KEY, alreadyShown, appearanceIntent, judgeAppearance, npcAt, claimWarnings, OUTFIT_DROPPED_KEY } from './npc.mjs';
+import { NPC_KEY, NPC_WARN_KEY, FOUND_KEY, factHasEnd, presentAt, framesOf, takeNameFlags, takeFoundFlags, lastsMinutes, takeNpcTags, NPC_FLAG_KEY, takeNpcFlags, takeLoreFlags, LORE_KEY, alreadyShown, appearanceIntent, judgeAppearance, npcAt, claimWarnings, OUTFIT_DROPPED_KEY, secretKey, secretKnown } from './npc.mjs';
 import { outfitData } from './outfitdata.mjs';
 import { readOutfitAction } from './outfitaction.mjs';
 import { USER_FLAG_NOTE, analyzeFlag, askModel, clip, loadPatchLib, parseJsonAnswer, replyAfter, storyText, suggestStart } from './carriers.mjs';
@@ -345,6 +345,10 @@ async function applyPersonStamps(id, stamped) {
         let s = t === s0.id ? s0 : { ...s0, id: t };
         const cur = folded.find(n => n.id === t) || npcAt(c.chat, id, castPack()?.npcs ?? [], t);
         if (s.type === 'npc_fact' && alreadyShown(cur, s.text)) { noteCall(id, { kind: 'npc_fact', status: 'skipped', reason: 'already known' }); continue; }
+        if (s.type === 'npc_reveal') { // M6: only a secret they have, and only once (a reveal never takes one back)
+            const x = (cur?.secrets ?? []).find(y => secretKey(y) === s.secret);
+            if (!x || secretKnown(x, s.to || PLAYER)) { noteCall(id, { kind: 'npc_reveal', status: 'skipped', reason: `${cur?.name || t}: ${x ? 'the player already knows' : 'no such secret'} "${s.secret}"` }); continue; } // name-ok: call log
+        }
         if (s.type === 'npc_appearance' && s.outfit) {
             // M3a: the outfit action. One card per action (never merged); a garment the catalog lacks is dropped and listed.
             const d = outfitData();
