@@ -287,6 +287,10 @@ function placeKeptEl(msg, id, p) {
     }
     return rc;
 }
+/** Ast R1 (M4d): a cast id -> the person's display name, for a card that says who an attitude is toward ('' when unknown: the id shows). */
+function personName(id) {
+    try { const chat = ctx().chat ?? []; return npcAt(chat, chat.length - 1, castPack()?.npcs ?? [], id)?.name || ''; } catch { return ''; }
+}
 const foldTried = new WeakSet(); // disposition stamps already folded once for their card (one whose person is gone never folds)
 const NOTE_FIELD = { npc_fact: ['text', 'Fact'], npc_bond: ['text', 'Bond'], npc_memory: ['note', 'Memory'], npc_disposition: ['reason', 'Why'] };
 /** A person note (and a pending lasting fact): the shared card; Edit opens its text (a remembered person: every field). */
@@ -306,7 +310,7 @@ function personNoteEl(msg, id, s, who) {
     // A kept schedule is entries only (no pick): it is edited in the Cast pane's schedule grid, never on this card.
     else if (NOTE_FIELD[s.type] && editing) { const [k, label] = NOTE_FIELD[s.type]; fields = [{ key: k, label, value: s[k] ?? '', kind: 'text', cls: 'worldscrawl_note_text' }]; }
     if (pending) rows = [{ field: 'text', label: 'Fact', before: '', after: s.text ?? '' }];
-    const title = pending ? `Lasting change for ${who}: ${s.text}` : s.off ? `Character change turned off: ${stampSummary(s, who, { nameOf: placeName })}` : `Character changed here: ${stampSummary(s, who, { nameOf: placeName })}`;
+    const title = pending ? `Lasting change for ${who}: ${s.text}` : s.off ? `Character change turned off: ${stampSummary(s, who, { nameOf: placeName, personName })}` : `Character changed here: ${stampSummary(s, who, { nameOf: placeName, personName })}`;
     const desc = C.personNote({ key, state: pending ? 'review' : s.off ? 'off' : 'kept', title, who, editing, editable: !s.off && (pending || s.type === 'npc_create' || !!NOTE_FIELD[s.type]), fields: s.off ? [] : fields, rows, tag: s.type === 'npc_create' ? 'new person' : 'person', invented });
     return drawCard(desc, 'personNote', ticketFor('personNote', { id, msg, s, key }));
 }
@@ -351,7 +355,7 @@ function personKeptEl(msg, id, s, who) {
     const endStamp = s.committed?.op === 'end';
     const endedAt = !endStamp && !base && s.lasts > 0 ? effectEndedAt(ch, s.owner) : null;
     const canEnd = !endStamp && !base && !s.off && s.lasts > 0 && !endedAt && canEndEffect(ch, s.id, s.owner);
-    const text = endStamp ? `${who}: ended "${s.committed?.intent || 'a temporary change'}" here` : s.off ? `Character change turned off: ${stampSummary(s, who, { nameOf: placeName })}` : `Character changed here: ${stampSummary(s, who, { nameOf: placeName })}`;
+    const text = endStamp ? `${who}: ended "${s.committed?.intent || 'a temporary change'}" here` : s.off ? `Character change turned off: ${stampSummary(s, who, { nameOf: placeName, personName })}` : `Character changed here: ${stampSummary(s, who, { nameOf: placeName, personName })}`;
     return drawCard(C.personKept({ key, state: s.off ? 'off' : 'kept', text, editing, endStamp, endedAt, canEnd, field: C.personField(base ? [s.committed?.field] : s.committed?.fields, s.committed?.target || s.target), intent: s.committed?.intent ?? '', hasIntent: !base, fields }), 'person', ticketFor('person', { msg, s, who }));
 }
 

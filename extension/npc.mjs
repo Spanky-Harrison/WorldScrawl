@@ -1187,7 +1187,7 @@ export function npcPlayState(chat, cast, env) {
             else if (s.type === 'npc_memory') extra.note = typeof s.note === 'string' ? s.note : '';
             else if (s.type === 'npc_disposition') { extra.value = s.value ?? ''; extra.reason = typeof s.reason === 'string' ? s.reason : ''; }
             else if (s.type === 'npc_schedule') extra.count = Array.isArray(s.schedule) ? s.schedule.length : 0;
-            stamps.get(s.id).push({ msg: i, type: s.type, off: s.off === true, pending: s.pending === true || !!(s.candidate && !s.committed), where: s.where, place: s.place, owner: s.owner || s.identity?.owner || '', identity: s.identity || null, decisionRev: s.decisionRev ?? 1, summary: stampSummary(s, last.get(s.id)?.name ?? s.record?.name ?? s.id, { nameOf: env?.names }), ...extra, ...(s.type === 'npc_appearance' || s.type === 'npc_baseline' ? { expiry: endedAt.has(s.owner) ? { ...expiryOf(s, i, end, env), over: true, ended: endedAt.get(s.owner) } : expiryOf(s, i, end, env) } : {}), index, sig: stampSig(s) }); // name-ok: inspector
+            stamps.get(s.id).push({ msg: i, type: s.type, off: s.off === true, pending: s.pending === true || !!(s.candidate && !s.committed), where: s.where, place: s.place, owner: s.owner || s.identity?.owner || '', identity: s.identity || null, decisionRev: s.decisionRev ?? 1, summary: stampSummary(s, last.get(s.id)?.name ?? s.record?.name ?? s.id, { nameOf: env?.names, personName: id => last.get(id)?.name || '' }), ...extra, ...(s.type === 'npc_appearance' || s.type === 'npc_baseline' ? { expiry: endedAt.has(s.owner) ? { ...expiryOf(s, i, end, env), over: true, ended: endedAt.get(s.owner) } : expiryOf(s, i, end, env) } : {}), index, sig: stampSig(s) }); // name-ok: inspector
         }
         for (const d of Array.isArray(msg?.extra?.[OUTFIT_DROPPED_KEY]) ? msg.extra[OUTFIT_DROPPED_KEY] : []) {
             if (!d?.id) continue;
@@ -2138,7 +2138,7 @@ export function rememberRecord(got) {
 }
 
 /** A one-line description of one stamp, for the "Character changed here" bar. */
-export function stampSummary(s, name = '', { nameOf = null } = {}) {
+export function stampSummary(s, name = '', { nameOf = null, personName = null } = {}) {
     const who = name || s?.id || 'Someone';
     if (!s) return who;
     if (s.type === 'npc_fact') return `${who}: ${s.text}`;
@@ -2146,8 +2146,10 @@ export function stampSummary(s, name = '', { nameOf = null } = {}) {
     if (s.type === 'npc_disposition') {
         // A change the ladder cut short says what it did: "moved one step to unfriendly (asked for hostile: why)".
         const fold = dispositionFold(s);
-        if (fold && fold.to && fold.to !== s.value) return `${who}: moved one step to ${fold.to} (asked for ${s.value}${s.reason ? `: ${s.reason}` : ''})`;
-        return `${who}: ${s.value}${s.reason ? ` (${s.reason})` : ''}`;
+        // Ast R1 (M4d): say who the attitude is toward: "toward the player", or "toward Hesk" (the display name when the caller can give one).
+        const toward = `toward ${!s.who || s.who === PLAYER ? 'the player' : (personName?.(s.who) || s.who)}`;
+        if (fold && fold.to && fold.to !== s.value) return `${who}: ${toward}: moved one step to ${fold.to} (asked for ${s.value}${s.reason ? `: ${s.reason}` : ''})`;
+        return `${who}: ${toward}: ${s.value}${s.reason ? ` (${s.reason})` : ''}`;
     }
     if (s.type === 'npc_follow') return `${who} comes along`;
     if (s.type === 'npc_stay') return `${who} stays behind`;

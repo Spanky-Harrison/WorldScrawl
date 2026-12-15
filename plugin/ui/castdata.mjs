@@ -368,7 +368,7 @@ export function formWarnings(f, { resolve = null, baseMode = false, catalog = nu
         if (!who) continue;
         const hit = people.find(x => normName(x.name) === normName(who) || (x.aliases ?? []).some(a => normName(a) === normName(who)));
         if (who === 'player') relWarn.push('The player has their own fields above; a row named player is not used.');
-        else if (s(f.id) && who === s(f.id)) relWarn.push('A person\u2019s relation to themselves is never fed.');
+        else if (s(f.id) && (who === s(f.id) || hit?.id === s(f.id))) relWarn.push('A person\u2019s relation to themselves is never fed.');
         else if (hit && !people.some(x => x.id === who)) relWarn.push(`"${who}" is ${hit.name}\u2019s name. Use their id (${hit.id}) so the narrator is only given the name the player knows.`);
     }
     if (relWarn.length) w['relations.warn'] = [...new Set(relWarn)].join(' ');
