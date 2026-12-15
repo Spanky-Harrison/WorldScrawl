@@ -424,3 +424,123 @@ test('editSeed: the chat form carries Knows you and this chat\'s attitudes; a ca
     assert.deepEqual([b2.relations.bryn.attitude, b2.relations.bryn.reason], ['indifferent', 'just met'], 'meeting someone sets the engine\'s default');
     assert.equal(editSeed({ ...b2, record: exportRecord(b2) }, rec, { includePlay: true }).relations.some(r => r.who === 'bryn'), false);
 });
+
+test('the map channel: npc_preview is answered with npc_preview_result and the request id; other request types are not answered as a preview; a bad id is an error', async () => {
+    const h = boot(HERE);
+    const { openMapChannel } = await import('../../extension/mapwindow.mjs');
+    class FakeChan {
+        static all = [];
+        constructor(name) { this.name = name; this.listeners = []; FakeChan.all.push(this); }
+        addEventListener(type, fn) { if (type === 'message') this.listeners.push(fn); }
+        removeEventListener(type, fn) { this.listeners = this.listeners.filter(f => f !== fn); }
+        postMessage(data) { for (const ch of FakeChan.all) if (ch !== this && ch.name === this.name) for (const fn of [...ch.listeners]) fn({ data }); }
+        close() {}
+    }
+    FakeChan.all = [];
+    globalThis.BroadcastChannel = FakeChan;
+    globalThis.getComputedStyle = () => ({ getPropertyValue: () => '', backgroundColor: '' });
+    openMapChannel();
+    const gui = new FakeChan('worldscrawl');
+    const seen = [];
+    gui.addEventListener('message', ev => seen.push(ev.data));
+    gui.postMessage({ type: 'npc_preview', req: 'r1', chatId: h.c.chatId, id: 'old-tom' });
+    await new Promise(r => setTimeout(r, 60));
+    const res = seen.filter(d => d?.type === 'npc_preview_result');
+    assert.equal(res.length, 1, JSON.stringify(seen.map(d => d?.type)));
+    assert.equal(res[0].req, 'r1');
+    assert.equal(res[0].ok, true);
+    assert.equal(res[0].id, 'old-tom');
+    assert.deepEqual(res[0].views.map(v => v.key), ['present', 'engaged', 'focus', 'deep']);
+    gui.postMessage({ type: 'npc_preview', req: 'r2', chatId: h.c.chatId, id: 'nobody', nameKnown: 'known' });
+    await new Promise(r => setTimeout(r, 60));
+    assert.deepEqual(seen.filter(d => d?.type === 'npc_preview_result').at(-1), { type: 'npc_preview_result', req: 'r2', ok: false, error: 'That person is not in this chat.' });
+    const before = seen.length;
+    gui.postMessage({ type: 'nothing_of_the_sort', req: 'r3', chatId: h.c.chatId, id: 'hesk' });
+    await new Promise(r => setTimeout(r, 60));
+    assert.equal(seen.filter(d => d?.type === 'npc_preview_result').length, 2, 'an unrelated request is not answered as a preview');
+    assert.ok(before >= 2);
+});
+
+test('previewPerson: the activity is the first schedule entry that is there, not broken and has an activity; none gives an empty one', async () => {
+    const h = boot(HERE);
+    const st = NPC.previewState(h.c.chat, scene.castPack().npcs);
+    const withSched = sched => { const m = new Map(st); m.set('hesk', { ...st.get('hesk'), schedule: sched }); return NPC.previewPerson(m, 'hesk').activity; };
+    assert.equal(NPC.previewPerson(st, 'hesk').activity, 'pouring drinks');
+    assert.equal(withSched([null, { broken: true, activity: 'broken one' }, { activity: '' }, { activity: 'first good' }, { activity: 'second' }]), 'first good');
+    assert.equal(withSched([{ broken: true, activity: 'x' }, { activity: 'ok' }]), 'ok');
+    assert.equal(withSched([{ activity: '' }]), '');
+    assert.equal(withSched([]), '');
+    assert.equal(NPC.previewPerson(st, 'nobody'), null);
+});
+
+test('previewState: an empty chat and a missing chat fold to an empty map; the preview of a chat reads the end of it', () => {
+    assert.equal(NPC.previewState([], []).size, 0);
+    assert.equal(NPC.previewState(null, []).size, 0);
+    assert.equal(NPC.previewState(undefined, undefined).size, 0);
+});
+
+test('overlayPlay: a relation row that is null or not an object is skipped; a play bond of empty text clears the row\'s bond; a row with no play attitude keeps none', async () => {
+    const h = boot(HERE);
+    const p = her(h), play = { ...p, record: exportRecord(p) };
+    const odd = { ...play, relations: { ...play.relations, bryn: null, gwen: 'text', mo: { bond: 'a friend' }, kit: { attitude: '', bond: '' } } };
+    const f = formFromPlay(odd);
+    assert.equal(f.relations.some(r => r.who === 'bryn' || r.who === 'gwen' || r.who === 'kit'), false);
+    assert.deepEqual(f.relations.find(r => r.who === 'mo'), { who: 'mo', attitude: '', reason: '', bond: 'a friend' });
+    const clearedBond = { ...play, relations: { ...play.relations, 'old-tom': { ...play.relations['old-tom'], bond: '' } } };
+    const g = formFromPlay(clearedBond).relations.find(r => r.who === 'old-tom');
+    assert.equal(g.bond, '');
+    assert.equal(g.attitude, 'unfriendly');
+});
+
+test('the real Cast pane: the secret-identity line reads (none) when there is none; a preview answer that arrives after the author moved on is dropped', async () => {
+    const h = boot(HERE);
+    const doc = makeDoc();
+    globalThis.document = doc;
+    const pending = [];
+    const panel = castPanel(doc, {
+        load: async () => HERE.get('/cast?world=riverton').json(), outline: async () => null, play: () => scene.mapNpcs(h.c.chat, { address: TAVERN }), placeName: a => a, chatAt: () => null,
+        preview: (id, nameKnown = 'chat') => new Promise(res => pending.push(() => scene.npcPreview({ chatId: h.c.chatId, id, nameKnown }).then(res))),
+    });
+    await panel.refresh();
+    const q = sel => panel.el.querySelectorAll(sel);
+    const tick = () => new Promise(r => setTimeout(r, 30));
+    panel.selectId('hesk', 'preview');
+    await tick();
+    assert.equal(pending.length, 1);
+    await pending.shift()();
+    await tick();
+    assert.match(q('.cast-preview-conceal')[0].textContent, /Secret-identity line\(none\)/);
+    // Ask again, then leave the tab before the answer comes: the late answer does not paint over the other tab.
+    q('.cast-preview-known')[0].dispatchEvent({ type: 'change' });
+    await tick();
+    panel.selectId('hesk', 'resolved');
+    const resolved = q('.tabpane')[0].textContent;
+    await pending.shift()();
+    await tick();
+    assert.equal(q('.cast-preview-view').length, 0);
+    assert.equal(q('.tabpane')[0].textContent, resolved);
+    // Another person selected while the answer is on its way: dropped too.
+    panel.selectId('hesk', 'preview');
+    await tick();
+    panel.selectId('old-tom', 'preview');
+    await tick();
+    const late = pending.shift();
+    await late();
+    await tick();
+    assert.equal(q('.cast-preview-view').length, 0, 'Hesk\'s answer is not shown for Old Tom');
+    await pending.shift()();
+    await tick();
+    assert.equal(q('.cast-preview-view').length, 4);
+    assert.match(q('.cast-preview-view')[0].textContent, /old farmer/);
+});
+
+test('chatStamps, the player\'s own attitude (old logic): a new attitude is stamped, a new reason alone is stamped with the same attitude, clearing it is reported', async () => {
+    const h = boot(HERE);
+    const p = her(h), play = { ...p, record: exportRecord(p) };
+    const edit = fn => { const f = formFromPlay(play); fn(f); return chatStamps(play, f); };
+    assert.equal(formFromPlay(play).disposition, 'indifferent');
+    assert.deepEqual(edit(f => { f.disposition = 'friendly'; }), { stamps: [{ type: 'npc_disposition', who: 'player', value: 'friendly', reason: 'Strangers are customers until they make trouble.', dramatic: true }], cannot: [] });
+    assert.deepEqual(edit(f => { f.reason = 'she likes them'; }), { stamps: [{ type: 'npc_disposition', who: 'player', value: 'indifferent', reason: 'she likes them', dramatic: true }], cannot: [] });
+    assert.deepEqual(edit(f => { f.disposition = ''; }), { stamps: [], cannot: ['set disposition back to unknown'] });
+    assert.deepEqual(edit(() => {}), { stamps: [], cannot: [] });
+});
