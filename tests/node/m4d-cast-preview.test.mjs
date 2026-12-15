@@ -17,6 +17,7 @@ const NPC = await import('../../extension/npc.mjs');
 const { knows } = await import('../../extension/names.mjs');
 const { exportRecord } = await import('../../plugin/shared/npc.mjs');
 const { castPanel } = await import('../../plugin/ui/castpanel.mjs');
+const { renderPatchCards } = await import('../../extension/waits.mjs');
 const { editSeed, recordFromForm, REL_SHOWN, formWarnings, chatStamps, formFromPlay, playSummary, resolvedCard, castRows, chatStampLines, stampCard, whyRows } = await import('../../plugin/ui/castdata.mjs');
 const { createStamp } = await import('./fixtures/hesk.v2.mjs');
 const { exitsCache } = await import('../../extension/footer.mjs');
@@ -602,4 +603,17 @@ test('Ast R1: the chat Edit hint says that setting an attitude marks them as hav
     const res = await scene.npcChatEdit({ chatId: h.c.chatId, msg: 0, swipe: 0, id: 'hesk', stamps: [{ type: 'npc_disposition', who: 'bryn', value: 'friendly', reason: 'kind', dramatic: true }] });
     assert.equal(res.ok, true, JSON.stringify(res));
     assert.equal(her(h).relations.bryn.knows.state, 'met');
+});
+
+test('Ast R1: the chat cards (note card and kept card) say who a disposition is toward, by display name', async () => {
+    const h = boot(HERE);
+    const res = await scene.npcChatEdit({ chatId: h.c.chatId, msg: 0, swipe: 0, id: 'hesk', stamps: [{ type: 'npc_disposition', who: 'old-tom', value: 'friendly', reason: 'he paid at last', dramatic: true }, { type: 'npc_disposition', who: 'player', value: 'friendly', reason: 'paid her tab', dramatic: true }] });
+    assert.equal(res.ok, true, JSON.stringify(res));
+    const doc = makeDoc(h.c.chat.map((_, i) => i));
+    globalThis.document = doc;
+    renderPatchCards();
+    const text = doc.querySelectorAll('.worldscrawl_card_fact').map(e => e.textContent).join(' | ');
+    assert.match(text, /Hesk: toward Old Tom: friendly \(he paid at last\)/, text);
+    assert.match(text, /Hesk: toward the player: friendly \(paid her tab\)/, text);
+    assert.doesNotMatch(text, /toward old-tom/, 'the display name, not the id');
 });
