@@ -93,6 +93,14 @@ test('one record: the file rows are the start; disposition and npc_bond stamps w
     assert.doesNotMatch(text, /he never pays|owes him money/);
 });
 
+test('each message keeps its own relation record: a later stamp never changes an earlier frame', async () => {
+    const h = boot(HERE);
+    h.c.chat.push({ is_user: false, mes: 'Tom pays.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { [NPC.NPC_KEY]: [{ swipe: 0, v: 2, id: 'hesk', type: 'npc_disposition', who: 'old-tom', value: 'indifferent', reason: 'he paid' }, { swipe: 0, v: 2, id: 'hesk', type: 'npc_bond', who: 'old-tom', text: 'square now' }] } });
+    const frames = NPC.framesOf(h.c.chat, 1, scene.castPack().npcs);
+    assert.deepEqual(frames[0].get('hesk').relations['old-tom'], { attitude: 'unfriendly', reason: 'he never pays', bond: 'owes him money; avoids him' });
+    assert.deepEqual(frames[1].get('hesk').relations['old-tom'], { attitude: 'indifferent', reason: 'he paid', bond: 'square now', knows: { state: 'met', at: 1, by: 'disposition' } });
+});
+
 test('npc_bond: toward the player by default, at most 240 characters; a bond is no longer an npc_fact path; an empty one is nothing', async () => {
     const h = boot(HERE);
     stamp(h, { type: 'npc_fact', field: 'relations.player.bond', text: 'old fact path' });
