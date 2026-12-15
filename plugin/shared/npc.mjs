@@ -700,7 +700,7 @@ function readEffect(e, label, fail) {
  * Every v2 field but id, name and schedule, read and checked against the caps (both sides: the server's validateRecord
  * and a remembered person's npc_create stamp). `fail` gets an error, `warn` a load note. The folded field names (one set):
  * role, gist, looks (appearance.gist), body (appearance.notes), outfit (outfit.note), appearance {age, size, …}, worn,
- * carried, manner, speech, says, wants, relations, disposition (starting attitudes, until M4), secrets, facts + core,
+ * carried, manner, speech, says, wants, relations (M4b: the one relation record's starting rows), secrets, facts + core,
  * historical + memory (until M5), unconfirmed, stats and image (both kept and ignored).
  */
 export function readRecordFields(raw, { file = 'npc', fail = () => {}, warn = () => {}, anatomy = null, catalog = null } = {}) {
@@ -804,7 +804,7 @@ export function readRecordFields(raw, { file = 'npc', fail = () => {}, warn = ()
     const speech = text(pers, 'speech', CAPS.speech, 'personality.speech');
     const says = text(pers, 'says', CAPS.says, 'personality.says');
     const wants = text(pers, 'wants', CAPS.wants, 'personality.wants');
-    const relations = {}, disposition = {};
+    const relations = {};
     const relRaw = obj('relations');
     if (Object.keys(relRaw).length > CAPS.relations) fail(`${file}: "relations" has at most ${CAPS.relations} people`);
     for (const [who, row] of Object.entries(relRaw)) {
@@ -820,8 +820,6 @@ export function readRecordFields(raw, { file = 'npc', fail = () => {}, warn = ()
         if (bond) r.bond = bond;
         if (!Object.keys(r).length) continue;
         relations[who] = r;
-        // Interim (until M4): a starting attitude is today's disposition fold.
-        if (r.attitude) disposition[who] = { value: r.attitude, reason: r.reason ?? '' };
     }
     const secrets = list(raw.secrets, 'secrets', CAPS.secrets).map((x, i) => {
         if (!isObj(x) || typeof x.text !== 'string' || !x.text.trim()) { fail(`${file}: secrets[${i}] must be {id, text, cover}`); return null; }
@@ -853,7 +851,7 @@ export function readRecordFields(raw, { file = 'npc', fail = () => {}, warn = ()
         aliases, unknownAs, pronouns, npcKind: kind, role, gist,
         looks, body, appearance, worn, carried, outfit, ...(dressAs ? { dressAs } : {}),
         manner, speech, says, wants,
-        relations, disposition, secrets, facts, core, historical, memory: historical.slice(-MEMORY_CAP), unconfirmed, fileEffects,
+        relations, secrets, facts, core, historical, memory: historical.slice(-MEMORY_CAP), unconfirmed, fileEffects,
         // Reserved and ignored: a stats block (no mechanic reads it) and a portrait path (editor only, never fed). Kept for the round trip, silently.
         ...(raw.stats !== undefined ? { stats: JSON.parse(JSON.stringify(raw.stats)) } : {}),
         ...(raw.image !== undefined ? { image: raw.image } : {}),
@@ -1007,11 +1005,13 @@ export function exportRecord(npc, { includePlay = false } = {}) {
     const personality = pickKeys(npc, ['manner', 'speech', 'says', 'wants']);
     if (Object.keys(personality).length) out.personality = personality;
     const relations = {};
-    for (const [who, row] of Object.entries(npc.relations ?? {})) { const r = pickKeys(row, ['attitude', 'reason', 'bond']); if (Object.keys(r).length) relations[who] = r; }
-    if (includePlay) for (const [who, row] of Object.entries(npc.disposition ?? {})) {
-        if (!row?.value || row.value === 'unknown') continue;
-        relations[who] = { ...(relations[who] ?? {}), attitude: row.value, ...(row.reason ? { reason: row.reason } : {}) };
-        if (!row.reason) delete relations[who].reason;
+    // M4b: one relation record. Bonds come from it; attitudes come from it only with includePlay, else from the file's starting
+    // rows (castRelations; a validated record has none and is its own start). Known-ness (knows) is never written.
+    const start = npc.castRelations ?? npc.relations ?? {};
+    for (const who of new Set([...Object.keys(npc.relations ?? {}), ...Object.keys(start)])) {
+        const row = npc.relations?.[who];
+        const r = { ...pickKeys(includePlay ? row : start[who], ['attitude', 'reason']), ...pickKeys(row, ['bond']) };
+        if (Object.keys(r).length) relations[who] = r;
     }
     if (Object.keys(relations).length) out.relations = relations;
     const secrets = (npc.secrets ?? []).filter(x => x?.text).map(x => pickKeys(x, ['id', 'text', 'cover']));

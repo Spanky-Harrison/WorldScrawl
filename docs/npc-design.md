@@ -107,19 +107,20 @@ The prompt gets the slices through new placeholders in `default.json` (e.g. `{{n
 - **Highlights:** short notes like "met the player at the inn; owes them a favor". Added by the flag step as `npc_memory` stamps, kept tight (a cap per NPC, oldest/least important summarized away later).
 - Fed only when the NPC is focused, or when the reply clearly concerns them.
 
-## Disposition (phase 1)
+## Relations: one record per person (M4b)
 
-How the NPC feels about someone, using the classic D&D attitudes: `unknown`, `hostile`, `unfriendly`, `indifferent`, `friendly`, `helpful`.
+Everything a person feels about and knows of someone else is one record, `relations.<who>` = `{attitude, reason, bond, knows}`, where `<who>` is `player`, a cast id, or a plain name. The cast file's `relations` rows are its start (attitude, reason, bond); play stamps fold over them. There is no separate disposition, rel or "from the cast" record any more (fresh chats only).
 
-- **A map keyed by the person,** e.g. `{"player": {"value": "friendly", "reason": "..."}}`. v1 only uses the `player` key, but companions and other NPCs can be added later without a migration.
-- **Starts as `unknown`.** On first meeting, a pick-one call (text keys, lenient matching, one retry) assigns one, leaning heavily toward `indifferent`, which is also the fallback.
-- **Creators can set a starting disposition** in the cast file (then no first-meeting call is needed).
-- **Changes are stamps** (`npc_disposition`) with a short reason, at most one step per reply (e.g. indifferent to friendly) unless something dramatic happens (an attack, a rescue); the tracker marks one with `"dramatic": true`, and a change the ladder cuts short says so on its card and is not reported as missed.
-- **In the prompt:** the current disposition and its reason go in whenever the NPC is present (every tier).
-- **Later:** persuasion checks hook into it once stats exist (future work).
+- **attitude** uses the classic D&D attitudes: `hostile`, `unfriendly`, `indifferent`, `friendly`, `helpful`; no attitude reads as `unknown`. Changes are `npc_disposition` stamps (name kept) with a short reason, at most one step per reply (e.g. indifferent to friendly) unless something dramatic happens (an attack, a rescue); the tracker marks one with `"dramatic": true`, and a change the ladder cuts short says so on its card and is not reported as missed. The ladder starts from the file's attitude.
+- **First meeting:** with no attitude toward the player (none in the file, none stamped), a pick-one call (text keys, lenient matching, one retry) assigns one, leaning heavily toward `indifferent`, which is also the fallback. A starting attitude toward the player in the cast file means no first-meeting call. The first meeting with anyone sets an empty attitude to `indifferent` ("just met"); that default is never fed as a relation.
+- **bond** is the relationship in words ("late husband", "owes him money"). A chat bond is an `npc_bond` stamp `{who, text}` (`who` defaults to the player; at most 240 characters, like the file's); bonds are no longer `npc_fact` paths.
+- **knows** is runtime only, `{state, at, by}` with state `unmet`, `met` or `named`: moved forward by a first engagement (memory, disposition, follow, an npc flag) and by `npc_name`, never back, except by the player's `npc_rel` edit. The name portal (`knows`) reads it.
+- **In the prompt:** the attitude toward the player and its reason go in whenever the NPC is present (every tier); relations to others follow the M4 tiers below.
+- **Export:** a cast file never gets `knows`. Without "Include this playthrough" the attitudes are the file's starting rows (kept beside the record as `castRelations`); with it, the play attitudes. Bonds stamped in the chat are written either way.
+- **Later:** persuasion checks hook into the attitude once stats exist (future work).
 
 ```json
-"disposition": { "player": { "value": "friendly", "reason": "The player paid off her tab." } }
+"relations": { "player": { "attitude": "friendly", "reason": "The player paid off her tab." }, "old-tom": { "attitude": "unfriendly", "bond": "owes him money" } }
 ```
 
 ## Body and features (phase 2)
@@ -261,7 +262,7 @@ Stamps (on the message where it happened, per swipe, next to location and patch 
 
 ```json
 { "npc": [
-  { "type": "npc_fact", "id": "hesk", "field": "relations.player.bond", "text": "Thinks the player is trouble, but useful.", "v": 2 },
+  { "type": "npc_bond", "id": "hesk", "who": "player", "text": "Thinks the player is trouble, but useful.", "v": 2 },
   { "type": "npc_disposition", "id": "hesk", "who": "player", "value": "friendly", "reason": "The player paid off her tab.", "v": 2 },
   { "type": "npc_memory", "id": "hesk", "note": "Gave the player a free room in exchange for a favor.", "v": 2 },
   { "type": "npc_schedule", "id": "hesk", "schedule": [{ "place": "riverton:drowned_rat/common_room", "activity": "pouring drinks", "from": "16:00", "to": "02:00", "importance": "high" }], "v": 2 }
@@ -321,7 +322,7 @@ is skipped by every reader (`liveNpcStamps` in `extension/npc.mjs`), and every s
 - `historical` holds the starting memories (the file never has `memory`). `stats` and `image` are reserved and ignored silently. An unknown key is a warning.
 - v1 keys (`line`, `manner`, `voice`, `history`, `disposition`, `memory`, `deep`, `personality.summary`, `appearance.summary|body|outfit`) are errors naming where v2 keeps them.
 - `unknownAs` is what the player calls them before learning the name. Leave it empty and the name is used from the start.
-- A chat edit is an `npc_fact` stamp whose field is a v2 path: `identity.role|gist`, `pronouns`, `kind`, `unknownAs`, `personality.manner|speech|says|wants`, `appearance.gist`, `appearance.notes`, `outfit.note`, `secrets`, `relations.<who>.bond`, or `fact`. Until the appearance milestone, story changes to the body land on `appearance.notes` and clothing changes on `outfit.note` (the effect pipeline's body/outfit pair). A remembered person's `npc_create` stamp carries `record`, the v2 file shape without the schedule; the schedule is a separate `npc_schedule` stamp of full entries.
+- A chat edit is an `npc_fact` stamp whose field is a v2 path: `identity.role|gist`, `pronouns`, `kind`, `unknownAs`, `personality.manner|speech|says|wants`, `appearance.gist`, `appearance.notes`, `outfit.note`, `secrets`, or `fact` (a bond is its own `npc_bond` stamp, M4b). Until the appearance milestone, story changes to the body land on `appearance.notes` and clothing changes on `outfit.note` (the effect pipeline's body/outfit pair). A remembered person's `npc_create` stamp carries `record`, the v2 file shape without the schedule; the schedule is a separate `npc_schedule` stamp of full entries.
 - **Where someone works** (the "who is this" line, R7 scope anchors) is read from the schedule (`workPlaceOf`): the highest-importance entry, then entry order. A room or area entry names its building; a high-importance off-map entry its near text.
 
 ### Feeding tiers

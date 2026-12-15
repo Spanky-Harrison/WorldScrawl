@@ -288,7 +288,7 @@ function placeKeptEl(msg, id, p) {
     return rc;
 }
 const foldTried = new WeakSet(); // disposition stamps already folded once for their card (one whose person is gone never folds)
-const NOTE_FIELD = { npc_fact: ['text', 'Fact'], npc_memory: ['note', 'Memory'], npc_disposition: ['reason', 'Why'] };
+const NOTE_FIELD = { npc_fact: ['text', 'Fact'], npc_bond: ['text', 'Bond'], npc_memory: ['note', 'Memory'], npc_disposition: ['reason', 'Why'] };
 /** A person note (and a pending lasting fact): the shared card; Edit opens its text (a remembered person: every field). */
 function personNoteEl(msg, id, s, who) {
     const key = `${id}|note|${s.identity?.owner || s.type}|${s.id || ''}|${(msg.extra?.[NPC_KEY] ?? []).indexOf(s)}`;

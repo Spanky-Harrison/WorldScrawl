@@ -17,7 +17,8 @@ export function configureNames(w = {}) { wiring = { ...wiring, ...w }; }
 const safe = (f, d) => { try { return f() ?? d; } catch { return d; } };
 export const revealNames = () => !!safe(wiring.reveal, false);
 
-const relOf = (n, who = PLAYER) => n?.rel?.[who] ?? { state: 'unmet', at: null, by: '' };
+// M4b: known-ness is relations.<who>.knows on the one relation record.
+const relOf = (n, who = PLAYER) => n?.relations?.[who]?.knows ?? { state: 'unmet', at: null, by: '' };
 
 /**
  * Whether actor `who` (the player unless given) knows person n's name, and why. Known when Reveal names is on, when

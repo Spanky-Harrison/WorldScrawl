@@ -52,11 +52,11 @@ export function castRows(cast = [], play = []) {
         const broken = !rec.ok || (rec.schedule ?? []).some(e => e.broken);
         const p = rec.ok ? byId.get(rec.id) ?? null : null;
         rows.push({ key: `file:${rec.file ?? rec.id}`, id: rec.id ?? '', name: rec.name || rec.id || rec.file || '(unnamed)', gist: rec.gist ?? '', role: rec.role ?? '', unknownAs: rec.unknownAs ?? '', status: broken ? 'broken' : 'cast',
-            rec, play: p, places: npcPlaces(rec), disposition: (p?.disposition?.player?.value ?? rec.disposition?.player?.value) || 'unknown', problems: rec.problems ?? [] });
+            rec, play: p, places: npcPlaces(rec), disposition: (p ? p.relations?.player?.attitude : rec.relations?.player?.attitude) || 'unknown', problems: rec.problems ?? [] });
     }
     const castIds = new Set((cast ?? []).filter(r => r.ok).map(r => r.id));
     for (const p of play ?? []) if (!castIds.has(p.id)) rows.push({ key: `play:${p.id}`, id: p.id, name: p.name, gist: p.gist ?? '', role: p.role ?? '', unknownAs: p.unknownAs ?? '', status: 'play', rec: null, play: p,
-        places: p.position?.place ? [p.position.place] : [], disposition: p.disposition?.player?.value || 'unknown', problems: [] });
+        places: p.position?.place ? [p.position.place] : [], disposition: p.relations?.player?.attitude || 'unknown', problems: [] });
     rows.sort((a, b) => a.name.localeCompare(b.name));
     return rows;
 }
@@ -542,7 +542,7 @@ function appearanceRows(rec, play) {
     if (play) rows.push(...modifierRowList(play));
     return rows;
 }
-const dispText = d => (!d?.value || d.value === 'unknown' ? 'unknown' : `${d.value}${d.reason ? ` (${d.reason})` : ''}`);
+const dispText = r => (!r?.attitude ? 'unknown' : `${r.attitude}${r.reason ? ` (${r.reason})` : ''}`); // M4b: a relation row
 // The plain appearance rows (no per-key stamp source of their own): [key, label].
 const PLAIN_ROWS = [['age', 'Age'], ['size', 'Size'], ['height', 'Height'], ['build', 'Build'], ['gait', 'Gait'], ['features', 'Features'], ['marks', 'Marks'], ['worn', 'Worn'], ['carried', 'Carried']];
 // M3a: a worn item with its state ("now torn open; hood up").
@@ -610,7 +610,7 @@ export function resolvedCard(rec, play) {
     }
     for (const [k, label] of [['manner', 'Manner'], ['speech', 'Speech'], ['says', 'Says'], ['wants', 'Wants']]) text(k, label, cur(k), file?.[k] ?? '', TEXT_FACT[k]);
     const bonds = Object.entries(src.relations ?? {}).filter(([, r]) => r?.bond).map(([who, r]) => `${who}: ${r.bond}`).join('; ');
-    if (bonds) rows.push({ key: 'Bonds', value: bonds, source: fieldSource(play, file, bonds, Object.entries(file?.relations ?? {}).filter(([, r]) => r?.bond).map(([who, r]) => `${who}: ${r.bond}`).join('; '), play ? onStamps(play).filter(s => s.type === 'npc_fact' && /^relations\./.test(s.field ?? '')).map(s => `message #${s.msg}`) : []) });
+    if (bonds) rows.push({ key: 'Bonds', value: bonds, source: fieldSource(play, file, bonds, Object.entries(file?.relations ?? {}).filter(([, r]) => r?.bond).map(([who, r]) => `${who}: ${r.bond}`).join('; '), play ? onStamps(play).filter(s => s.type === 'npc_bond').map(s => `message #${s.msg}`) : []) });
     const secrets = (src.secrets ?? []).map(x => `${x.text}${x.cover ? ` (cover: ${x.cover})` : ''}`).join('; ');
     if (secrets) rows.push({ key: 'Secrets', value: secrets, source: fieldSource(play, file, secrets, (file?.secrets ?? []).map(x => `${x.text}${x.cover ? ` (cover: ${x.cover})` : ''}`).join('; '), play ? onStamps(play).filter(s => s.type === 'npc_fact' && s.field === 'secrets').map(s => `message #${s.msg}`) : []) });
     const core = new Set(src.core ?? []);
@@ -622,9 +622,8 @@ export function resolvedCard(rec, play) {
         const labels = play ? onStamps(play).filter(s => s.type === 'npc_fact' && (s.field || 'fact') === 'fact').map(s => `message #${s.msg}`) : [];
         rows.push({ key: 'Facts', value: now, source: fieldSource(play, file, now, fileFacts, labels) });
     }
-    const d = play?.disposition?.player ?? file?.disposition?.player;
-    const dFile = dispText(file?.disposition?.player);
-    const dNow = dispText(d);
+    const dFile = dispText(file?.relations?.player);
+    const dNow = dispText(play?.relations?.player);
     rows.push({ key: 'Disposition', value: play ? dNow : dFile, source: fieldSource(play, file, play ? dNow : dFile, dFile, onStamps(play).filter(s => s.type === 'npc_disposition').map(s => `message #${s.msg}`)) });
     const unconfirmed = [...(src.unconfirmed ?? [])];
     if (unconfirmed.length) rows.push({ key: 'Unconfirmed', value: unconfirmed.map(x => `⚠ ${x}`).join('; '), source: fieldSource(play, file, unconfirmed.join(), (file?.unconfirmed ?? []).join()) });
@@ -658,9 +657,8 @@ export function playSummary(play, placeName = a => a) {
     rows.push(['Where', off ? `off the map — ${off.activity || 'away'}${off.where ? ` (${off.where})` : ''}` : pos?.place ? `${placeName(pos.place)}${pos.activity ? ` (${pos.activity})` : ''}` : 'off the map right now']);
     rows.push(['Status', play.following ? `following ${play.following.who === 'player' ? 'you' : play.following.who}` : play.held ? `staying at ${placeName(play.held.place)}` : KIND[pos?.kind] ?? 'on their own schedule']);
     if (play.present) rows.push(['Scene', 'in your scene now']);
-    const d = play.disposition?.player;
-    rows.push(['Toward you', d ? `${d.value}${d.reason ? ` (${d.reason})` : ''}` : 'unknown']);
-    rows.push(['Knows you', relText(play.rel?.player)]);
+    rows.push(['Toward you', dispText(play.relations?.player)]);
+    rows.push(['Knows you', relText(play.relations?.player?.knows)]);
     if (play.memory?.length) rows.push(['Remembers', play.memory.slice(-3).join('; ')]);
     return rows;
 }
@@ -730,8 +728,8 @@ const FILE_ONLY = { age: 'age', size: 'size', height: 'height', build: 'build', 
 /** A form for "In this chat": the person as the chat has them now (their folded state, not the cast file), with this chat's memories and attitude toward the player. */
 export function formFromPlay(play) {
     const f = formFromRecord(play?.record ?? play ?? {});
-    const d = play?.disposition?.player;
-    if (d) { f.disposition = d.value === 'unknown' ? '' : d.value ?? ''; f.reason = d.reason ?? ''; }
+    const d = play?.relations?.player;
+    if (d) { f.disposition = d.attitude ?? ''; f.reason = d.reason ?? ''; }
     if (Array.isArray(play?.memory)) f.memory = play.memory.map(String);
     return f;
 }
@@ -777,8 +775,20 @@ export function chatStamps(playOrSeed, f, ctx = {}) {
     for (const t of added(f.facts, base.facts)) stamps.push({ type: 'npc_fact', field: 'fact', text: t });
     for (const t of added(f.secrets, base.secrets)) stamps.push({ type: 'npc_fact', field: 'secrets', text: t });
     for (const t of added(f.memory, base.memory)) stamps.push({ type: 'npc_memory', note: t });
-    for (const r of f.relations ?? []) { const was = (base.relations ?? []).find(x => x.who === s(r.who)); if (s(r.who) && s(r.bond) && s(was?.bond) !== s(r.bond)) stamps.push({ type: 'npc_fact', field: `relations.${s(r.who)}.bond`, text: s(r.bond) }); }
-    if (s(f.playerBond) && s(f.playerBond) !== s(base.playerBond)) stamps.push({ type: 'npc_fact', field: 'relations.player.bond', text: s(f.playerBond) });
+    // M4b (Ast R1): a bond is stamped only when set; clearing one, or dropping or renaming a row that has one, is reported, never dropped silently.
+    const clearBond = who => cannot.push(`clear the bond with ${who} (turn its stamp off in the chat instead)`);
+    const nowRows = (f.relations ?? []).filter(r => s(r.who)), baseRows = base.relations ?? [];
+    for (const r of nowRows) {
+        const was = baseRows.find(x => x.who === s(r.who));
+        if (s(r.bond) === s(was?.bond)) continue;
+        if (s(r.bond)) stamps.push({ type: 'npc_bond', who: s(r.who), text: s(r.bond) });
+        else clearBond(s(r.who));
+    }
+    for (const was of baseRows) if (s(was.who) && s(was.bond) && !nowRows.some(r => s(r.who) === s(was.who))) clearBond(s(was.who));
+    if (s(f.playerBond) !== s(base.playerBond)) {
+        if (s(f.playerBond)) stamps.push({ type: 'npc_bond', who: 'player', text: s(f.playerBond) });
+        else clearBond('the player');
+    }
     for (const [k, list] of [['facts', 'fact'], ['memory', 'memory'], ['secrets', 'secret']]) for (const t of removed(f[k], base[k])) cannot.push(`remove ${list} "${t}" (turn its stamp off in the chat instead)`);
     const coreNow = (f.facts ?? []).filter(x => x?.core).map(x => s(x.text)), coreWas = (base.facts ?? []).filter(x => x?.core).map(x => s(x.text));
     if (!same(coreNow, coreWas)) cannot.push('change which facts are core in this chat (edit the cast file instead)');
@@ -791,8 +801,10 @@ export function chatStamps(playOrSeed, f, ctx = {}) {
     if (scheduleJson(f, ctx) !== scheduleJson(base, ctx)) stamps.push({ type: 'npc_schedule', schedule: recordFromForm({ id: 'x', name: 'x', gist: 'x', schedule: f.schedule ?? [] }, ctx).schedule ?? [] });
     return { stamps, cannot };
 }
-const stampText = x => (x.type === 'npc_memory' ? `memory: ${x.note}` : x.type === 'npc_disposition' ? `toward the player: ${x.value}${x.reason ? ` (${x.reason})` : ''}` : x.type === 'npc_schedule' ? `schedule: ${(x.schedule ?? []).map(e => `${Array.isArray(e.might) ? `might be at ${e.might.join(', ')}` : e.place || e.where || 'off the map'} — ${e.activity || ''}`).join('; ') || '(none)'}` : `${x.field === 'fact' ? 'fact' : x.field === 'secrets' ? 'secret' : x.field}: ${x.text}`);
-export const chatStampLines = stamps => stamps.map(stampText);
+// M4b (Ast R1): a bond names its person as the chat editor shows them (nameOf: cast id -> name), "the player" for the player.
+const bondWho = (who, nameOf) => (!who || who === 'player' ? 'the player' : nameOf?.(who) || who);
+const stampText = (x, nameOf) => (x.type === 'npc_memory' ? `memory: ${x.note}` : x.type === 'npc_bond' ? `bond with ${bondWho(x.who, nameOf)}: ${x.text}` : x.type === 'npc_disposition' ? `toward the player: ${x.value}${x.reason ? ` (${x.reason})` : ''}` : x.type === 'npc_schedule' ? `schedule: ${(x.schedule ?? []).map(e => `${Array.isArray(e.might) ? `might be at ${e.might.join(', ')}` : e.place || e.where || 'off the map'} — ${e.activity || ''}`).join('; ') || '(none)'}` : `${x.field === 'fact' ? 'fact' : x.field === 'secrets' ? 'secret' : x.field}: ${x.text}`);
+export const chatStampLines = (stamps, nameOf = null) => stamps.map(x => stampText(x, nameOf));
 
 /** Latest found room per `where` label (off stamps are ignored; a later stamp for the same label wins). */
 export function activeFounds(play) {
@@ -846,7 +858,7 @@ export function whyRows(play, placeName = a => a) {
     if (play.foundAttempts?.length) rows.push(['Found flags', play.foundAttempts.map(a => `${a.ok ? 'accepted' : 'rejected'}${a.source ? ` (${a.source})` : ''}: ${a.reason}${a.detail ? ` (${a.detail})` : ''}`).join(' · ')]);
     if (w.schedule?.might) rows.push(['Turned up', w.schedule.might.stamped ? 'yes, for this block (appearance stamped)' : 'not stamped yet']);
     rows.push(['Toward the player', `${w.disposition?.value ?? 'unknown'}${w.disposition?.reason ? ` (${w.disposition.reason})` : ''}`]);
-    rows.push(['Knows the player', relText(play.rel?.player)]);
+    rows.push(['Knows the player', relText(play.relations?.player?.knows)]);
     rows.push(['Memory', w.memory?.length ? w.memory.join('; ') : '(none)']);
     if (w.declined) rows.push(['Scene', 'a "no" to remembering them was said in this scene']);
     // M3a: clothes the tracker named that this world's catalog does not have (the outfit action dropped them).
@@ -906,7 +918,7 @@ export function liveSchedule(rec, play) {
 }
 
 // ---- The cast Changes tab: one shared card per stamp (the same adapters as the chat cards).
-const NOTE_FIELD = { npc_fact: ['text', 'Fact'], npc_memory: ['note', 'Memory'], npc_disposition: ['reason', 'Why'] };
+const NOTE_FIELD = { npc_fact: ['text', 'Fact'], npc_bond: ['text', 'Bond'], npc_memory: ['note', 'Memory'], npc_disposition: ['reason', 'Why'] };
 const APPEARANCE = new Set(['npc_appearance', 'npc_baseline']);
 /**
  * The card for one npcPlayState stamp row x, or null (a row with no card). o: {who, editing, play (the person's

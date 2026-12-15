@@ -280,7 +280,7 @@ const placeKept = {
 
 // ---- person notes (fact, memory, disposition, a remembered person, automatic rows) and a pending fact
 async function noteDone(msg) { syncSwipeExtra(msg); await ctx().saveChat?.(); await applyFacts(); renderPatchCards(); broadcastMapState(); }
-const NOTE_KEYS = { npc_fact: 'text', npc_memory: 'note', npc_disposition: 'reason' };
+const NOTE_KEYS = { npc_fact: 'text', npc_bond: 'text', npc_memory: 'note', npc_disposition: 'reason' };
 /** off / on / undo through settleNpc (a stamp from before owners has no identity: changed in place). */
 const settleNote = (t, action) => once(`npc-${action}:${t.key}`, async () => {
     const s = t.s, msg = t.msg;

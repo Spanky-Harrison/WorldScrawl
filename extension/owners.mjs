@@ -81,7 +81,7 @@ function swipeOk(msg, identity) {
 
 export function policyFor(type) {
     // A kept npc_schedule has no Edit (LD-7 M1): its entries are edited in the Cast pane grid only.
-    const edit = ['npc_fact', 'npc_memory', 'npc_disposition', 'npc_create', 'npc_found', 'npc_appearance', 'npc_baseline'];
+    const edit = ['npc_fact', 'npc_bond', 'npc_memory', 'npc_disposition', 'npc_create', 'npc_found', 'npc_appearance', 'npc_baseline'];
     const approve = ['npc_fact', 'npc_appearance', 'npc_baseline'];
     return {
         approve: approve.includes(type),
@@ -494,7 +494,7 @@ export function decideNpc(chat, identity, decisionRev, action, payload = {}) {
         }
         if (stamp.type === 'npc_memory' && payload.note) stamp.note = payload.note;
         else if (stamp.type === 'npc_disposition' && payload.reason != null) stamp.reason = payload.reason;
-        else if (stamp.type === 'npc_fact' && payload.text) stamp.text = payload.text;
+        else if ((stamp.type === 'npc_fact' || stamp.type === 'npc_bond') && payload.text) stamp.text = payload.text;
         else if (stamp.type === 'npc_create' && payload.record) stamp.record = payload.record; // the remembered person's v2 record, edited on its card
         else if (stamp.type === 'npc_found' && payload.place) stamp.place = payload.place;
         return { ok: true, rev: stamp.decisionRev };
