@@ -156,7 +156,7 @@ test('relations of a concealed present person keep feeding (no skip): the line n
     assert.deepEqual(Object.keys(rels), ['hesk']);
     const t = NPC.npcTiers([{ id: 'tom', name: 'Tom', relations: { hesk: { attitude: 'unfriendly', reason: 'a debt' } } }, hesk], { id: 'tom', depth: 'focused' }, { said: '', chat: h.c.chat, index: h.c.chat.length - 1 });
     assert.deepEqual(t.tom.relations.present, ['hesk']);
-    const sl = NPC.npcSlices([{ id: 'tom', name: 'Tom', relations: { hesk: { attitude: 'unfriendly', reason: 'a debt' } }, rel: { player: { state: 'named' } } }, hesk], { id: 'tom', depth: 'focused' }, { tiers: t, people: [hesk] }).npcs_present;
+    const sl = NPC.npcSlices([{ id: 'tom', name: 'Tom', relations: { hesk: { attitude: 'unfriendly', reason: 'a debt' }, player: { knows: { state: 'named' } } } }, hesk], { id: 'tom', depth: 'focused' }, { tiers: t, people: [hesk] }).npcs_present;
     assert.match(sl, /Relationships: A [a-z ]*shrouded figure: unfriendly \(a debt\)/i);
 });
 

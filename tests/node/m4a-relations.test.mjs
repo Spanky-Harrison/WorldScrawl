@@ -105,12 +105,12 @@ test('deep focus: the focus slice lists every relation through the portal, and h
     assert.ok(focus.length > 0);
 });
 
-test('relationsOf: the play attitude toward another person is over the file row; a first meeting default is not a relation', () => {
-    const p = { relations: { player: { attitude: 'friendly' }, 'old-tom': { attitude: 'unfriendly', bond: 'owes him' }, Corran: { reason: 'only a reason' } },
-        disposition: { player: { value: 'helpful', reason: '' }, 'old-tom': { value: 'hostile', reason: 'he hit her' }, bryn: { value: 'indifferent', reason: 'just met' }, ada: { value: 'unknown', reason: '' }, cy: { value: 'friendly', reason: 'kind' } } };
-    assert.deepEqual(NPC.relationsOf(p), { 'old-tom': { attitude: 'hostile', reason: 'he hit her', bond: 'owes him' }, cy: { bond: '', attitude: 'friendly', reason: 'kind' } });
-    assert.deepEqual(NPC.relationsOf({ disposition: { bryn: { value: 'indifferent', reason: 'met at the docks' } } }), { bryn: { bond: '', attitude: 'indifferent', reason: 'met at the docks' } });
-    assert.deepEqual(NPC.relationsOf({ disposition: { bryn: { value: 'friendly', reason: 'just met' } } }), { bryn: { bond: '', attitude: 'friendly', reason: 'just met' } });
+test('relationsOf: one record per person (M4b); the player row and a first meeting default are not relations; a reason alone is no row', () => {
+    const p = { relations: { player: { attitude: 'friendly', knows: { state: 'named' } }, 'old-tom': { attitude: 'hostile', reason: 'he hit her', bond: 'owes him' }, Corran: { reason: 'only a reason' },
+        bryn: { attitude: 'indifferent', reason: 'just met', knows: { state: 'met' } }, ada: { knows: { state: 'met' } }, cy: { attitude: 'friendly', reason: 'kind' }, dot: { attitude: 'indifferent', reason: 'just met', bond: 'her niece' } } };
+    assert.deepEqual(NPC.relationsOf(p), { 'old-tom': { attitude: 'hostile', reason: 'he hit her', bond: 'owes him' }, cy: { bond: '', attitude: 'friendly', reason: 'kind' }, dot: { attitude: '', reason: '', bond: 'her niece' } });
+    assert.deepEqual(NPC.relationsOf({ relations: { bryn: { attitude: 'indifferent', reason: 'met at the docks' } } }), { bryn: { bond: '', attitude: 'indifferent', reason: 'met at the docks' } });
+    assert.deepEqual(NPC.relationsOf({ relations: { bryn: { attitude: 'friendly', reason: 'just met' } } }), { bryn: { bond: '', attitude: 'friendly', reason: 'just met' } });
 });
 
 test("the inspector's What the narrator was told: each person's relation keys fed, the same text as the narrator got", async () => {
@@ -182,6 +182,6 @@ test("relUp: a first meeting never overwrites a starting attitude from the cast 
     const c = h.c;
     c.chat.push(msg(true, 'I nod.'), msg(false, 'She nods back.', { worldscrawl_npc: [{ swipe: 0, type: 'npc_memory', v: 2, id: 'hesk', note: 'The player nodded.' }] }));
     const her = NPC.npcAt(c.chat, c.chat.length - 1, scene.castPack().npcs, 'hesk');
-    assert.equal(her.rel.player.state, 'met');
-    assert.deepEqual(her.disposition.player, { value: 'indifferent', reason: 'Strangers are customers until they make trouble.' });
+    assert.equal(her.relations.player.knows.state, 'met');
+    assert.deepEqual([her.relations.player.attitude, her.relations.player.reason], ['indifferent', 'Strangers are customers until they make trouble.']);
 });

@@ -132,20 +132,20 @@ test('player undo of the only name stamp drops named; a second memory keeps met;
         { type: 'npc_memory', v: 2, id: 'hesk', note: 'she laughed', swipe: 0, owner: 'mem2', identity: { owner: 'mem2', message: 'x', swipe: 0, npc: 'hesk', domain: 'npc_memory', chat: 'c' }, decisionRev: 1 },
     ] } }];
     const named = npcAt(chat, 0, cast, 'hesk');
-    assert.equal(named.rel.player.state, 'named');
+    assert.equal(named.relations.player.knows.state, 'named');
     decideNpc(chat, chat[0].extra.worldscrawl_npc[0].identity, 1, 'undo', {});
     const met = npcAt(chat, 0, cast, 'hesk');
-    assert.equal(met.rel.player.state, 'met');
+    assert.equal(met.relations.player.knows.state, 'met');
     decideNpc(chat, chat[0].extra.worldscrawl_npc[0].identity, chat[0].extra.worldscrawl_npc[0].decisionRev, 'undo', {});
     const still = npcAt(chat, 0, cast, 'hesk');
-    assert.equal(still.rel.player.state, 'met');
+    assert.equal(still.relations.player.knows.state, 'met');
     chat[0].extra.worldscrawl_npc.push({ type: 'npc_appearance', v: 2, id: 'hesk', owner: 'app', swipe: 0, start: 0, lasts: 60, contentId: 'capp', candidate: null, identity: { owner: 'app', message: 'x', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, decisionRev: 1, committed: { kind: 'appearance', op: 'set', target: 'appearance.notes', text: 'a towering woman', intent: 'taller' } });
     const during = npcAt(chat, 0, cast, 'hesk', () => ({ elapsed: 0 }));
     assert.equal(during.body, 'a towering woman');
-    assert.equal(during.rel.player.state, 'met');
+    assert.equal(during.relations.player.knows.state, 'met');
     const expired = npcAt(chat, 0, cast, 'hesk', () => ({ elapsed: 3600 }));
     assert.equal(expired.body, 'sturdy');
-    assert.equal(expired.rel.player.state, 'met');
+    assert.equal(expired.relations.player.knows.state, 'met');
 });
 
 test('recompose of an uncached full-scope rewrite calls the model once and does not add an owner', async () => {

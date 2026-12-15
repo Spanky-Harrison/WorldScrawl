@@ -246,7 +246,7 @@ test('5C B7: every ws_npc tag in a story reply (memory, lenient forms, a timed f
     assert.deepEqual(notes(m).filter(x => x.status === 'failed' || x.status === 'warning').map(x => x.kind), [], 'no failed or warning note');
     const folded = npcAt(c.chat, c.chat.length - 1, scene.castPack()?.npcs ?? [], 'hesk');
     assert.ok(folded, 'Hesk folds');
-    assert.doesNotMatch(JSON.stringify([folded.memory ?? [], folded.facts ?? [], folded.disposition ?? null]), /third ale|generous|cudgel|drunk|friendly/, "Hesk's folded memory, facts and disposition are unchanged");
+    assert.doesNotMatch(JSON.stringify([folded.memory ?? [], folded.facts ?? [], folded.relations?.player ?? null]), /third ale|generous|cudgel|drunk|friendly/, "Hesk's folded memory, facts and disposition are unchanged");
 });
 test('5C B7: [ws_npc | Name] with no action is still the npc flag', async () => {
     const { c } = boot();

@@ -742,9 +742,10 @@ test('a pending lasting fact is a review card: Edit → Approve edited adds it a
     assert.equal(noteEl(doc, /big favor/).dataset.state, 'kept');
 });
 
-test('committed notes: fact, memory and disposition Edit → Approve edited → Turn off → Turn on → Undo through the card', async () => {
+test('committed notes: fact, bond, memory and disposition Edit → Approve edited → Turn off → Turn on → Undo through the card', async () => {
     for (const [s, re, typed, key] of [
         [{ type: 'npc_fact', v: 2, id: 'hesk', field: 'fact', text: 'owes a favor' }, /owes a favor/, 'owes two favors', 'text'],
+        [{ type: 'npc_bond', v: 2, id: 'hesk', who: 'player', text: 'her best customer' }, /her best customer/, 'her worst customer', 'text'], // M4b
         [{ type: 'npc_memory', v: 2, id: 'hesk', note: 'she promised a room' }, /promised a room/, 'she promised the attic room', 'note'],
         [{ type: 'npc_disposition', v: 2, id: 'hesk', who: 'player', value: 'friendly', reason: 'a kind word' }, /a kind word/, 'you tipped well', 'reason'],
     ]) {
