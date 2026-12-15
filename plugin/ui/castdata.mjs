@@ -741,12 +741,14 @@ const FILE_ONLY = { age: 'age', size: 'size', height: 'height', build: 'build', 
 /** npc.mjs JUST_MET: the attitude a first meeting sets (the engine's default, not a relation). */
 const JUST_MET = { value: 'indifferent', reason: 'just met' };
 /**
- * M4d: this chat's relation state laid over a form: how well they know the player (knows), and with rows, the others' rows as the chat
- * has them now (the play attitude and bond over the file's; a first meeting's default is not an attitude, and a row left with nothing is no row).
+ * M4d: this chat's relation state laid over a form: how well they know the player (knows), and with rows, which secrets the player knows
+ * (M6) and the others' rows as the chat has them now (the play attitude and bond over the file's; a first meeting's default is not an attitude, and a row left with nothing is no row).
  */
 function overlayPlay(f, play, { rows = true } = {}) {
     f.knows = s(play?.relations?.player?.knows?.state) || 'unmet';
     if (!rows) return f;
+    // M6: whether the player knows each secret (this chat's npc_reveal stamps; the file never says).
+    for (const row of f.secrets ?? []) row.known = (play?.secrets ?? []).some(x => x?.known?.player && secretKey(x) === secretKey(row));
     for (const [who, r] of Object.entries(play?.relations ?? {})) {
         if (who === 'player' || !r || typeof r !== 'object') continue;
         const att = s(r.attitude) === JUST_MET.value && s(r.reason) === JUST_MET.reason ? '' : s(r.attitude);
@@ -766,8 +768,6 @@ export function formFromPlay(play) {
     if (d) { f.disposition = d.attitude ?? ''; f.reason = d.reason ?? ''; }
     overlayPlay(f, play);
     if (Array.isArray(play?.memory)) f.memory = play.memory.map(String);
-    // M6: whether the player knows each secret (this chat's npc_reveal stamps; the file never says).
-    for (const row of f.secrets) row.known = (play?.secrets ?? []).some(x => x?.known?.player && secretKey(x) === secretKey(row));
     return f;
 }
 /** A cast editor form (not a play record): relations are rows and disposition is a string. */
