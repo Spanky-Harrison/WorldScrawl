@@ -775,8 +775,20 @@ export function chatStamps(playOrSeed, f, ctx = {}) {
     for (const t of added(f.facts, base.facts)) stamps.push({ type: 'npc_fact', field: 'fact', text: t });
     for (const t of added(f.secrets, base.secrets)) stamps.push({ type: 'npc_fact', field: 'secrets', text: t });
     for (const t of added(f.memory, base.memory)) stamps.push({ type: 'npc_memory', note: t });
-    for (const r of f.relations ?? []) { const was = (base.relations ?? []).find(x => x.who === s(r.who)); if (s(r.who) && s(r.bond) && s(was?.bond) !== s(r.bond)) stamps.push({ type: 'npc_bond', who: s(r.who), text: s(r.bond) }); }
-    if (s(f.playerBond) && s(f.playerBond) !== s(base.playerBond)) stamps.push({ type: 'npc_bond', who: 'player', text: s(f.playerBond) });
+    // M4b (Ast R1): a bond is stamped only when set; clearing one, or dropping or renaming a row that has one, is reported, never dropped silently.
+    const clearBond = who => cannot.push(`clear the bond with ${who} (turn its stamp off in the chat instead)`);
+    const nowRows = (f.relations ?? []).filter(r => s(r.who)), baseRows = base.relations ?? [];
+    for (const r of nowRows) {
+        const was = baseRows.find(x => x.who === s(r.who));
+        if (s(r.bond) === s(was?.bond)) continue;
+        if (s(r.bond)) stamps.push({ type: 'npc_bond', who: s(r.who), text: s(r.bond) });
+        else clearBond(s(r.who));
+    }
+    for (const was of baseRows) if (s(was.who) && s(was.bond) && !nowRows.some(r => s(r.who) === s(was.who))) clearBond(s(was.who));
+    if (s(f.playerBond) !== s(base.playerBond)) {
+        if (s(f.playerBond)) stamps.push({ type: 'npc_bond', who: 'player', text: s(f.playerBond) });
+        else clearBond('the player');
+    }
     for (const [k, list] of [['facts', 'fact'], ['memory', 'memory'], ['secrets', 'secret']]) for (const t of removed(f[k], base[k])) cannot.push(`remove ${list} "${t}" (turn its stamp off in the chat instead)`);
     const coreNow = (f.facts ?? []).filter(x => x?.core).map(x => s(x.text)), coreWas = (base.facts ?? []).filter(x => x?.core).map(x => s(x.text));
     if (!same(coreNow, coreWas)) cannot.push('change which facts are core in this chat (edit the cast file instead)');
@@ -789,8 +801,10 @@ export function chatStamps(playOrSeed, f, ctx = {}) {
     if (scheduleJson(f, ctx) !== scheduleJson(base, ctx)) stamps.push({ type: 'npc_schedule', schedule: recordFromForm({ id: 'x', name: 'x', gist: 'x', schedule: f.schedule ?? [] }, ctx).schedule ?? [] });
     return { stamps, cannot };
 }
-const stampText = x => (x.type === 'npc_memory' ? `memory: ${x.note}` : x.type === 'npc_bond' ? `bond with ${x.who}: ${x.text}` : x.type === 'npc_disposition' ? `toward the player: ${x.value}${x.reason ? ` (${x.reason})` : ''}` : x.type === 'npc_schedule' ? `schedule: ${(x.schedule ?? []).map(e => `${Array.isArray(e.might) ? `might be at ${e.might.join(', ')}` : e.place || e.where || 'off the map'} — ${e.activity || ''}`).join('; ') || '(none)'}` : `${x.field === 'fact' ? 'fact' : x.field === 'secrets' ? 'secret' : x.field}: ${x.text}`);
-export const chatStampLines = stamps => stamps.map(stampText);
+// M4b (Ast R1): a bond names its person as the chat editor shows them (nameOf: cast id -> name), "the player" for the player.
+const bondWho = (who, nameOf) => (!who || who === 'player' ? 'the player' : nameOf?.(who) || who);
+const stampText = (x, nameOf) => (x.type === 'npc_memory' ? `memory: ${x.note}` : x.type === 'npc_bond' ? `bond with ${bondWho(x.who, nameOf)}: ${x.text}` : x.type === 'npc_disposition' ? `toward the player: ${x.value}${x.reason ? ` (${x.reason})` : ''}` : x.type === 'npc_schedule' ? `schedule: ${(x.schedule ?? []).map(e => `${Array.isArray(e.might) ? `might be at ${e.might.join(', ')}` : e.place || e.where || 'off the map'} — ${e.activity || ''}`).join('; ') || '(none)'}` : `${x.field === 'fact' ? 'fact' : x.field === 'secrets' ? 'secret' : x.field}: ${x.text}`);
+export const chatStampLines = (stamps, nameOf = null) => stamps.map(x => stampText(x, nameOf));
 
 /** Latest found room per `where` label (off stamps are ignored; a later stamp for the same label wins). */
 export function activeFounds(play) {
