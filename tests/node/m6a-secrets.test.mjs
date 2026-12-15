@@ -138,6 +138,15 @@ test('npc_reveal per actor: known to Old Tom is not known to the player; a missi
     const at = kettle(h).known.player.at;
     stamp(h, reveal());
     assert.equal(kettle(h).known.player.at, at);
+    // A later message revealing it again to the player keeps the first reveal; only the named actor is ever taken back.
+    h.c.chat.push({ is_user: false, mes: 'The fire crackles.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: {} });
+    const later = h.c.chat.length - 1;
+    h.c.chat[later].extra[NPC.NPC_KEY] = [...(h.c.chat[later].extra[NPC.NPC_KEY] ?? []), { swipe: 0, v: 2, id: 'hesk', ...reveal({ to: 'old-tom' }) }, { swipe: 0, v: 2, id: 'hesk', ...reveal() }];
+    assert.equal(kettle(h).known.player.at, at, 'a second reveal does not move the first');
+    assert.equal(kettle(h).known['old-tom'].at, 0);
+    h.c.chat[later].extra[NPC.NPC_KEY].push({ swipe: 0, v: 2, id: 'hesk', ...reveal({ known: false, by: 'map' }) });
+    assert.equal(NPC.secretKnown(kettle(h)), false);
+    assert.equal(NPC.secretKnown(kettle(h), 'old-tom'), true, 'taking it back from the player leaves Old Tom knowing it');
 });
 
 test('stamp summaries: who learned which secret, and a player edit taking it back', () => {
@@ -180,6 +189,31 @@ test('Q3: a non-core fact naming someone the player names through the portal is 
     assert.deepEqual(tiers.hesk.namedFacts, [LENT]);
 });
 
+test('Q3 named facts: never by her own name, and by the other person\'s figure label when a fact calls them that', async () => {
+    const SELF = 'Hesk waters the ale on busy nights.';
+    const LABEL = 'Owes the old farmer a sack of barley.';
+    const W = clientDir(worldsWith({ 'hesk.json': hesk({ facts: [...hesk().facts, LENT, SELF, LABEL] }), 'old-tom.json': TOM }));
+    boot(W);
+    const people = scene.castPack().npcs.map(p => ({ ...p }));
+    const p = people.find(x => x.id === 'hesk');
+    assert.deepEqual(NPC.namedFacts(p, people, ['I greet the landlady.']), [], 'her own name in a fact is no trigger');
+    assert.deepEqual(NPC.namedFacts(p, people, ['I greet the old farmer.']), [LENT, LABEL]);
+    // A lore request about her: every non-core fact is hers already, so no named facts are listed beside them.
+    const h = boot(W);
+    h.c.chat.push({ is_user: true, mes: 'I wonder about her. [lore] the landlady', swipe_id: 0, extra: {} });
+    h.c.executeSlashCommandsWithOptions = async () => {};
+    const was = { document: globalThis.document, toastr: globalThis.toastr };
+    globalThis.toastr = { info() {}, success() {}, warning() {}, error() {} };
+    globalThis.document = { querySelector: () => null, querySelectorAll: () => [], getElementById: () => null, createElement: () => ({ style: {}, append() {}, appendChild() {} }), body: {}, documentElement: {} };
+    await globalThis.worldscrawlInterceptor(h.c.chat.filter(m => !m.is_system).map(m => ({ ...m })), 0, () => {}, 'normal');
+    await new Promise(r => setTimeout(r, 50));
+    Object.assign(globalThis, was);
+    await narrate(h, 'I wave at the old farmer.', 'She nods.');
+    const tiers = NPC.npcTiers([her(h)], {}, { said: 'I wave at the old farmer.', asked: ['the landlady'], people: scene.castPack().npcs.map(x => ({ ...x })) });
+    assert.equal(tiers.hesk.topical, true, 'the lore request made her topical');
+    assert.deepEqual(tiers.hesk.namedFacts, []);
+});
+
 test("the inspector's What the narrator was told: '+ facts' says a fact named someone just named, and a lore request still says its own reason", async () => {
     const h = boot();
     await narrate(h, 'I wave at the old farmer.');
@@ -191,6 +225,16 @@ test("the inspector's What the narrator was told: '+ facts' says a fact named so
     await narrate(h, 'I look at the fire.', 'The fire crackles.');
     c.chat.push({ is_user: false, mes: 'Quiet.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: {} });
     assert.equal(NPC.narratorView(c.chat, c.chat.length - 1, scene.castPack().npcs, env).listed.find(x => x.id === 'hesk').topical, '');
+});
+
+test('Q3: while someone else is the focus, her facts naming him stay on her own line', async () => {
+    const h = boot();
+    h.c.chat.push({ is_user: false, mes: 'Hesk says his name is Old Tom.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_npc: [{ swipe: 0, type: 'npc_name', v: 2, id: 'old-tom', who: 'player', source: 'bracket' }] } });
+    for (const said of ['I talk to Old Tom.', 'I look at Old Tom.']) {
+        const text = await narrate(h, said, 'The fire crackles.');
+        assert.match(text, /More about Old Tom:/, 'he is the focus');
+        assert.match(herLine(text), /Also true: Lent Old Tom money last winter and has not seen it back\./, said + ': ' + herLine(text));
+    }
 });
 
 test('Q3: a lore request about her pulls every non-core fact (not twice); in focus they are in the focus slice instead', async () => {
@@ -264,6 +308,9 @@ test('the tracker: its people list shows the secrets the player does not know wi
     const notes = JSON.stringify(h.c.chat[at2].extra);
     assert.match(notes, /the player already knows \\"kettle\\"/);
     assert.match(notes, /no such secret \\"nope\\"/);
+    assert.match(notes, /Hesk: the player already knows \\"kettle\\"/, 'the note names her');
+    assert.match(notes, /Hesk: no such secret \\"nope\\"/, 'the note names her');
+    assert.doesNotMatch(notes, /undefined/, 'a reveal with no secret is no reveal at all');
 });
 
 test('the chat editor: a known box per secret (not in a file form); ticking it is an npc_reveal, unticking it takes it back; a cover is stamped with its secret', async () => {
@@ -335,6 +382,14 @@ test('chatStamps: clearing a cover is reported; a known box on a new secret reve
     g.secrets[0].known = true;
     assert.deepEqual(chatStamps(play, g).stamps, [{ type: 'npc_reveal', secret: 'kettle', to: 'player', known: true }]);
     assert.deepEqual(chatStamps(play, formFromPlay(play)).stamps, [], 'nothing changed: nothing stamped');
+    // Two secrets: the known box follows the one the player learned, and only what the player learned.
+    const h2 = boot();
+    stamp(h2, { type: 'npc_fact', field: 'secrets', text: 'Owes the brewer money', cover: 'says the brewer is paid up' });
+    stamp(h2, reveal({ to: 'old-tom' }));
+    const boxes = () => formFromPlay(scene.mapNpcs(h2.c.chat, { address: TAVERN }).find(x => x.id === 'hesk')).secrets.map(x => [x.id, x.known]);
+    assert.deepEqual(boxes(), [['kettle', false], ['owes_the_brewer_money', false]], 'known to Old Tom is not known to the player');
+    stamp(h2, reveal({ secret: 'owes_the_brewer_money' }));
+    assert.deepEqual(boxes(), [['kettle', false], ['owes_the_brewer_money', true]]);
 });
 
 test('the file: a secret without an id gets one from its text (the editor saves it), two secrets may not share an id', () => {
@@ -343,6 +398,7 @@ test('the file: a secret without an id gets one from its text (the editor saves 
     assert.deepEqual(recordFromForm(f).secrets, [{ id: 'kettle', text: TRUTH, cover: COVER }, { id: 'hides_a_letter_from_corran', text: 'Hides a  letter from Corran.' }]);
     assert.equal(secretKey({ text: '!!!' }), 'secret');
     assert.equal(secretKey({ id: '  x1 ', text: 'y' }), 'x1');
+    assert.equal(secretKey({ id: '   ', text: 'Owes Bryn' }), 'owes_bryn', 'a blank id is no id: made from the text');
     assert.equal(secretKey({ text: 'a'.repeat(39) + ' bcd' }), 'a'.repeat(39), 'cut to 40 characters, no trailing _');
     const ok = clientDir(worldsWith({ 'hesk.json': hesk({ secrets: [{ text: 'Hides a letter.' }] }) })).get('/cast?world=riverton').json();
     const got = ok.npcs.find(p => p.id === 'hesk');
