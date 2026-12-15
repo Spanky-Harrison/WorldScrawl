@@ -224,13 +224,14 @@ test('Ast R1: clearing a bond, deleting a row with a bond, or renaming such a ro
     assert.equal(base.relations.find(r => r.who === 'old-tom').bond, 'drinks on credit');
     const edit = fn => { const f = formFromPlay(play); fn(f); return chatStamps(play, f); };
     const CLEAR = who => `clear the bond with ${who} (turn its stamp off in the chat instead)`;
+    const NOATT = who => `set the attitude toward ${who} back to unknown`; // M4d: an attitude toward someone else is stamped when set, reported when cleared
     // Clear a row's bond.
     assert.deepEqual(edit(f => { f.relations = f.relations.map(r => (r.who === 'old-tom' ? { ...r, bond: '' } : r)); }), { stamps: [], cannot: [CLEAR('old-tom')] });
     // Delete a row that has a bond; a deleted row without one is nothing.
-    assert.deepEqual(edit(f => { f.relations = f.relations.filter(r => r.who !== 'old-tom'); }), { stamps: [], cannot: [CLEAR('old-tom')] });
-    assert.deepEqual(edit(f => { f.relations = f.relations.filter(r => r.who !== 'Bryn'); }), { stamps: [], cannot: [] });
+    assert.deepEqual(edit(f => { f.relations = f.relations.filter(r => r.who !== 'old-tom'); }), { stamps: [], cannot: [NOATT('old-tom'), CLEAR('old-tom')] });
+    assert.deepEqual(edit(f => { f.relations = f.relations.filter(r => r.who !== 'Bryn'); }), { stamps: [], cannot: [NOATT('Bryn')] });
     // Rename a row that has a bond: the new person gets the bond, the old one is reported.
-    assert.deepEqual(edit(f => { f.relations = f.relations.map(r => (r.who === 'old-tom' ? { ...r, who: 'Tom' } : r)); }), { stamps: [{ type: 'npc_bond', who: 'Tom', text: 'drinks on credit' }], cannot: [CLEAR('old-tom'), 'change the attitude toward Tom in this chat'] });
+    assert.deepEqual(edit(f => { f.relations = f.relations.map(r => (r.who === 'old-tom' ? { ...r, who: 'Tom' } : r)); }), { stamps: [{ type: 'npc_disposition', who: 'Tom', value: 'unfriendly', reason: 'he never pays', dramatic: true }, { type: 'npc_bond', who: 'Tom', text: 'drinks on credit' }], cannot: [NOATT('old-tom'), CLEAR('old-tom')] });
     // Unchanged bonds, and a file bond left as it is, report nothing.
     assert.deepEqual(edit(() => {}), { stamps: [], cannot: [] });
     // The Corran row (a file bond) cleared and the player bond cleared, together.
