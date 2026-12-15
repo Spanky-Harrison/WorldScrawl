@@ -52,6 +52,13 @@
     await cw.waitForTimeout(200);
     const whyTxt = await cw.locator('.cast-why').innerText().catch(() => '');
     check('State shows game time, why, schedule and disposition', /Game time/.test(whyTxt) && /Why/.test(whyTxt) && /Schedule/.test(whyTxt) && /Toward the player/.test(whyTxt), whyTxt);
+    // LD-7 M4d: the Narrator preview tab asks the open chat over the real map channel; it shows four views and a token estimate, and stamps nothing.
+    const prevBefore = await page.evaluate(() => JSON.stringify(SillyTavern.getContext().chat));
+    await cw.evaluate(() => wsCast.selectId('hesk', 'preview'));
+    await cw.waitForSelector('.cast-preview-view', { timeout: 8000 }).catch(() => {});
+    const prevUi = await cw.evaluate(() => ({ views: [...document.querySelectorAll('.cast-preview-view')].map(v => v.getAttribute('data-view')), toks: [...document.querySelectorAll('.cast-preview-tokens')].map(e => e.textContent), txt: document.querySelector('.cast-preview-body')?.innerText ?? '', note: document.querySelector('.cast-preview-note')?.textContent ?? '' }));
+    check('Narrator preview shows the four views, each with a token estimate, over the real channel', prevUi.views.join() === 'present,engaged,focus,deep' && prevUi.toks.length === 4 && prevUi.toks.every(t => /^ ~\d+ tokens$/.test(t)) && /landlady|Hesk/.test(prevUi.txt) && /for information only: nothing here is trimmed or capped/.test(prevUi.note), JSON.stringify(prevUi).slice(0, 400));
+    check('the preview changed nothing in the chat', await page.evaluate(() => JSON.stringify(SillyTavern.getContext().chat)) === prevBefore);
     await cw.evaluate(() => wsCast.selectId('hesk', 'resolved'));
     const srcTxt = await cw.locator('.cast-detail table.resolved .src').first().innerText().catch(() => '');
     check('Resolved names where a row came from', /cast file|message #|pending rebuild/.test(srcTxt), srcTxt);
@@ -322,6 +329,10 @@
     const ld23EOver = await ld23Over();
     check('LD-23: Edit omits Schedule and Outfit and keeps the profile', ld23E.part === 'profile' && ld23E.sched === 0 && ld23E.worn === 0 && ['name', 'gist', 'facts', 'memory'].every(k => ld23E.fields.includes(k)) && !['worn', 'carried', 'outfit', 'outfitview'].some(k => ld23E.fields.includes(k)), JSON.stringify(ld23E));
     check('LD-23: Edit at the 300px side: no horizontal overflow', ld23EOver.n === 0, JSON.stringify(ld23EOver));
+    // LD-7 M4d: the chat Edit form's relations: a cast-id who box (a datalist of the cast), the chat's attitudes and Knows you.
+    if (!(await cw.locator('.castform .cf-relationsrow').count())) await cw.locator('.castform .cf-addrelations').click(); // a row to look at (the form is cancelled below)
+    const m4dRel = await cw.evaluate(() => ({ knows: document.querySelectorAll('.castform .cf-knows').length, knowsOpts: [...document.querySelectorAll('.castform .cf-knows option')].map(o => o.value).join(), ids: [...document.querySelectorAll('.castform datalist#cf-cast-people option')].map(o => o.getAttribute('value')), list: document.querySelector('.castform .cf-relations-who')?.getAttribute('list') ?? null }));
+    check('LD-7 M4d: the chat Edit form has Knows you (unmet, met, named) and a who box listing the cast ids', m4dRel.knows === 1 && m4dRel.knowsOpts === 'unmet,met,named' && m4dRel.ids.includes('hesk') && m4dRel.ids.includes('maren') && m4dRel.list === 'cf-cast-people', JSON.stringify(m4dRel));
     await cw.locator('.castform .cast-cancel').click(); await cw.waitForTimeout(300);
     // Edit schedule: only the schedule; Cancel stamps nothing; a save is one npc_schedule stamp.
     const ld23S0 = await ld23Stamps();
