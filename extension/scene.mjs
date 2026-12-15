@@ -6,7 +6,7 @@ import { noticeIdOf, newNoticeId, decisionOf, markDecided, unmarkDecided, once }
 import { render as P, cards as C, npc as Npc } from './shared.mjs';
 import { PLAYER, LOC_KEY, positionOf } from './actors.mjs';
 import { authorRecord, freeId, nameIn, normName, resolveSchedulePlace } from './shared.mjs';
-import { attitudeOf, secretIdentityLine, NPC_KEY, NPC_STAMP_V, FOUND_KEY, SUGGEST_AFTER, personPlaces, declinesInScene, focusRules, framesOf, absentAt, npcAt, npcPlayState, npcSlices, npcWhy, narratorView, previewPerson, tierPreview, unsavedPeople, whoAt, presentAt, readBack, readRememberAnswer, rememberRecord, fileDiff, npcTiers, askedLoreNames, loreAskedNamesPerson,  judgeFound, appearanceFor, redressDue, stampsOn, offMapReport, scheduleAt, flaggedPeople, sceneStartOf, loreFor, addLoreRequest, activeLore, loreRequests, lastsMinutes, lastsText, FACT_NO_END, factHasEnd, comingsAndGoings, parseRelArg, targetIndex, figureOf } from './npc.mjs';
+import { attitudeOf, secretIdentityLine, NPC_KEY, NPC_STAMP_V, FOUND_KEY, SUGGEST_AFTER, personPlaces, declinesInScene, focusRules, framesOf, absentAt, npcAt, npcPlayState, npcSlices, npcWhy, narratorView, previewPerson, previewState, tierPreview, unsavedPeople, whoAt, presentAt, readBack, readRememberAnswer, rememberRecord, fileDiff, npcTiers, askedLoreNames, loreAskedNamesPerson,  judgeFound, appearanceFor, redressDue, stampsOn, offMapReport, scheduleAt, flaggedPeople, sceneStartOf, loreFor, addLoreRequest, activeLore, loreRequests, lastsMinutes, lastsText, FACT_NO_END, factHasEnd, comingsAndGoings, parseRelArg, targetIndex, figureOf } from './npc.mjs';
 import { activeEffects, bumpEpoch, decideNpc, epochOf as ownerEpoch, fillCandidate, makeOwner, personOps, recompose, refreshSiblings, reviewTyped, askRewriteGist, askSplitFeatures } from './owners.mjs';
 import { EXPIRED_KIND, effectWhat, expiredNoticeText, isPersonExpiryNotice, noticePeople, noticePlaces, describeExpiries, expiryKey, expiryNarratorNote, expiryNoticeText, expiryWindow, noticedExpiries, personExpiriesBetween } from './npcexpiry.mjs';
 import { contentIdOf, isOwnerStamp, liveOps, messageKey } from './replay.mjs';
@@ -1024,10 +1024,11 @@ const CHAT_EDIT_TYPES = new Set(['npc_fact', 'npc_bond', 'npc_memory', 'npc_disp
 async function npcPreview(d) {
     const c = ctx(), chat = c.chat ?? [];
     if (!d?.chatId || d.chatId !== (c.chatId ?? c.getCurrentChatId?.())) return { ok: false, error: 'That chat is not open in SillyTavern any more.' };
-    const person = previewPerson(chat, castPack()?.npcs ?? [], String(d.id ?? ''));
+    const state = previewState(chat, castPack()?.npcs ?? []);
+    const person = previewPerson(state, String(d.id ?? ''));
     if (!person) return { ok: false, error: 'That person is not in this chat.' };
     const nameKnown = d.nameKnown === 'known' || d.nameKnown === 'unknown' ? d.nameKnown : 'chat';
-    return { ok: true, ...tierPreview(person, { people: peopleNow(), pc: c.name1 || 'the player', nameKnown }) };
+    return { ok: true, ...tierPreview(person, { people: [...state.values()], pc: c.name1 || 'the player', nameKnown }) };
 }
 async function npcChatEdit(d) {
     const c = ctx(), chat = c.chat ?? [];

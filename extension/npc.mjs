@@ -1847,12 +1847,16 @@ export function npcSlices(present, focus = {}, { tiers = null, pc = 'the player'
 export const estimateTokens = text => Math.ceil(String(text ?? '').length / 4);
 
 /**
- * M4d: one cast person as the narrator feeding would read them (the shape presentAt builds), for the Cast pane's preview.
- * Read-only: npcAt already hands back a copy, and nothing is fed. Their current activity is the first schedule entry's (an illustration; the
- * live line uses where the clock puts them). Null when the person is not in the chat.
+ * M4d: everyone as the chat has them now, for the Cast pane's preview. Read-only: the live fold pins a first baseline onto the chat the
+ * first time it runs, so this folds a copy of the chat (the same people, the same text) and asking for a preview writes nothing.
  */
-export function previewPerson(chat, cast, id) {
-    const n = npcAt(chat, Math.max(0, (chat?.length ?? 1) - 1), cast ?? [], id);
+export const previewState = (chat, cast) => framesOf(structuredClone(chat ?? []), Math.max(0, (chat?.length ?? 1) - 1), cast ?? []).at(-1) ?? new Map();
+/**
+ * M4d: one cast person as the narrator feeding would read them (the shape presentAt builds), from previewState's map. Their current
+ * activity is the first schedule entry's (an illustration; the live line uses where the clock puts them). Null when they are not in the chat.
+ */
+export function previewPerson(state, id) {
+    const n = state.get(id) ? publicNpc(state.get(id)) : null;
     if (!n) return null;
     const first = (n.schedule ?? []).find(e => e && !e.broken && e.activity);
     return { ...n, activity: first?.activity ?? '', activityKind: '', place: '', here: true, overdue: '', kind: 'scene', known: knows(n) };

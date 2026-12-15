@@ -805,7 +805,7 @@ export function castPanel(doc, io) {
         })() : null;
         if (shows('profile')) form.append(...kept(section('relations', 'Relations', chatMode ? 'This chat as it stands. An attitude you change is stamped as a dramatic change (it lands as chosen); clearing one or a bond cannot be stamped.' : 'Toward the player is fed while they are here; bonds are fed when they are the focus of a deep question.'),
             fieldRow('disposition', chatMode ? 'Toward the player' : 'Starts toward the player', dsel), fieldRow('reason', 'Because', text('reason')), fieldRow('playerBond', 'Bond with the player', text('playerBond')),
-            labelled('relations', 'Others', rowList('relations', [{ k: 'who', ph: 'who (a cast id, or a name)', list: 'cf-cast-people', title: 'A cast id is named only as the player knows them. A plain name is fed as written.' }, { k: 'attitude', kind: 'select', options: ['', ...DISPOSITIONS], blank: '(attitude)' }, { k: 'reason', ph: 'because' }, { k: 'bond', ph: 'bond (late husband…)' }], { who: '', attitude: '', reason: '', bond: '' }, 'Add relation'), warnEl('relations.warn'), castList()), ...(chatMode ? [fieldRow('knows', 'Knows you', knowsSel)] : []),
+            labelled('relations', 'Others', $('div', {}, rowList('relations', [{ k: 'who', ph: 'who (a cast id, or a name)', list: 'cf-cast-people', title: 'A cast id is named only as the player knows them. A plain name is fed as written.' }, { k: 'attitude', kind: 'select', options: ['', ...DISPOSITIONS], blank: '(attitude)' }, { k: 'reason', ph: 'because' }, { k: 'bond', ph: 'bond (late husband…)' }], { who: '', attitude: '', reason: '', bond: '' }, 'Add relation'), warnEl('relations.warn'), castList())), ...(chatMode ? [fieldRow('knows', 'Knows you', knowsSel)] : []),
             section('secrets', 'Secrets', 'The truth is fed only when they are the focus of a deep question.'),
             labelled('secrets', 'Secrets', rowList('secrets', [{ k: 'text', ph: 'the truth' }, { k: 'cover', ph: 'what they say instead' }], { id: '', text: '', cover: '' }, 'Add secret')),
             section('facts', 'Facts', 'Every fact is fed when they are the focus; the non-core ones also when a lore request names them ([lore] Hesk).'),
@@ -814,7 +814,7 @@ export function castPanel(doc, io) {
         const schedBox = $('div', { class: 'cf-schedule' });
         // The resolver knows the world files (data) and this chat's changes (outline); rebuilt whenever either is reloaded.
         let rcMade = null, rcFn = null;
-        const rctx = { get resolve() { if (!rcFn || rcMade.d !== data || rcMade.o !== outline) { rcFn = placeResolver(data, outline); rcMade = { d: data, o: outline }; } return rcFn; } };
+        const rctx = { get resolve() { if (!rcFn || rcMade.d !== data || rcMade.o !== outline) { rcFn = placeResolver(data, outline); rcMade = { d: data, o: outline }; } return rcFn; }, nameOf: id => rows.find(r => r.id === id)?.name };
         const kindSel = (e, i) => {
             const k = $('select', { class: 'pf-input cf-kind', title: 'Is at: one place for the hours. Might be at: places with odds.' }, $('option', { value: 'at' }, 'Is at'), $('option', { value: 'might' }, 'Might be at'));
             k.value = e.kind === 'might' ? 'might' : 'at';
@@ -897,7 +897,7 @@ export function castPanel(doc, io) {
         function review() {
             if (Object.keys(check()).length) return;
             let lines = [], notes = [];
-            if (chatMode) { const c = chatStamps(ed.seed, partForm(ed.seed, f, part), rctx); ed.stamps = c.stamps; lines = chatStampLines(c.stamps, id => rows.find(r => r.id === id)?.name); notes = c.cannot.map(x => `Can't ${x}.`); }
+            if (chatMode) { const c = chatStamps(ed.seed, partForm(ed.seed, f, part), rctx); ed.stamps = c.stamps; lines = chatStampLines(c.stamps, rctx.nameOf); notes = c.cannot.map(x => `Can't ${x}.`); }
             else {
                 const before = ed.mode === 'update' && current()?.rec ? recordFromForm(formFromRecord(current().rec)) : recordFromForm(formFromRecord(null));
                 lines = recordChanges(before, recordFromForm(f, rctx)).map(x => `${x.field}: ${x.from || '(none)'} → ${x.to || '(none)'}`);

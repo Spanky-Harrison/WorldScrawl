@@ -649,7 +649,7 @@ export function editSeed(play, rec = null, { includePlay = false, includeEffects
     if (!play) return formFromRecord(rec ?? null);
     // "Include active effects" (off by default): the temporary changes in force, as a separate list. The base above stays lasting only.
     const authored = authorRecord(play, { includePlay, effects: includeEffects ? (play.effectsNow ?? []) : null });
-    return formFromRecord(authored ?? play.record ?? play);
+    return overlayPlay(formFromRecord(authored ?? play.record ?? play), play, { rows: includePlay });
 }
 /** Field changes Update would write. Empty when a temporary transformation is the only difference. */
 export function authoringChanges(rec, play) {
@@ -739,13 +739,13 @@ export const FORM_FIELDS = { pronouns: 'pronouns', kind: 'kind', role: 'identity
 const FILE_ONLY = { age: 'age', size: 'size', height: 'height', build: 'build', build_detail: 'build detail', gait: 'gait', features: 'features', marks: 'marks', worn: 'worn items', carried: 'carried items' };
 /** npc.mjs JUST_MET: the attitude a first meeting sets (the engine's default, not a relation). */
 const JUST_MET = { value: 'indifferent', reason: 'just met' };
-/** A form for "In this chat": the person as the chat has them now (their folded state, not the cast file), with this chat's memories and attitude toward the player. */
-export function formFromPlay(play) {
-    const f = formFromRecord(play?.record ?? play ?? {});
-    const d = play?.relations?.player;
-    if (d) { f.disposition = d.attitude ?? ''; f.reason = d.reason ?? ''; }
-    f.knows = s(d?.knows?.state) || 'unmet';
-    // M4d: the others' rows as the chat has them now: the play attitude (the first meeting's default is not one) and bond over the file's rows.
+/**
+ * M4d: this chat's relation state laid over a form: how well they know the player (knows), and with rows, the others' rows as the chat
+ * has them now (the play attitude and bond over the file's; a first meeting's default is not an attitude, and a row left with nothing is no row).
+ */
+function overlayPlay(f, play, { rows = true } = {}) {
+    f.knows = s(play?.relations?.player?.knows?.state) || 'unmet';
+    if (!rows) return f;
     for (const [who, r] of Object.entries(play?.relations ?? {})) {
         if (who === 'player' || !r || typeof r !== 'object') continue;
         const att = s(r.attitude) === JUST_MET.value && s(r.reason) === JUST_MET.reason ? '' : s(r.attitude);
@@ -755,6 +755,15 @@ export function formFromPlay(play) {
         row.attitude = att; row.reason = att ? s(r.reason) : '';
         if (r.bond !== undefined) row.bond = s(r.bond);
     }
+    f.relations = f.relations.filter(r => r.attitude || r.reason || r.bond);
+    return f;
+}
+/** A form for "In this chat": the person as the chat has them now (their folded state, not the cast file), with this chat's memories and attitude toward the player. */
+export function formFromPlay(play) {
+    const f = formFromRecord(play?.record ?? play ?? {});
+    const d = play?.relations?.player;
+    if (d) { f.disposition = d.attitude ?? ''; f.reason = d.reason ?? ''; }
+    overlayPlay(f, play);
     if (Array.isArray(play?.memory)) f.memory = play.memory.map(String);
     return f;
 }
@@ -802,8 +811,9 @@ export function chatStamps(playOrSeed, f, ctx = {}) {
     for (const t of added(f.memory, base.memory)) stamps.push({ type: 'npc_memory', note: t });
     // M4b (Ast R1): a bond is stamped only when set; clearing one, or dropping or renaming a row that has one, is reported, never dropped silently.
     // M4d: the same for an attitude toward someone else: set, it is one dramatic npc_disposition for that person (it lands as chosen); cleared, it is reported.
-    const clearBond = who => cannot.push(`clear the bond with ${who} (turn its stamp off in the chat instead)`);
-    const clearAttitude = who => cannot.push(`set the attitude toward ${who} back to unknown`);
+    const named = who => bondWho(who, ctx?.nameOf); // the cast person's name, not their id
+    const clearBond = who => cannot.push(`clear the bond with ${named(who)} (turn its stamp off in the chat instead)`);
+    const clearAttitude = who => cannot.push(`set the attitude toward ${named(who)} back to unknown`);
     const nowRows = (f.relations ?? []).filter(r => s(r.who)), baseRows = base.relations ?? [];
     for (const r of nowRows) {
         const was = baseRows.find(x => x.who === s(r.who));
