@@ -19,6 +19,7 @@ const { exportRecord, secretKey } = await import('../../plugin/shared/npc.mjs');
 const { castPanel } = await import('../../plugin/ui/castpanel.mjs');
 const { chatStamps, chatStampLines, formFromPlay, formFromRecord, recordFromForm } = await import('../../plugin/ui/castdata.mjs');
 const { exitsCache } = await import('../../extension/footer.mjs');
+const { positionOf } = await import('../../extension/actors.mjs');
 const { rememberWorlds, loadCalendar } = await import('../../extension/clock.mjs');
 await loadCalendar();
 const PROMPTS = JSON.parse(fs.readFileSync(new URL('../../plugin/prompts/default.json', import.meta.url), 'utf8'));
@@ -177,6 +178,19 @@ test('Q3: a non-core fact naming someone the player names through the portal is 
     assert.doesNotMatch(line, /Also true/, 'loose words never pull a fact');
     const tiers = NPC.npcTiers([her(h)], {}, { said: 'I greet the old farmer.', people: scene.castPack().npcs.map(p => ({ ...p })) });
     assert.deepEqual(tiers.hesk.namedFacts, [LENT]);
+});
+
+test("the inspector's What the narrator was told: '+ facts' says a fact named someone just named, and a lore request still says its own reason", async () => {
+    const h = boot();
+    await narrate(h, 'I wave at the old farmer.');
+    h.c.chat.push({ is_user: false, mes: 'He waves back.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: {} });
+    const c = h.c;
+    const env = { exists: a => !!a, relocate: {}, names: a => a, clock: k => scene.npcClock(c.chat, k), playerAt: k => positionOf(c.chat, Math.min(k, c.chat.length - 1))?.address ?? '' };
+    const v = NPC.narratorView(c.chat, c.chat.length - 1, scene.castPack().npcs, env);
+    assert.equal(v.listed.find(x => x.id === 'hesk').topical, 'a fact names someone just named');
+    await narrate(h, 'I look at the fire.', 'The fire crackles.');
+    c.chat.push({ is_user: false, mes: 'Quiet.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: {} });
+    assert.equal(NPC.narratorView(c.chat, c.chat.length - 1, scene.castPack().npcs, env).listed.find(x => x.id === 'hesk').topical, '');
 });
 
 test('Q3: a lore request about her pulls every non-core fact (not twice); in focus they are in the focus slice instead', async () => {
