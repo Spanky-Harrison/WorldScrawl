@@ -209,7 +209,6 @@
     "toggle": "the name of a worn item's part that can be turned on or off, e.g. \"hood\"",
     "wants": "what a saved person wants: their standing motivation (personality.wants)",
     "covers": "what a person says instead of each secret the player does not know yet, \"; \"-separated",
-    "knowers": "the other people who know a secret, named as the player knows them, \", \"-separated",
     "secrets_line": "on a tracker person line, the secrets the player does not know yet with their ids (the npc.tracker_secrets piece), or nothing"
   },
   "prompts": [
@@ -3270,20 +3269,6 @@
       "placeholders": [
         {
           "name": "secrets"
-        }
-      ]
-    },
-    {
-      "id": "narration.npc_secret_knowers",
-      "title": "Narration: Also known to note",
-      "description": "Piece: after a secret in the deep focus detail, the other people who know it (named as the player knows them).",
-      "group": "narration",
-      "piece": true,
-      "locked": "A label in the people-here block; the game fills the text from the cast and the stamps.",
-      "text": "(also known to {{knowers}})",
-      "placeholders": [
-        {
-          "name": "knowers"
         }
       ]
     },

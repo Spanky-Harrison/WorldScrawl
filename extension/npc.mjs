@@ -1781,7 +1781,7 @@ export function npcTiers(present, focus, { chat = [], index = -1, said = '', ask
  * list, appearance notes, what they wear (item words + outfit note), manner, speech, says, wants, core facts, disposition, the cover of each
  * secret the player does not know and (common ground) the secrets the player does know, and their last few memories; topical (D6) adds
  * their non-core facts, and a fact naming someone just named (M6, Q3) is added at any tier. The focus slice keeps the non-core facts and
- * the full memory, and when deep the truth of the secrets the player does not know (with who else knows) and every relation.
+ * the full memory, and when deep the truth of the secrets the player does not know and every relation.
  */
 /** 'Met Joe but doesn't know him by name.': what this person knows of the player character. */
 export function relLine(p, pc = 'the player') {
@@ -1881,9 +1881,8 @@ export function npcSlices(present, focus = {}, { tiers = null, pc = 'the player'
         if (rest.length) bits.push(P('narration.npc_facts', { facts: rest.join('; ') }));
         if (who.memory?.length) bits.push(...nameGuard(who, pc), P('narration.npc_memory', { memories: who.memory.map(m => `- ${m}`).join('\n') }));
         if (focus.depth === 'deep') {
-            // M6: the truth of each secret the player does not know (T3), with anyone else who knows it, named through the portal. M4: every relation.
-            const knowers = x => Object.keys(x.known ?? {}).filter(k => k !== PLAYER).map(k => { const q = relPerson(k, everyone); return q ? shownName(q) : k; });
-            const secrets = (who.secrets ?? []).filter(x => x?.text && !secretKnown(x)).map(x => x.text + (knowers(x).length ? ' ' + P('narration.npc_secret_knowers', { who: knowers(x).join(', ') }) : ''));
+            // M6: the truth of each secret the player does not know (T3). M4: every relation (T3 by depth), each named through the portal.
+            const secrets = (who.secrets ?? []).filter(x => x?.text && !secretKnown(x)).map(x => x.text);
             const rels = Object.entries(relationsOf(who));
             if (secrets.length) bits.push(P('narration.npc_secrets', { secrets: secrets.join('; ') }));
             if (rels.length) bits.push(P('narration.npc_relationships', { relationships: rels.map(([k, r]) => relationText(k, r, everyone)).join('; ') }));
