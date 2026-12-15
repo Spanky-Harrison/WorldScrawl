@@ -378,7 +378,7 @@ function blankFrom(rec) {
         manner: rec.manner ?? '', speech: rec.speech ?? '', says: rec.says ?? '', wants: rec.wants ?? '',
         looks, body, outfit, castLooks: looks, base, effects: [], fileEffects: cloneList(rec.fileEffects), caches: {}, appearanceHow: 'base', appearanceKey: '',
         appearance: clone(rec.appearance ?? {}), worn: cloneList(rec.worn), carried: cloneList(rec.carried), ...(rec.dressAs ? { dressAs: rec.dressAs } : {}),
-        unknownAs: rec.unknownAs ?? '', aliases: Array.isArray(rec.aliases) ? rec.aliases.filter(a => typeof a === 'string' && a.trim()) : [],
+        unknownAs: rec.unknownAs ?? '', aliases: Array.isArray(rec.aliases) ? rec.aliases.filter(a => typeof a === 'string').map(a => a.trim()).filter(Boolean) : [],
         unconfirmed: [...(rec.unconfirmed ?? [])], relations: clone(rec.relations ?? {}), castRelations: clone(rec.relations ?? {}), secrets: cloneList(rec.secrets), // castRelations (M4b): the file's rows as authored, for export without the playthrough
         facts: [...(rec.facts ?? [])], core: [...(rec.core ?? [])], historical: [...(rec.historical ?? [])], memory: [...(rec.memory ?? rec.historical ?? [])].slice(-MEMORY_CAP),
         schedule: (rec.schedule ?? []).map(e => ({ ...e })),
