@@ -86,7 +86,7 @@ function draw(c) { const doc = makeDoc(c.chat.map((_, i) => i)); globalThis.docu
 const STEP = { place: null, wait: null };
 const warnsOf = m => (m.extra?.worldscrawl_npcwarn ?? []).map(w => w.text);
 const heskNow = c => npcAt(c.chat, c.chat.length - 1, scene.castPack()?.npcs ?? [], 'hesk');
-const dispo = c => heskNow(c)?.disposition?.player?.value;
+const dispo = c => NPC.attitudeOf(heskNow(c)).value;
 const cardText = doc => doc.querySelectorAll('.worldscrawl_card_fact').map(e => e.textContent).join(' | ');
 const BUCKET = 'Water slams down on her copper braids in a cold sheet. The landlady gasps, jerks backward, and her pale grey eyes lock on Frankie. "Get out."';
 const memory = { id: 'hesk', action: 'memory', text: "Frankie used magic to dump a bucket of cold water over Hesk's head in the common room." };
@@ -131,14 +131,14 @@ test('the tracker reads dramatic as true or "true", only on a disposition item',
 
 test('claimResult follows the ladder: the clamped value lands, the wrong value and a never-applied claim do not', () => {
     const s = { type: 'npc_disposition', v: 2, who: 'player', value: 'hostile' };
-    const person = value => ({ id: 'hesk', name: 'Hesk', disposition: { player: { value, reason: '' } } });
+    const person = value => ({ id: 'hesk', name: 'Hesk', relations: { player: { attitude: value, reason: '' } } });
     // Folded for real: the fold records where it started.
     return (async () => {
         const { c } = boot({});
         const st = { type: 'npc_disposition', v: 2, id: 'hesk', who: 'player', value: 'hostile', reason: 'r' };
         c.chat[0].extra[NPC_KEY] = [st];
         const live = npcAt(c.chat, 0, scene.castPack()?.npcs ?? [], 'hesk');
-        assert.equal(live.disposition.player.value, 'unfriendly');
+        assert.equal(live.relations.player.attitude, 'unfriendly');
         assert.equal(NPC.dispositionFold(st)?.from, 'indifferent');
         assert.equal(NPC.claimResult(live, st), 'landed');
         assert.equal(NPC.claimResult(person('indifferent'), st), 'missed', 'nothing moved');
@@ -146,7 +146,7 @@ test('claimResult follows the ladder: the clamped value lands, the wrong value a
         const dr = { ...st, dramatic: true };
         c.chat[0].extra[NPC_KEY] = [dr];
         const jumped = npcAt(c.chat, 0, scene.castPack()?.npcs ?? [], 'hesk');
-        assert.equal(jumped.disposition.player.value, 'hostile');
+        assert.equal(jumped.relations.player.attitude, 'hostile');
         assert.equal(NPC.claimResult(jumped, dr), 'landed', 'a dramatic stamp is expected to jump');
         assert.equal(NPC.claimResult(person('unfriendly'), dr), 'missed', 'and a one-step result is then a miss');
         assert.equal(NPC.claimResult(person('unfriendly'), s), 'missed', 'a stamp the fold never saw is matched exactly');

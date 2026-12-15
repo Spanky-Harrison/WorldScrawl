@@ -194,7 +194,7 @@ test('Approve: 12 memory lines write 8 npc_memory stamps after npc_create on the
     assert.ok(stamps.indexOf(mems[0]) > stamps.indexOf(made));
     const folded = framesOf(c.chat, c.chat.length - 1, scene.castPack().npcs).at(-1).get(made.id);
     assert.ok(folded.memory.length <= MEMORY_CAP && folded.memory.length === 8, JSON.stringify(folded.memory));
-    assert.equal(folded.rel?.player?.state, 'named', 'the memory replay does not lower the relation Remember writes');
+    assert.equal(folded.relations?.player?.knows?.state, 'named', 'the memory replay does not lower the relation Remember writes');
     const play = scene.mapNpcs(c.chat, await (await import('../../extension/doors.mjs')).currentLocation());
     assert.ok(JSON.stringify(play).includes('Saw the player do thing 1.'));
     // Deleting the message removes them.

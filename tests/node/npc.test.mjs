@@ -217,7 +217,7 @@ test('disposition moves one step, memory stays capped, and a no lasts for the sc
     const frame = framesOf(chat, 0, cast)[0].get('hesk');
     assert.equal(frame.memory.length, 8);
     assert.equal(frame.memory[0], 'note 1');
-    assert.equal(frame.disposition.player.value, 'friendly');
+    assert.equal(frame.relations.player.attitude, 'friendly');
     const declined = [msg('no', npc([{ type: 'npc_decline', v: 2, name: 'the barmaid' }])), msg('later')];
     const same = declinesInScene(declined, 1, () => BAR);
     assert.ok(same.has('the barmaid'));
@@ -271,7 +271,7 @@ test('slices, suggestions, read-back and tags', () => {
 test('keeping pulls a record, and export writes a new file instead of overwriting', () => {
     const chat = [msg('A woman introduces herself as Maren, a knife-grinder with a squeaky cart.', npc([createStamp('maren', { name: 'Maren', gist: 'A knife-grinder with a squeaky cart.' }), { type: 'npc_fact', v: 2, id: 'maren', field: 'fact', text: 'Her cart squeaks.' }, { type: 'npc_follow', v: 2, id: 'maren' }]))];
     const made = framesOf(chat, 0, [])[0].get('maren');
-    const rec = exportRecord({ ...made, facts: made.facts, disposition: made.disposition, fromCast: [] });
+    const rec = exportRecord({ ...made, facts: made.facts });
     assert.equal(rec.following, undefined);
     assert.deepEqual(rec.facts, ['Her cart squeaks.']);
     const dir = tmpPath();
@@ -390,7 +390,7 @@ test('schema v2: identity, personality, appearance, outfit note, facts and unkno
     assert.equal(validateRecord({ id: 'x', name: 'X' }, { file: 'x.json' }).ok, false);
     assert.equal(validateRecord({ schema: 2, id: 'x', name: 'X' }, { file: 'x.json' }).ok, false, 'no identity.gist');
     assert.equal(validateRecord({ schema: 2, id: 'x', name: 'X', identity: { gist: 'y' }, appearance: 5 }, { file: 'x.json' }).ok, false);
-    const out = exportRecord({ ...r, disposition: {} });
+    const out = exportRecord({ ...r });
     for (const k of ['schema', 'id', 'name', 'unknownAs', 'identity', 'personality', 'appearance', 'outfit', 'facts']) assert.deepEqual(out[k], CARD[k], k);
     assert.equal(out.history, undefined);
     const tidy = tidyRecord({ ...CARD, identity: { gist: ' s ' }, personality: { manner: '' }, appearance: { notes: '' } });
@@ -448,7 +448,7 @@ test('name knowledge: per actor, from stamps only, never from chat text', () => 
     const flaggedChat = [bot('Hesk glares.', { [NPC_FLAG_KEY]: [{ swipe: 0, names: ['Hesk'] }] })];
     const flagged = framesOf(flaggedChat, 0, [rec()])[0].get('hesk');
     assert.equal(knows(flagged).known, false, 'an npc flag means met, not named (#95 name tools name them)');
-    assert.equal(flagged.rel.player.state, 'met');
+    assert.equal(flagged.relations.player.knows.state, 'met');
     assert.equal(knows(flagged, 'tam').known, false, 'a flag is the player\'s, not everyone\'s');
     const named = [bot('"I\'m Hesk," she says.', { [NPC_KEY]: [{ type: 'npc_name', v: 2, id: 'hesk', who: 'player', source: 'flag', swipe: 0 }] })];
     const folded = framesOf(named, 0, [rec()])[0].get('hesk');
@@ -513,7 +513,7 @@ test('editor: every card field round-trips in Base mode and stamps in In-this-ch
     assert.ok(disk.outfit.worn.length > 0, 'the worn items stay');
     assert.equal(disk.unknownAs, 'the landlady');
     assert.ok(disk.facts.some(x => /Drowned Rat/.test(typeof x === 'string' ? x : x.text)));
-    const play = { ...rec(), disposition: {}, memory: [] };
+    const play = { ...rec(), memory: [] };
     const g = formFromPlay(play);
     g.outfit = 'Changed.'; g.unknownAs = 'the widow'; g.gist = 'New gist.';
     assert.deepEqual(chatStamps(play, g).stamps, [
