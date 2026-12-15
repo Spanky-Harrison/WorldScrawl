@@ -6,7 +6,7 @@ import { noticeIdOf, newNoticeId, decisionOf, markDecided, unmarkDecided, once }
 import { render as P, cards as C, npc as Npc } from './shared.mjs';
 import { PLAYER, LOC_KEY, positionOf } from './actors.mjs';
 import { authorRecord, freeId, nameIn, normName, resolveSchedulePlace } from './shared.mjs';
-import { secretIdentityLine, NPC_KEY, NPC_STAMP_V, FOUND_KEY, SUGGEST_AFTER, personPlaces, declinesInScene, focusRules, framesOf, absentAt, npcAt, npcPlayState, npcSlices, npcWhy, narratorView, unsavedPeople, whoAt, presentAt, readBack, readRememberAnswer, rememberRecord, fileDiff, npcTiers, askedLoreNames, loreAskedNamesPerson,  judgeFound, appearanceFor, redressDue, stampsOn, offMapReport, scheduleAt, flaggedPeople, sceneStartOf, loreFor, addLoreRequest, activeLore, loreRequests, lastsMinutes, lastsText, FACT_NO_END, factHasEnd, comingsAndGoings, parseRelArg, targetIndex, figureOf } from './npc.mjs';
+import { attitudeOf, secretIdentityLine, NPC_KEY, NPC_STAMP_V, FOUND_KEY, SUGGEST_AFTER, personPlaces, declinesInScene, focusRules, framesOf, absentAt, npcAt, npcPlayState, npcSlices, npcWhy, narratorView, unsavedPeople, whoAt, presentAt, readBack, readRememberAnswer, rememberRecord, fileDiff, npcTiers, askedLoreNames, loreAskedNamesPerson,  judgeFound, appearanceFor, redressDue, stampsOn, offMapReport, scheduleAt, flaggedPeople, sceneStartOf, loreFor, addLoreRequest, activeLore, loreRequests, lastsMinutes, lastsText, FACT_NO_END, factHasEnd, comingsAndGoings, parseRelArg, targetIndex, figureOf } from './npc.mjs';
 import { activeEffects, bumpEpoch, decideNpc, epochOf as ownerEpoch, fillCandidate, makeOwner, personOps, recompose, refreshSiblings, reviewTyped, askRewriteGist, askSplitFeatures } from './owners.mjs';
 import { EXPIRED_KIND, effectWhat, expiredNoticeText, isPersonExpiryNotice, noticePeople, noticePlaces, describeExpiries, expiryKey, expiryNarratorNote, expiryNoticeText, expiryWindow, noticedExpiries, personExpiriesBetween } from './npcexpiry.mjs';
 import { contentIdOf, isOwnerStamp, liveOps, messageKey } from './replay.mjs';
@@ -67,12 +67,12 @@ export function listedPeople(chat, id, loc) {
     try {
         const env = npcEnv(chat, loc);
         return presentAt(chat, id, pack.npcs, env).map(p => {
-            const dispo = p.disposition?.[PLAYER];
+            const dispo = attitudeOf(p);
             return {
                 id: handleOf(p.id), name: shownName(p), pronouns: p.pronouns || '', looks: p.looks || '', body: p.body || '', outfit: p.outfit || '',
                 unknownAs: p.unknownAs || '', nameKnown: p.known?.known !== false,
                 facts: [...(p.facts ?? [])], memory: [...(p.memory ?? [])],
-                disposition: dispo?.value || '', dispositionReason: dispo?.reason || '',
+                disposition: dispo.value === 'unknown' ? '' : dispo.value, dispositionReason: dispo.reason,
                 targets: targetIndex(p), appearance: p.appearance, worn: p.worn, carried: p.carried, npcId: p.id,
             };
         });
@@ -651,7 +651,7 @@ async function prepareNpcs(userMsg) {
         for (const x of redressDue(chat, index, pack.npcs, env)) addNpcStamp(userMsg, { type: 'npc_redress', id: x.id, why: x.why });
         let present = presentAt(chat, index, pack.npcs, env);
         for (const p of present) {
-            if (p.disposition?.player?.value !== 'unknown' || (p.fromCast ?? []).includes(PLAYER)) continue;
+            if (attitudeOf(p).value !== 'unknown') continue;
             const value = await askDisposition(p, said);
             addNpcStamp(userMsg, { type: 'npc_disposition', id: p.id, who: PLAYER, value, reason: value === 'indifferent' ? 'No strong impression.' : '', ...(DRAMATIC_RE.test(said) ? { dramatic: true } : {}) });
         }
@@ -1016,7 +1016,7 @@ function mapInspect(chat, here) {
 /** "In this chat" edits from the map: stamps on the latest message, only if the chat, message and swipe are still the ones the map saw. */
 /** The Cast editor's refusal for a fact sent with a duration (nothing is stamped). */
 const FACT_LASTS_REFUSED = "Facts are permanent; they can't have a duration.";
-const CHAT_EDIT_TYPES = new Set(['npc_fact', 'npc_memory', 'npc_disposition', 'npc_appearance', 'npc_baseline', 'npc_schedule']);
+const CHAT_EDIT_TYPES = new Set(['npc_fact', 'npc_bond', 'npc_memory', 'npc_disposition', 'npc_appearance', 'npc_baseline', 'npc_schedule']);
 async function npcChatEdit(d) {
     const c = ctx(), chat = c.chat ?? [];
     if (!d.chatId || d.chatId !== (c.chatId ?? c.getCurrentChatId?.())) return { ok: false, error: 'That chat is not open in SillyTavern any more.' };

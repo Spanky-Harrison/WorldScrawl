@@ -19,7 +19,7 @@ export const V1_FIX = 're-create it in the editor, or hand-edit it to v2 ("schem
  * in the world as broken. A place that exists here can still expire later; that is decided when the schedule is resolved.
  * The result is the folded record the play side reads (one field-name set): role, gist, looks (appearance.gist), body
  * (appearance.notes), outfit (outfit.note), appearance {age, size, …}, worn, carried, manner, speech, says, wants,
- * relations, disposition (the starting attitudes, until M4), secrets, facts + core, historical + memory (until M5),
+ * relations (the starting rows of the one relation record, M4b), secrets, facts + core, historical + memory (until M5),
  * schedule, unconfirmed, stats and image (both loaded and ignored).
  */
 export function validateRecord(raw, { file = 'npc', places = null, nearIndex = null, anatomy = ANATOMY, catalog = null } = {}) {

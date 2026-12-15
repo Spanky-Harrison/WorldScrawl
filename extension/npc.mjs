@@ -40,8 +40,6 @@ export const CARD_FIELDS = { 'identity.role': 'role', 'identity.gist': 'gist', p
     'appearance.gist': 'looks', 'appearance.notes': 'body', 'outfit.note': 'outfit' };
 /** The cap of each folded card field (characters). */
 const FIELD_CAP = { role: CAPS.role, gist: CAPS.gist, pronouns: CAPS.pronouns, npcKind: CAPS.kind, unknownAs: 80, manner: CAPS.manner, speech: CAPS.speech, says: CAPS.says, wants: CAPS.wants, looks: CAPS.looks, body: CAPS.notes, outfit: CAPS.outfitNote };
-/** A play fact's path for a bond: relations.<who>.bond. */
-const BOND_RE = /^relations\.([^.]+)\.bond$/;
 
 export const NPC_WARN_KEY = 'worldscrawl_npcwarn';
 /**
@@ -59,9 +57,11 @@ export function claimResult(npc, stamp) {
         if (!text) return 'missed';
         if (CARD_FIELDS[field]) return String(npc[CARD_FIELDS[field]] ?? '').trim() === text ? 'landed' : 'missed';
         if (field === 'secrets') return (npc.secrets ?? []).some(x => String(x?.text ?? '').trim() === text) ? 'landed' : 'missed';
-        const bond = BOND_RE.exec(field);
-        if (bond) return String(npc.relations?.[bond[1]]?.bond ?? '').trim() === text ? 'landed' : 'missed';
         return (npc.facts ?? []).some(f => String(f).trim() === text) ? 'landed' : 'missed';
+    }
+    if (stamp.type === 'npc_bond') {
+        const text = String(stamp.text ?? '').trim();
+        return text && String(npc.relations?.[stamp.who || PLAYER]?.bond ?? '').trim() === text ? 'landed' : 'missed';
     }
     if (stamp.type === 'npc_memory') {
         const note = String(stamp.note ?? '').trim();
@@ -72,7 +72,7 @@ export function claimResult(npc, stamp) {
         // The ladder moves one step unless the stamp is dramatic: the expected value is that clamp from where the fold started.
         const fold = dispositionFold(stamp);
         const expected = fold ? clampDisposition(fold.from, stamp.value, !!stamp.dramatic) : stamp.value;
-        return npc.disposition?.[who]?.value === expected ? 'landed' : 'missed';
+        return npc.relations?.[who]?.attitude === expected ? 'landed' : 'missed';
     }
     if (stamp.type === 'npc_appearance' || stamp.type === 'npc_baseline') {
         if (stamp.candidate && !stamp.committed) return 'waiting';
@@ -369,6 +369,15 @@ export function clampDisposition(from, to, dramatic = false) {
 }
 
 const cloneList = v => (Array.isArray(v) ? JSON.parse(JSON.stringify(v)) : []);
+/** M4b: the cast file's relation rows as authored (attitude, reason, bond), kept beside the live record for export without the playthrough. */
+function startRelations(rel) {
+    const out = {};
+    for (const [who, r] of Object.entries(rel ?? {})) {
+        const row = Object.fromEntries(['attitude', 'reason', 'bond'].filter(k => r?.[k]).map(k => [k, r[k]]));
+        if (Object.keys(row).length) out[who] = row;
+    }
+    return out;
+}
 /** A folded person from a validated record (a cast file, or a remembered person's npc_create): one field-name set (v2). */
 function blankFrom(rec) {
     const looks = rec.looks ?? '', body = rec.body ?? '', outfit = rec.outfit ?? '';
@@ -378,10 +387,9 @@ function blankFrom(rec) {
         manner: rec.manner ?? '', speech: rec.speech ?? '', says: rec.says ?? '', wants: rec.wants ?? '',
         looks, body, outfit, castLooks: looks, base, effects: [], fileEffects: cloneList(rec.fileEffects), caches: {}, appearanceHow: 'base', appearanceKey: '',
         appearance: clone(rec.appearance ?? {}), worn: cloneList(rec.worn), carried: cloneList(rec.carried), ...(rec.dressAs ? { dressAs: rec.dressAs } : {}),
-        unknownAs: rec.unknownAs ?? '', aliases: Array.isArray(rec.aliases) ? rec.aliases.filter(a => typeof a === 'string' && a.trim()) : [], rel: clone(rec.rel ?? {}),
-        unconfirmed: [...(rec.unconfirmed ?? [])], relations: clone(rec.relations ?? {}), secrets: cloneList(rec.secrets),
+        unknownAs: rec.unknownAs ?? '', aliases: Array.isArray(rec.aliases) ? rec.aliases.filter(a => typeof a === 'string' && a.trim()) : [],
+        unconfirmed: [...(rec.unconfirmed ?? [])], relations: clone(rec.relations ?? {}), castRelations: startRelations(rec.relations), secrets: cloneList(rec.secrets),
         facts: [...(rec.facts ?? [])], core: [...(rec.core ?? [])], historical: [...(rec.historical ?? [])], memory: [...(rec.memory ?? rec.historical ?? [])].slice(-MEMORY_CAP),
-        disposition: clone(rec.disposition ?? {}), fromCast: new Set(Object.keys(rec.disposition ?? {})),
         schedule: (rec.schedule ?? []).map(e => ({ ...e })),
         ...(rec.stats !== undefined ? { stats: clone(rec.stats) } : {}), ...(rec.image !== undefined ? { image: rec.image } : {}),
         ok: rec.ok !== false, from: rec.from ?? 'cast', following: null, held: null, appearances: [], stays: [], found: {},
@@ -391,9 +399,9 @@ function blankFrom(rec) {
 function snapshot(state) {
     const out = new Map();
     for (const [id, n] of state) out.set(id, {
-        ...n, facts: n.facts.slice(), core: (n.core ?? []).slice(), memory: n.memory.slice(), historical: (n.historical ?? []).slice(), disposition: clone(n.disposition),
-        relations: clone(n.relations ?? {}), secrets: cloneList(n.secrets), appearance: clone(n.appearance ?? {}), worn: cloneList(n.worn), carried: cloneList(n.carried),
-        fromCast: new Set(n.fromCast), rel: clone(n.rel ?? {}), unconfirmed: (n.unconfirmed ?? []).slice(), appearances: n.appearances.slice(), stays: n.stays.slice(),
+        ...n, facts: n.facts.slice(), core: (n.core ?? []).slice(), memory: n.memory.slice(), historical: (n.historical ?? []).slice(),
+        relations: clone(n.relations ?? {}), castRelations: clone(n.castRelations ?? {}), secrets: cloneList(n.secrets), appearance: clone(n.appearance ?? {}), worn: cloneList(n.worn), carried: cloneList(n.carried),
+        unconfirmed: (n.unconfirmed ?? []).slice(), appearances: n.appearances.slice(), stays: n.stays.slice(),
         base: { ...(n.base ?? { looks: n.looks, body: n.body, outfit: n.outfit }) },
         effects: (n.effects ?? []).map(e => ({ ...e, fields: (e.fields ?? []).slice(), text: e.text ? { ...e.text } : undefined })),
         caches: clone(n.caches ?? {}),
@@ -504,11 +512,16 @@ export const REL_STATES = ['unmet', 'met', 'named'];
 const JUST_MET = { value: 'indifferent', reason: 'just met' };
 /** Move `who`'s relationship with `n` forward to `state` (never back). The first meeting moves an unknown attitude to indifferent. */
 function relUp(n, who, state, at, by) {
-    n.rel = n.rel ?? {};
-    const cur = n.rel[who]?.state ?? 'unmet';
+    const row = relRow(n, who);
+    const cur = row.knows?.state ?? 'unmet';
     if (REL_STATES.indexOf(state) <= REL_STATES.indexOf(cur)) return;
-    n.rel[who] = { state, at, by };
-    if (cur === 'unmet' && (n.disposition[who]?.value ?? 'unknown') === 'unknown') n.disposition[who] = { ...JUST_MET };
+    row.knows = { state, at, by };
+    if (cur === 'unmet' && !row.attitude) Object.assign(row, { attitude: JUST_MET.value, reason: JUST_MET.reason });
+}
+/** M4b: n's one relation record toward `who` (made empty when missing): {attitude, reason, bond, knows: {state, at, by}}. */
+function relRow(n, who) {
+    n.relations = n.relations ?? {};
+    return (n.relations[who] = n.relations[who] ?? {});
 }
 export const REL_TEXT = { unmet: "hasn't met them", met: "met, doesn't know the name", named: 'knows the name' };
 const REL_WORDS = { unmet: 'unmet', "hasn't met": 'unmet', 'not met': 'unmet', never: 'unmet', met: 'met', named: 'named', name: 'named', 'knows the name': 'named', known: 'named' };
@@ -518,7 +531,9 @@ export function parseRelArg(text) {
     return { name: name ?? '', state: REL_WORDS[word.toLowerCase()] ?? null };
 }
 /** The relationship record for `who`: {state, at, by}; unmet (at null) when nothing set it. */
-export const relOf = (n, who = PLAYER) => n?.rel?.[who] ?? { state: 'unmet', at: null, by: '' };
+export const relOf = (n, who = PLAYER) => n?.relations?.[who]?.knows ?? { state: 'unmet', at: null, by: '' };
+/** M4b: n's attitude toward `who` (the player unless given): {value, reason}; value 'unknown' when none is set. */
+export const attitudeOf = (n, who = PLAYER) => { const r = n?.relations?.[who]; return r?.attitude ? { value: r.attitude, reason: r.reason ?? '' } : { value: 'unknown', reason: '' }; };
 
 function applyStamp(state, s, index, elapsed = null) {
     if (!s || s.off === true || s.pending === true || typeof s.type !== 'string') return;
@@ -530,7 +545,9 @@ function applyStamp(state, s, index, elapsed = null) {
         const f = readRecordFields(s.record);
         if (!name || !f.gist) return;
         // Whoever remembered them knows their name (the player, unless the stamp says otherwise).
-        state.set(id, blankFrom({ ...f, id, name, rel: { [str(s.knownBy, 40) || PLAYER]: { state: 'named', at: index, by: 'remembered' } }, ok: true, from: 'play', schedule: [], disposition: {}, relations: {}, historical: [], memory: [] }));
+        const n = blankFrom({ ...f, id, name, ok: true, from: 'play', schedule: [], relations: {}, historical: [], memory: [] });
+        relRow(n, str(s.knownBy, 40) || PLAYER).knows = { state: 'named', at: index, by: 'remembered' };
+        state.set(id, n);
         return;
     }
     if (s.type === 'npc_decline') return;
@@ -539,13 +556,16 @@ function applyStamp(state, s, index, elapsed = null) {
     if (s.type === 'npc_fact') {
         const field = String(s.field ?? 'fact');
         const key = CARD_FIELDS[field];
-        const text = str(s.text, key ? FIELD_CAP[key] : field === 'secrets' || BOND_RE.test(field) ? CAPS.secret : CAPS.fact);
+        const text = str(s.text, key ? FIELD_CAP[key] : field === 'secrets' ? CAPS.secret : CAPS.fact);
         if (!text) return;
-        const bond = BOND_RE.exec(field);
         if (key) n[key] = text;
         else if (field === 'secrets') { if (!n.secrets.some(x => x.text === text)) n.secrets = [...n.secrets, { text }].slice(-CAPS.secrets); }
-        else if (bond) n.relations[bond[1]] = { ...(n.relations[bond[1]] ?? {}), bond: text };
         else if (field === 'fact' && !n.facts.includes(text)) n.facts.push(text); // a cast fact restamped in chat stays single
+        return;
+    }
+    if (s.type === 'npc_bond') { // M4b: a bond toward who (the player unless given), in the one relation record
+        const text = str(s.text, CAPS.relText);
+        if (text) relRow(n, str(s.who, 40) || PLAYER).bond = text;
         return;
     }
     if (s.type === 'npc_memory') {
@@ -559,17 +579,18 @@ function applyStamp(state, s, index, elapsed = null) {
     if (s.type === 'npc_disposition') {
         const who = typeof s.who === 'string' && s.who ? s.who : PLAYER;
         relUp(n, who, 'met', index, 'disposition');
-        const cur = n.disposition[who]?.value ?? 'unknown';
+        const row = relRow(n, who);
+        const cur = row.attitude || 'unknown';
         const value = clampDisposition(cur, s.value, !!s.dramatic);
         if (!value) return;
         DISPOSITION_FOLDS.set(s, { from: cur, to: value });
-        n.disposition[who] = { value, reason: str(s.reason, 240) ?? '' };
+        Object.assign(row, { attitude: value, reason: str(s.reason, 240) ?? '' });
         return;
     }
     if (s.type === 'npc_name') { relUp(n, str(s.who, 40) || PLAYER, 'named', index, s.source === 'bracket' ? 'name bracket' : s.source === 'tracker' ? 'heard in dialogue' : s.source === 'player line' ? 'said by the player' : 'name flag'); return; }
     if (s.type === 'npc_rel') { // the player's edit: the only way back
         const who = str(s.who, 40) || PLAYER;
-        if (REL_STATES.includes(s.state)) n.rel[who] = { state: s.state, at: index, by: 'player edit' };
+        if (REL_STATES.includes(s.state)) relRow(n, who).knows = { state: s.state, at: index, by: 'player edit' };
         return;
     }
     if (s.type === 'npc_found') {
@@ -987,9 +1008,6 @@ export function absentAt(chat, index, cast, env, { lore = '', present = [], onOf
 }
 
 function publicNpc(n) {
-    const disposition = {};
-    for (const [who, row] of Object.entries(n.disposition ?? {})) disposition[who] = { ...row };
-    if (!disposition[PLAYER]) disposition[PLAYER] = { value: 'unknown', reason: '' };
     return {
         id: n.id, name: n.name, pronouns: n.pronouns ?? '', npcKind: n.npcKind ?? '', role: n.role ?? '', gist: n.gist ?? '', // name-ok: the record, not prompt text
         manner: n.manner ?? '', speech: n.speech ?? '', says: n.says ?? '', wants: n.wants ?? '', looks: n.looks ?? '', body: n.body ?? '', outfit: n.outfit ?? '',
@@ -1004,9 +1022,9 @@ function publicNpc(n) {
         appearanceHow: n.appearanceHow ?? 'base', appearanceKey: n.appearanceKey ?? '',
         looksHow: n.looksHow ?? 'base', looksKey: n.looksKey ?? '',
         liveOps: (n.liveOps ?? []).map(o => ({ owner: o.owner, lasts: o.lasts ?? null, start: o.start, intent: o.committed?.intent || o.intent || '', fields: o.committed?.fields || '' })),
-        unknownAs: n.unknownAs ?? '', aliases: [...(n.aliases ?? [])], rel: clone(n.rel ?? {}), unconfirmed: (n.unconfirmed ?? []).slice(),
-        relations: clone(n.relations ?? {}), secrets: cloneList(n.secrets), facts: [...n.facts], core: [...(n.core ?? [])], historical: [...(n.historical ?? [])],
-        memory: n.memory.slice(), disposition, fromCast: [...n.fromCast],
+        unknownAs: n.unknownAs ?? '', aliases: [...(n.aliases ?? [])], unconfirmed: (n.unconfirmed ?? []).slice(),
+        relations: clone(n.relations ?? {}), castRelations: clone(n.castRelations ?? {}), secrets: cloneList(n.secrets), facts: [...n.facts], core: [...(n.core ?? [])], historical: [...(n.historical ?? [])],
+        memory: n.memory.slice(),
         ...(n.stats !== undefined ? { stats: clone(n.stats) } : {}), ...(n.image !== undefined ? { image: n.image } : {}),
         following: n.following ? { ...n.following } : null, from: n.from,
         schedule: n.schedule.map(e => ({ ...e })),
@@ -1238,8 +1256,7 @@ export function npcWhy(n, j, env, { declined = null } = {}) {
                         : inside ? `Entry ${i + 1} covers ${e.from}–${e.to}.` : !timed ? `No timed entry covers now; entry ${i + 1} has no times and fills the rest of the day.` : `No entry covers now; entry ${i + 1} is the first that resolves.`,
             broken: entries.map((x, k) => (x?.broken ? k : -1)).filter(k => k >= 0) };
     }
-    const dw = n.disposition?.[PLAYER];
-    out.disposition = dw ? { ...dw } : { value: 'unknown', reason: '' };
+    out.disposition = attitudeOf(n);
     out.memory = [...(n.memory ?? [])];
     out.reason = n.following ? `Following ${n.following.who === PLAYER ? 'the player' : n.following.who}.`
         : out.held?.active ? 'Told to stay; the hold is still on.'
@@ -1509,8 +1526,8 @@ export function focusRules(text, present) {
 }
 
 function dispositionLine(n, pc = 'the player') {
-    const d = n.disposition?.[PLAYER];
-    if (!d || !d.value || d.value === 'unknown') return '';
+    const d = attitudeOf(n);
+    if (d.value === 'unknown') return '';
     return P('narration.npc_attitude', { pc, attitude: d.value, reason: d.reason ? ` (${d.reason})` : '' });
 }
 
@@ -1656,16 +1673,16 @@ export function secretIdentityLine(p, pc = 'the player', name = null) {
 /** M4: the person a relation key means: a cast id (exact, in `people`), else null (a plain-text name, never looked up). */
 const relPerson = (key, people) => (people ?? []).find(q => q?.id === key) ?? null;
 /**
- * M4: what p feels toward others (not the player): {who: {attitude, reason, bond}}, from the relation rows (bond, the file's
- * starting attitude) with the play attitude (disposition stamps toward that person) over them; a first meeting's default
+ * M4: what p feels toward others (not the player): {who: {attitude, reason, bond}}, from the one relation record (M4b: the file's
+ * starting rows, with disposition and bond stamps folded over them); a first meeting's default
  * (indifferent, just met) is not a relation. Rows with neither an attitude nor a bond are left out.
  */
 export function relationsOf(p) {
     const out = {};
-    for (const [who, r] of Object.entries(p?.relations ?? {})) if (who !== PLAYER) out[who] = { attitude: r?.attitude ?? '', reason: r?.reason ?? '', bond: r?.bond ?? '' };
-    for (const [who, d] of Object.entries(p?.disposition ?? {})) {
-        if (who === PLAYER || !d?.value || d.value === 'unknown' || (d.value === JUST_MET.value && d.reason === JUST_MET.reason)) continue;
-        out[who] = { bond: '', ...(out[who] ?? {}), attitude: d.value, reason: d.reason ?? '' };
+    for (const [who, r] of Object.entries(p?.relations ?? {})) {
+        if (who === PLAYER) continue;
+        const met = r?.attitude === JUST_MET.value && r?.reason === JUST_MET.reason;
+        out[who] = { attitude: met ? '' : r?.attitude ?? '', reason: met ? '' : r?.reason ?? '', bond: r?.bond ?? '' };
     }
     return Object.fromEntries(Object.entries(out).filter(([, r]) => r.attitude || r.bond));
 }
@@ -2090,6 +2107,7 @@ export function stampSummary(s, name = '', { nameOf = null } = {}) {
     if (s.type === 'npc_staying') return `${who} is staying`;
     if (s.type === 'npc_create') return `${who} remembered`;
     if (s.type === 'npc_name') return `${s.who && s.who !== PLAYER ? s.who : 'The player'} learned ${who}'s name${s.override ? ` (player override: ${s.override})` : ''}`;
+    if (s.type === 'npc_bond') return `${who}: bond with ${s.who && s.who !== PLAYER ? s.who : 'the player'}: ${s.text}`;
     if (s.type === 'npc_rel') return `${s.who && s.who !== PLAYER ? s.who : 'The player'} set ${who} to ${REL_TEXT[s.state] ?? s.state}`;
     if (s.type === 'npc_found') return `${who} found${s.where ? ` (${s.where})` : ''} at ${s.place}`;
     if (s.type === 'npc_appear') return `${who} is here`;
