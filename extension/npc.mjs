@@ -369,15 +369,6 @@ export function clampDisposition(from, to, dramatic = false) {
 }
 
 const cloneList = v => (Array.isArray(v) ? JSON.parse(JSON.stringify(v)) : []);
-/** M4b: the cast file's relation rows as authored (attitude, reason, bond), kept beside the live record for export without the playthrough. */
-function startRelations(rel) {
-    const out = {};
-    for (const [who, r] of Object.entries(rel ?? {})) {
-        const row = Object.fromEntries(['attitude', 'reason', 'bond'].filter(k => r?.[k]).map(k => [k, r[k]]));
-        if (Object.keys(row).length) out[who] = row;
-    }
-    return out;
-}
 /** A folded person from a validated record (a cast file, or a remembered person's npc_create): one field-name set (v2). */
 function blankFrom(rec) {
     const looks = rec.looks ?? '', body = rec.body ?? '', outfit = rec.outfit ?? '';
@@ -388,7 +379,7 @@ function blankFrom(rec) {
         looks, body, outfit, castLooks: looks, base, effects: [], fileEffects: cloneList(rec.fileEffects), caches: {}, appearanceHow: 'base', appearanceKey: '',
         appearance: clone(rec.appearance ?? {}), worn: cloneList(rec.worn), carried: cloneList(rec.carried), ...(rec.dressAs ? { dressAs: rec.dressAs } : {}),
         unknownAs: rec.unknownAs ?? '', aliases: Array.isArray(rec.aliases) ? rec.aliases.filter(a => typeof a === 'string' && a.trim()) : [],
-        unconfirmed: [...(rec.unconfirmed ?? [])], relations: clone(rec.relations ?? {}), castRelations: startRelations(rec.relations), secrets: cloneList(rec.secrets),
+        unconfirmed: [...(rec.unconfirmed ?? [])], relations: clone(rec.relations ?? {}), castRelations: clone(rec.relations ?? {}), // M4b: the file's rows as authored, for export without the playthrough secrets: cloneList(rec.secrets),
         facts: [...(rec.facts ?? [])], core: [...(rec.core ?? [])], historical: [...(rec.historical ?? [])], memory: [...(rec.memory ?? rec.historical ?? [])].slice(-MEMORY_CAP),
         schedule: (rec.schedule ?? []).map(e => ({ ...e })),
         ...(rec.stats !== undefined ? { stats: clone(rec.stats) } : {}), ...(rec.image !== undefined ? { image: rec.image } : {}),
