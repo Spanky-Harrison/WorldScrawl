@@ -8,7 +8,7 @@ import { WORLD_KEY, activeWorld, broadcastMapState, ctx, goTarget, isOn, moveCha
 import { applyReveals, chatAddresses, exitLabels, placeLabel, syncDoors } from './movement.mjs';
 import { mapCtx, patchSig, relocateFrom } from './patches.mjs';
 import { applyFacts, castPack, npcEnv } from './scene.mjs';
-import { canPick, isControlCarrier, pickControl, pickable, viewpointNow } from './control.mjs';
+import { beforeStory, canPick, pickControl, pickable, viewpointNow } from './control.mjs';
 import { renderPatchCards } from './waits.mjs';
 
 // ---- Exits footer: display-only (DOM), never written into message.mes, so the model never sees it.
@@ -186,8 +186,6 @@ async function renderNotices() {
 
 // ---- "Start your adventure": a [ws-start] marker in the greeting becomes a button (display only; message text untouched).
 export const START_MARKER = '[ws-start]';
-/** Messages before the story starts: the greeting, and the Play-as carrier when a character was picked. */
-const beforeStory = chat => (chat ?? []).filter(m => !isControlCarrier(m)).length <= 1;
 function renderStartButton() {
     const el = document.querySelector('#chat .mes[mesid="0"] .mes_text');
     if (!el) return;

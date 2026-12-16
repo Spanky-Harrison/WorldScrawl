@@ -45,6 +45,9 @@ export const viewpointNow = chat => viewpointAt(chat, (chat?.length ?? 0) - 1);
 /** Whether the chat has a user message yet. The Play-as pick is open only before the first one (P1: no hops). */
 export const hasUserMessage = chat => Array.isArray(chat) && chat.some(m => m?.is_user === true);
 
+/** Before the story starts: only the greeting, plus the Play-as carrier when a character was picked (the Start button's test). */
+export const beforeStory = chat => (chat ?? []).filter(m => !isControlCarrier(m)).length <= 1;
+
 /** Whether a Play-as pick may be made now: WorldScrawl on, and no user message yet. */
 export const canPick = chat => Array.isArray(chat) && chat.length > 0 && !hasUserMessage(chat);
 
