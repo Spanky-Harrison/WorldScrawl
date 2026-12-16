@@ -1978,7 +1978,7 @@
           "name": "entry"
         }
       ],
-      "text": "{{pc}} (the player's character; everything they do and say is the player's to decide): {{entry}}"
+      "text": "{{pc}} (the player's character, whose words and actions the player decides): {{entry}}"
     },
     {
       "id": "narration.protagonist_wants",
