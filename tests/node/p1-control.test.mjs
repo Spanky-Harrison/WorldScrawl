@@ -93,6 +93,7 @@ test('director and unknown ids are refused; the chat is untouched', async () => 
         assert.equal(r.ok, false);
     }
     assert.match((await pickPlayAs('')).error, /Director mode is not available yet/);
+    assert.match((await pickPlayAs(null)).error, /Director mode is not available yet/);
     assert.match((await pickPlayAs('nobody')).error, /not in this world/);
     assert.equal(c.chat.length, 1);
     assert.equal(ctl.pickControl(c.chat, 'mara', [{ ok: false, id: 'mara', name: 'Mara' }]).ok, false, 'a record that did not validate is not offered');
@@ -133,6 +134,8 @@ test('{pc} is the controlled character, else the persona; the change bar says wh
     assert.equal(scene.npcEnv(c.chat, null).pc, 'Knarfy');
     await pickPlayAs('hesk');
     assert.equal(scene.npcEnv(c.chat, null).pc, 'Hesk Varn');
+    const pv = JSON.stringify(await scene.npcPreview({ chatId: 'p1', id: 'mara' }));
+    assert.ok(pv.includes('Hesk Varn') && !pv.includes('Knarfy'), 'the narrator preview uses the controlled character as {pc}');
     assert.deepEqual(ctl.pickable([MARA, HESK, MARA]).map(p => p.id), ['hesk', 'mara'], 'sorted by name, no repeats');
     assert.equal(ctl.castName([HESK], 'zed'), 'zed');
     assert.equal(ctl.castName([HESK], ''), '');
