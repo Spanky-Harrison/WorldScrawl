@@ -10,7 +10,8 @@ import { APPEARANCE_FIELDS, alreadyShown, appearanceFieldsChanged, appearanceInt
 import { REVIEW_ROWS, composeRecords, endsOf, importedOwners, isOwnerStamp, pinBaseline, projectAppearance, readBaselineMap, redressCutOf, redressed, isSceneOutfit, REDRESS_TYPE, reviewFields, targetLabel } from './replay.mjs';
 export { APPEARANCE_FIELDS, alreadyShown, appearanceFieldsChanged, appearanceIntent, judgeAppearance, junkAppearanceIntent, noopAppearance, readAppearanceAnswer, sameAppearanceBase, classifyAppearanceReply, featureText, renderValue, firstClause, suggestGistFrom };
 
-const { APPEARANCE_MAX, CAPS, DISPOSITIONS, MEMORY_CAP, NPC_ID, NOWHERE, exportRecord, authorRecord, readRecordFields, scheduleLine, areaPick, blockSpan, blockStartOf, isMight, isNowhere, isObj, matchEnum, mightKey, nameIn, normName, npcTokenIds, parseHm, pickFromTable, readMightEntry, resolveNear, resolveSchedulePlace, str, wanderChain } = npc;
+const { APPEARANCE_MAX, CAPS, DISPOSITIONS, MEMORY_CAP, NPC_ID, NOWHERE, exportRecord, authorRecord, readRecordFields, scheduleLine, areaPick, blockSpan, blockStartOf, isMight, isNowhere, isObj, matchEnum, mightKey, nameIn, normName, npcTokenIds, parseHm, pickFromTable, readMightEntry, resolveNear, resolveSchedulePlace, secretKey, str, wanderChain } = npc;
+export { secretKey };
 
 export const NPC_KEY = 'worldscrawl_npc';
 
@@ -58,6 +59,10 @@ export function claimResult(npc, stamp) {
         if (CARD_FIELDS[field]) return String(npc[CARD_FIELDS[field]] ?? '').trim() === text ? 'landed' : 'missed';
         if (field === 'secrets') return (npc.secrets ?? []).some(x => String(x?.text ?? '').trim() === text) ? 'landed' : 'missed';
         return (npc.facts ?? []).some(f => String(f).trim() === text) ? 'landed' : 'missed';
+    }
+    if (stamp.type === 'npc_reveal') { // M6: the secret is (or, a player edit, is no longer) known to that actor
+        const x = (npc.secrets ?? []).find(y => secretKey(y) === stamp.secret);
+        return x && secretKnown(x, stamp.to || PLAYER) === (stamp.known !== false) ? 'landed' : 'missed';
     }
     if (stamp.type === 'npc_bond') {
         const text = String(stamp.text ?? '').trim();
@@ -550,7 +555,15 @@ function applyStamp(state, s, index, elapsed = null) {
         const text = str(s.text, key ? FIELD_CAP[key] : field === 'secrets' ? CAPS.secret : CAPS.fact);
         if (!text) return;
         if (key) n[key] = text;
-        else if (field === 'secrets') { if (!n.secrets.some(x => x.text === text)) n.secrets = [...n.secrets, { text }].slice(-CAPS.secrets); }
+        else if (field === 'secrets') { // M6: a secret added in the chat gets an id from its text; the same truth again sets its cover
+            const cover = str(s.cover, CAPS.secret) || '';
+            const had = n.secrets.find(x => x.text === text);
+            if (had) { if (cover) had.cover = cover; return; }
+            const taken = new Set(n.secrets.map(secretKey)), base = secretKey({ text });
+            let id = base;
+            for (let k = 2; taken.has(id); k++) id = `${base}_${k}`;
+            n.secrets = [...n.secrets, { id, text, ...(cover ? { cover } : {}) }].slice(-CAPS.secrets);
+        }
         else if (field === 'fact' && !n.facts.includes(text)) n.facts.push(text); // a cast fact restamped in chat stays single
         return;
     }
@@ -579,6 +592,19 @@ function applyStamp(state, s, index, elapsed = null) {
         return;
     }
     if (s.type === 'npc_name') { relUp(n, str(s.who, 40) || PLAYER, 'named', index, s.source === 'bracket' ? 'name bracket' : s.source === 'tracker' ? 'heard in dialogue' : s.source === 'player line' ? 'said by the player' : 'name flag'); return; }
+    if (s.type === 'npc_reveal') { // M6: who knows a secret, per actor (the name-portal pattern). The story only reveals; a player edit can take it back.
+        const x = n.secrets.find(y => secretKey(y) === String(s.secret ?? ''));
+        if (!x) return;
+        const who = str(s.to, 40) || PLAYER;
+        if (s.known === false) {
+            if (s.by !== 'map' || !x.known?.[who]) return;
+            const { [who]: gone, ...rest } = x.known;
+            if (Object.keys(rest).length) x.known = rest; else delete x.known;
+            return;
+        }
+        if (!x.known?.[who]) x.known = { ...(x.known ?? {}), [who]: { at: index, by: s.by === 'map' ? 'player edit' : 'the story' } };
+        return;
+    }
     if (s.type === 'npc_rel') { // the player's edit: the only way back
         const who = str(s.who, 40) || PLAYER;
         if (REL_STATES.includes(s.state)) relRow(n, who).knows = { state: s.state, at: index, by: 'player edit' };
@@ -1345,7 +1371,7 @@ export function narratorView(chat, reply, cast, env, focusKey = 'worldscrawl_foc
     const slices = npcSlices(present, focus, { tiers, pc: env?.pc || 'the player', lines: { said: ui >= 0 ? chat[ui]?.mes ?? '' : '' }, people });
     const listed = present.map(p => ({ id: p.id, name: p.name, depth: focus?.id === p.id && focus.depth !== 'present' ? focus.depth : 'present', // name-ok: inspector
         memories: focus?.id === p.id && focus.depth && focus.depth !== 'present' ? [...(p.memory ?? [])] : [],
-        tier: tiers[p.id].tier, why: tiers[p.id].why, topical: tiers[p.id].topical ? tiers[p.id].topicalWhy : '', relations: tiers[p.id].relations,
+        tier: tiers[p.id].tier, why: tiers[p.id].why, topical: tiers[p.id].topical ? tiers[p.id].topicalWhy : tiers[p.id].namedFacts?.length ? 'a fact names someone just named' : '', relations: tiers[p.id].relations,
         secretIdentity: (() => { const s = secretIdentity(p); return s ? { as: s.as, who: s.who } : null; })(),
         known: p.known?.known !== false, nameWhy: p.known?.reason ?? '', shownAs: p.known?.known === false ? p.unknownAs : p.name })); // name-ok: inspector
     let comings = [];
@@ -1538,6 +1564,10 @@ export function askedLoreNames(chat, index, playerAt) {
     return out;
 }
 
+/** M6: whether actor `who` (the player unless given) knows secret x: an npc_reveal stamp says so, and only a player edit takes it back. */
+export const secretKnown = (x, who = PLAYER) => !!x?.known?.[who];
+/** M6: a person's core facts, fed at T2 whenever they are engaged (the validator caps them at CAPS.coreFacts characters in all). */
+export const coreFacts = p => { const core = new Set(p?.core ?? []); return (p?.facts ?? []).filter(f => core.has(f)); };
 /** A person's non-core facts: what `[lore] <name>` pulls (D6; facts replaced the old history). */
 export const topicalFacts = p => { const core = new Set(p?.core ?? []); return (p?.facts ?? []).filter(f => !core.has(f)); };
 /** Pronouns, kind (only when not human) and role: the T0 identity bits after the name. */
@@ -1679,6 +1709,16 @@ export function relationsOf(p) {
 }
 /** M4: the words that name q to the player through the name portal: name and aliases once known, unknownAs, and q's handle. */
 const portalWords = q => [...(knows(q).known ? [q.name, ...(Array.isArray(q.aliases) ? q.aliases : [])] : []), q.unknownAs, handleOf(q.id)].filter(w => typeof w === 'string' && w.trim()); // name-ok: inbound match
+/** M6: the words a fact may name q by (real names and the alias the story calls them by; matched in the author's text, never shown). */
+const factWords = q => [q.name, ...(Array.isArray(q.aliases) ? q.aliases : []), q.unknownAs].filter(w => typeof w === 'string' && w.trim()); // name-ok: inbound match
+/**
+ * M6 (Q3): p's non-core facts that name someone the player's line or the last reply names by an exact trigger through the portal
+ * (an unknown name stays masked): T3, at any tier. Loose topic words never pull a fact (they go through DEEP_RE's depth).
+ */
+export function namedFacts(p, people, texts) {
+    const hit = (people ?? []).filter(q => q?.id && q.id !== p?.id && relationNamed(q.id, people, texts));
+    return topicalFacts(p).filter(f => hit.some(q => factWords(q).some(w => nameIn(f, w))));
+}
 /** M4 (Q3): is relation key `key` named in one of `texts`? A cast person by an exact trigger through the portal (an unknown name stays masked); a plain-text key as written. */
 export function relationNamed(key, people, texts) {
     const q = relPerson(key, people);
@@ -1703,6 +1743,7 @@ function lastReplyText(chat, index) {
  * - 'engaged': looked at, in focus (talking), following the player, or flagged by the narrator ([ws_flag: npc | Name])
  *   in one of the last `recent` replies: adds features, notes, wearing, manner, speech, says, disposition and memory highlights.
  * - topical: their non-core facts (D6), only when a lore request in this scene names them (`asked`, from askedLoreNames).
+ * - namedFacts (M6, Q3): otherwise, the non-core facts that name someone the player's line or the last reply names (T3).
  * - relations (M4): `present`, the keys of others present (fed when engaged, T2); `named`, keys named in the player's
  *   line or the last reply (T3, any tier; `people`, the whole folded cast, resolves cast ids through the name portal).
  */
@@ -1729,7 +1770,7 @@ export function npcTiers(present, focus, { chat = [], index = -1, said = '', ask
         const keys = Object.keys(relationsOf(p));
         const here = keys.filter(k => k !== p.id && relPerson(k, present));
         const named = keys.filter(k => k !== p.id && !here.includes(k) && relationNamed(k, everyone, texts));
-        out[p.id] = { tier: why ? 'engaged' : 'present', why: why || 'in the background', topical, topicalWhy: topical ? 'a lore request named them' : '', relations: { present: here, named } };
+        out[p.id] = { tier: why ? 'engaged' : 'present', why: why || 'in the background', topical, topicalWhy: topical ? 'a lore request named them' : '', relations: { present: here, named }, namedFacts: topical ? [] : namedFacts(p, everyone, texts) };
     }
     return out;
 }
@@ -1737,9 +1778,10 @@ export function npcTiers(present, focus, { chat = [], index = -1, said = '', ask
 /**
  * Prompt slices by tier (see npcTiers). Everyone present gets one line: T0 (label, pronouns, kind when not human, role,
  * identity.gist), T1 Looks (engine-assembled gist or stale-gist fallback plus up to 3 modifier phrases), activity. Engaged people (T2) add the feature
- * list, appearance notes, what they wear (item words + outfit note), manner, speech, says, disposition and their last few
- * memories; topical (D6) adds their non-core facts. The focus slice keeps facts, the full memory and (when deep) the
- * secrets' truth and the relations' bonds (interim until M6 / M4).
+ * list, appearance notes, what they wear (item words + outfit note), manner, speech, says, wants, core facts, disposition, the cover of each
+ * secret the player does not know and (common ground) the secrets the player does know, and their last few memories; topical (D6) adds
+ * their non-core facts, and a fact naming someone just named (M6, Q3) is added at any tier. The focus slice keeps the non-core facts and
+ * the full memory, and when deep the truth of the secrets the player does not know and every relation.
  */
 /** 'Met Joe but doesn't know him by name.': what this person knows of the player character. */
 export function relLine(p, pc = 'the player') {
@@ -1807,14 +1849,23 @@ export function npcSlices(present, focus = {}, { tiers = null, pc = 'the player'
             if (p.manner) bits.push(P('narration.npc_manner', { manner: p.manner }));
             if (p.speech) bits.push(P('narration.npc_speech', { speech: p.speech }));
             if (p.says) bits.push(P('narration.npc_says', { says: p.says }));
+            if (p.wants) bits.push(P('narration.npc_wants', { wants: p.wants }));
+            const core = coreFacts(p);
+            if (core.length) bits.push(P('narration.npc_core_facts', { facts: core.join('; ') }));
+            // M6: the cover (what they say instead) of a secret the player does not know is safe at T2; one the player knows is common ground.
+            const covers = (p.secrets ?? []).filter(x => x?.cover && !secretKnown(x)).map(x => x.cover);
+            if (covers.length) bits.push(P('narration.npc_secret_covers', { covers: covers.join('; ') }));
+            const shared = (p.secrets ?? []).filter(x => x?.text && secretKnown(x)).map(x => x.text);
+            if (shared.length) bits.push(P('narration.npc_secrets_known', { pc, secrets: shared.join('; ') }));
             const d = dispositionLine(p, pc).trim();
             if (d) bits.push(d);
             bits.push(relLine(p, pc));
             if (p.memory?.length && focus?.id !== p.id) bits.push(...nameGuard(p, pc), P('narration.npc_remembers', { memories: p.memory.slice(-3).join('; ') }));
         }
-        // D6: [lore] <name> pulls their non-core facts (not when the focus slice below already lists every fact).
+        // D6: [lore] <name> pulls their non-core facts; M6 (Q3): else those naming someone just named (not when the focus slice below lists them all).
         const factsInFocus = focus?.id === p.id && focus.depth && focus.depth !== 'present';
-        if (t.topical && !factsInFocus && topicalFacts(p).length) bits.push(P('narration.npc_topical_facts', { facts: topicalFacts(p).join('; ') }));
+        const extraFacts = factsInFocus ? [] : t.topical ? topicalFacts(p) : t.namedFacts ?? [];
+        if (extraFacts.length) bits.push(P('narration.npc_topical_facts', { facts: extraFacts.join('; ') }));
         // M4: relations to others present (T2, engaged) and to someone named (T3); the deep focus slice below lists them all.
         const deepHere = focus?.id === p.id && focus.depth === 'deep';
         const rels = relationsOf(p);
@@ -1826,11 +1877,12 @@ export function npcSlices(present, focus = {}, { tiers = null, pc = 'the player'
     let npc_focus = '';
     if (who && focus.depth && focus.depth !== 'present') {
         const bits = [P('narration.npc_more', { shown: shownName(who) }), relLine(who, pc)]; // the secret-identity line is in the person's npcs_present entry only (Ast R2 nit)
-        if (who.facts?.length) bits.push(P('narration.npc_facts', { facts: who.facts.join('; ') }));
+        const rest = topicalFacts(who); // M6: the core facts are in their T2 line already
+        if (rest.length) bits.push(P('narration.npc_facts', { facts: rest.join('; ') }));
         if (who.memory?.length) bits.push(...nameGuard(who, pc), P('narration.npc_memory', { memories: who.memory.map(m => `- ${m}`).join('\n') }));
         if (focus.depth === 'deep') {
-            // Interim (until M6): the secrets' truth feeds as today's deep secrets. M4: every relation (T3 by depth), each named through the portal.
-            const secrets = (who.secrets ?? []).map(x => x?.text).filter(Boolean);
+            // M6: the truth of each secret the player does not know (T3). M4: every relation (T3 by depth), each named through the portal.
+            const secrets = (who.secrets ?? []).filter(x => x?.text && !secretKnown(x)).map(x => x.text);
             const rels = Object.entries(relationsOf(who));
             if (secrets.length) bits.push(P('narration.npc_secrets', { secrets: secrets.join('; ') }));
             if (rels.length) bits.push(P('narration.npc_relationships', { relationships: rels.map(([k, r]) => relationText(k, r, everyone)).join('; ') }));
@@ -2159,6 +2211,10 @@ export function stampSummary(s, name = '', { nameOf = null, personName = null } 
     if (s.type === 'npc_create') return `${who} remembered`;
     if (s.type === 'npc_name') return `${s.who && s.who !== PLAYER ? s.who : 'The player'} learned ${who}'s name${s.override ? ` (player override: ${s.override})` : ''}`;
     if (s.type === 'npc_bond') return `${who}: bond with ${s.who && s.who !== PLAYER ? s.who : 'the player'}: ${s.text}`;
+    if (s.type === 'npc_reveal') { // M6
+        const to = !s.to || s.to === PLAYER ? 'the player' : (personName?.(s.to) || s.to);
+        return s.known === false ? `${who}: ${to} no longer knows the secret "${s.secret}"` : `${who}: ${to} learned the secret "${s.secret}"`;
+    }
     if (s.type === 'npc_rel') return `${s.who && s.who !== PLAYER ? s.who : 'The player'} set ${who} to ${REL_TEXT[s.state] ?? s.state}`;
     if (s.type === 'npc_found') return `${who} found${s.where ? ` (${s.where})` : ''} at ${s.place}`;
     if (s.type === 'npc_appear') return `${who} is here`;

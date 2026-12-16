@@ -6,7 +6,7 @@ import { noticeIdOf, newNoticeId, decisionOf, markDecided, unmarkDecided, once }
 import { render as P, cards as C, npc as Npc } from './shared.mjs';
 import { PLAYER, LOC_KEY, positionOf } from './actors.mjs';
 import { authorRecord, freeId, nameIn, normName, resolveSchedulePlace } from './shared.mjs';
-import { attitudeOf, secretIdentityLine, NPC_KEY, NPC_STAMP_V, FOUND_KEY, SUGGEST_AFTER, personPlaces, declinesInScene, focusRules, framesOf, absentAt, npcAt, npcPlayState, npcSlices, npcWhy, narratorView, previewPerson, previewState, tierPreview, unsavedPeople, whoAt, presentAt, readBack, readRememberAnswer, rememberRecord, fileDiff, npcTiers, askedLoreNames, loreAskedNamesPerson,  judgeFound, appearanceFor, redressDue, stampsOn, offMapReport, scheduleAt, flaggedPeople, sceneStartOf, loreFor, addLoreRequest, activeLore, loreRequests, lastsMinutes, lastsText, FACT_NO_END, factHasEnd, comingsAndGoings, parseRelArg, targetIndex, figureOf } from './npc.mjs';
+import { attitudeOf, secretIdentityLine, NPC_KEY, NPC_STAMP_V, FOUND_KEY, SUGGEST_AFTER, personPlaces, declinesInScene, focusRules, framesOf, absentAt, npcAt, npcPlayState, npcSlices, npcWhy, narratorView, previewPerson, previewState, tierPreview, unsavedPeople, whoAt, presentAt, readBack, readRememberAnswer, rememberRecord, fileDiff, npcTiers, askedLoreNames, loreAskedNamesPerson,  judgeFound, appearanceFor, redressDue, stampsOn, offMapReport, scheduleAt, flaggedPeople, sceneStartOf, loreFor, addLoreRequest, activeLore, loreRequests, lastsMinutes, lastsText, FACT_NO_END, factHasEnd, comingsAndGoings, parseRelArg, targetIndex, figureOf, secretKey, secretKnown } from './npc.mjs';
 import { activeEffects, bumpEpoch, decideNpc, epochOf as ownerEpoch, fillCandidate, makeOwner, personOps, recompose, refreshSiblings, reviewTyped, askRewriteGist, askSplitFeatures } from './owners.mjs';
 import { EXPIRED_KIND, effectWhat, expiredNoticeText, isPersonExpiryNotice, noticePeople, noticePlaces, describeExpiries, expiryKey, expiryNarratorNote, expiryNoticeText, expiryWindow, noticedExpiries, personExpiriesBetween } from './npcexpiry.mjs';
 import { contentIdOf, isOwnerStamp, liveOps, messageKey } from './replay.mjs';
@@ -72,6 +72,7 @@ export function listedPeople(chat, id, loc) {
                 id: handleOf(p.id), name: shownName(p), pronouns: p.pronouns || '', looks: p.looks || '', body: p.body || '', outfit: p.outfit || '',
                 unknownAs: p.unknownAs || '', nameKnown: p.known?.known !== false,
                 facts: [...(p.facts ?? [])], memory: [...(p.memory ?? [])],
+                secrets: (p.secrets ?? []).filter(x => x?.text && !secretKnown(x)).map(x => ({ key: secretKey(x), text: x.text })), // M6: for reveal items
                 disposition: dispo.value === 'unknown' ? '' : dispo.value, dispositionReason: dispo.reason,
                 targets: targetIndex(p), appearance: p.appearance, worn: p.worn, carried: p.carried, npcId: p.id,
             };
@@ -1016,7 +1017,7 @@ function mapInspect(chat, here) {
 /** "In this chat" edits from the map: stamps on the latest message, only if the chat, message and swipe are still the ones the map saw. */
 /** The Cast editor's refusal for a fact sent with a duration (nothing is stamped). */
 const FACT_LASTS_REFUSED = "Facts are permanent; they can't have a duration.";
-const CHAT_EDIT_TYPES = new Set(['npc_fact', 'npc_bond', 'npc_memory', 'npc_disposition', 'npc_rel', 'npc_appearance', 'npc_baseline', 'npc_schedule']);
+const CHAT_EDIT_TYPES = new Set(['npc_fact', 'npc_bond', 'npc_memory', 'npc_disposition', 'npc_rel', 'npc_reveal', 'npc_appearance', 'npc_baseline', 'npc_schedule']);
 /**
  * M4d: the Cast pane's narrator preview: what the narrator is given for one person at each tier (tierPreview), read from this chat as
  * it stands. Read-only: it stamps nothing and changes nothing that is fed.
@@ -1076,6 +1077,7 @@ function toolNpcStamp(args = {}) {
         return { type: 'npc_fact', id, field: 'fact', text: String(args.text) };
     }
     if (action === 'memory') return args.text ? { type: 'npc_memory', id, note: String(args.text) } : null;
+    if (action === 'reveal') return args.secret ? { type: 'npc_reveal', id, secret: String(args.secret).trim(), to: PLAYER } : null; // M6: the story only reveals, to the player
     if (action === 'disposition') return { type: 'npc_disposition', id, who: PLAYER, value: args.value, reason: String(args.reason ?? args.text ?? ''), ...(args.dramatic === true ? { dramatic: true } : {}) };
     if (action === 'leave') return { type: 'npc_leave', id };
     if (action === 'staying') return { type: 'npc_staying', id, elapsed: chatElapsed() };
