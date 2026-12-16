@@ -412,9 +412,9 @@ async function nearestWaysOut(loc, isRegion) {
  */
 export function whoMoves() {
     const c = ctx();
-    const v = viewpointNow(c.chat ?? []); // P1: the controlled character's name; no pick is the director stub (the setting)
-    if (v) return castName(castPack()?.npcs ?? [], v);
     const raw = (settings().whoMoves ?? '').trim() || DEFAULTS.whoMoves;
+    const v = raw === DEFAULTS.whoMoves ? viewpointNow(c.chat ?? []) : null; // N6: a whoMoves setting of the player's own wins; else V's name
+    if (v) return castName(castPack()?.npcs ?? [], v);
     let out = raw;
     try { if (typeof c.substituteParams === 'function') out = c.substituteParams(raw); } catch (e) { console.warn('[WorldScrawl] substituteParams failed', e); }
     out = String(out ?? '').replace(/\{\{[^}]*\}\}/g, '').replace(/\s+/g, ' ').trim();

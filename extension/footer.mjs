@@ -8,7 +8,7 @@ import { WORLD_KEY, activeWorld, broadcastMapState, ctx, goTarget, isOn, moveCha
 import { applyReveals, chatAddresses, exitLabels, placeLabel, syncDoors } from './movement.mjs';
 import { mapCtx, patchSig, relocateFrom } from './patches.mjs';
 import { applyFacts, castPack, npcEnv } from './scene.mjs';
-import { beforeStory, canPick, pickControl, pickable, viewpointNow } from './control.mjs';
+import { canPick, pickControl, pickable, viewpointNow } from './control.mjs';
 import { renderPatchCards } from './waits.mjs';
 
 // ---- Exits footer: display-only (DOM), never written into message.mes, so the model never sees it.
@@ -190,7 +190,7 @@ function renderStartButton() {
     const el = document.querySelector('#chat .mes[mesid="0"] .mes_text');
     if (!el) return;
     renderPlayAs(el);
-    const active = isOn() && beforeStory(ctx().chat);
+    const active = isOn() && (ctx().chat?.length ?? 0) <= 1;
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     const nodes = []; for (let n; (n = walker.nextNode());) if (n.nodeValue.includes(START_MARKER)) nodes.push(n);
     for (const n of nodes) {
@@ -229,7 +229,8 @@ function renderPlayAs(el) {
     sel.style.cssText = 'width:auto;';
     const now = viewpointNow(chat);
     const opt = (value, text, disabled = false) => { const o = document.createElement('option'); o.value = value; o.textContent = text; o.disabled = disabled; if (value === (now ?? '')) o.selected = true; sel.appendChild(o); };
-    opt('', 'Director (pick a character; director mode comes later)', true);
+    opt('', 'Choose who to play…', true);
+    opt('', 'Director (coming later)', true);
     for (const p of people) opt(p.id, p.name);
     if (!now) sel.value = '';
     sel.addEventListener('change', () => { pickPlayAs(sel.value).catch(e => console.error('[WorldScrawl] play as', e)); });
@@ -237,19 +238,19 @@ function renderPlayAs(el) {
     box.appendChild(label);
     el.appendChild(box);
 }
-/** The picker's handler: stamp the pick on the control carrier (added after the greeting, or changed in place). */
+/** The picker's handler: stamp the pick on the greeting itself (message 0), so the greeting keeps its swipe arrows. */
 export async function pickPlayAs(id) {
     const c = ctx(), chat = c.chat ?? [];
     const r = pickControl(chat, id || null, castPack()?.npcs ?? []);
     if (!r.ok) { globalThis.toastr?.warning?.(r.error); renderStartButton(); return r; }
-    if (r.added) c.addOneMessage?.(r.msg); else c.updateMessageBlock?.(chat.indexOf(r.msg), r.msg);
+    c.updateMessageBlock?.(0, r.msg);
     await c.saveChat?.();
     await applyFacts();
     renderStartButton();
     return r;
 }
 function startAdventure() {
-    if (!beforeStory(ctx().chat)) return renderStartButton();
+    if ((ctx().chat?.length ?? 0) > 1) return renderStartButton();
     const ta = document.getElementById('send_textarea');
     ta.value = 'I look around';
     ta.dispatchEvent(new Event('input', { bubbles: true }));

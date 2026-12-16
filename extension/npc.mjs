@@ -2151,7 +2151,7 @@ export function stampSummary(s, name = '', { nameOf = null, personName = null } 
         if (fold && fold.to && fold.to !== s.value) return `${who}: ${toward}: moved one step to ${fold.to} (asked for ${s.value}${s.reason ? `: ${s.reason}` : ''})`;
         return `${who}: ${toward}: ${s.value}${s.reason ? ` (${s.reason})` : ''}`;
     }
-    if (s.type === 'ws_control') return s.id ? `Playing as ${who}` : 'Director mode';
+    if (s.type === 'ws_control') return s.control ? `Playing as ${personName?.(s.control) || s.control}` : 'Director mode';
     if (s.type === 'npc_follow') return `${who} comes along`;
     if (s.type === 'npc_stay') return `${who} stays behind`;
     if (s.type === 'npc_along') return `${who} came along${s.where ? ` to ${s.where}` : ''}`;
