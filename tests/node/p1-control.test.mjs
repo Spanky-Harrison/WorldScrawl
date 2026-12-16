@@ -24,13 +24,13 @@ function boot(chat, cast = [HESK, MARA]) {
     c.chatId = 'p1'; c.getCurrentChatId = () => 'p1';
     c.chatMetadata = { worldscrawl_enabled: true };
     c.name1 = 'Knarfy';
-    const added = [], updated = [];
-    c.saveChat = async () => {}; c.saveSettingsDebounced = () => {}; c.setExtensionPrompt = () => {};
+    const added = [], updated = [], saves = [];
+    c.saveChat = async () => { saves.push(c.chat.length); }; c.saveSettingsDebounced = () => {}; c.setExtensionPrompt = () => {};
     c.addOneMessage = m => added.push(m); c.updateMessageBlock = (i, m) => updated.push([i, m]);
     ext.settings().whoMoves = 'Wanderer'; c.substituteParams = s => s;
     globalThis.document = { querySelector: () => null, querySelectorAll: () => [], getElementById: () => null, createElement: () => ({ style: {}, classList: { add() {} }, appendChild() {}, addEventListener() {} }) };
     c.chat = chat;
-    return { c, added, updated };
+    return { c, added, updated, saves };
 }
 
 test('no pick is director mode (the stub): whoMoves keeps the setting, viewpoint null', () => {
@@ -41,8 +41,11 @@ test('no pick is director mode (the stub): whoMoves keeps the setting, viewpoint
 });
 
 test('Play as at chat start stamps a swipe-independent ws_control on a carrier notice, not an assistant reply', async () => {
-    const { c, added } = boot([greeting()]);
+    const { c, added, saves } = boot([greeting()]);
+    assert.equal(ctl.beforeStory(c.chat), true);
     const r = await pickPlayAs('mara');
+    assert.deepEqual(saves, [2], 'saved once, with the carrier');
+    assert.equal(ctl.beforeStory(c.chat), true, 'the carrier does not start the story (Start button stays)');
     assert.equal(r.ok, true);
     assert.equal(c.chat.length, 2);
     const m = c.chat[1];
@@ -74,6 +77,8 @@ test('hops are blocked in P1: no pick once a user message exists', async () => {
     const { c } = boot([greeting()]);
     await pickPlayAs('mara');
     c.chat.push({ is_user: true, mes: 'I look around', extra: {} });
+    assert.equal(ctl.beforeStory(c.chat), false);
+    assert.equal(ctl.beforeStory([greeting(), { is_user: false, mes: 'x', extra: {} }]), false);
     const r = await pickPlayAs('hesk');
     assert.equal(r.ok, false);
     assert.match(r.error, /before the story starts/);
