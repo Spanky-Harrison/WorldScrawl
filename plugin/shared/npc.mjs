@@ -667,7 +667,7 @@ export function pickFromValues(pick, values = {}, changed = []) {
 /** v1 keys: their v2 home, for the error that names them. */
 const V1_KEYS = { line: 'identity.gist', manner: 'personality.manner', voice: 'personality.speech', history: 'facts', disposition: 'relations.<who>.attitude', memory: 'historical', deep: 'secrets / relations.<who>.bond / facts' };
 /** The top-level keys of a v2 cast file. */
-export const FILE_KEYS = ['schema', 'id', 'name', 'aliases', 'unknownAs', 'pronouns', 'kind', 'identity', 'appearance', 'outfit', 'personality', 'relations', 'secrets', 'facts', 'historical', 'schedule', 'unconfirmed', 'activeEffects', 'stats', 'image'];
+export const FILE_KEYS = ['schema', 'id', 'name', 'aliases', 'unknownAs', 'pronouns', 'kind', 'identity', 'appearance', 'outfit', 'personality', 'relations', 'secrets', 'facts', 'historical', 'schedule', 'unconfirmed', 'activeEffects', 'stats', 'image', 'playable'];
 /** The ops an active effect may carry (the appearance composer's own). */
 export const EFFECT_OPS = ['set', 'add', 'remove', 'full'];
 /**
@@ -843,6 +843,7 @@ export function readRecordFields(raw, { file = 'npc', fail = () => {}, warn = ()
         if (!t || t.length > 240) { fail(`${file}: historical[${i}] must be one short line (at most 240 characters)`); return null; }
         return t;
     }).filter(Boolean);
+    if (raw.playable !== undefined && typeof raw.playable !== 'boolean') warn(`${file}: playable must be true or false (ignored)`);
     const unconfirmed = list(raw.unconfirmed, 'unconfirmed', CAPS.unconfirmed).map(x => str(x, 80)).filter(Boolean);
     // Temporary effects the person had when the file was written (an Export with Include active effects). Never part of the base.
     const fileEffects = list(raw.activeEffects, 'activeEffects', CAPS.effects).map((e, i) => readEffect(e, `${file}: activeEffects[${i}]`, fail)).filter(Boolean);
@@ -855,6 +856,8 @@ export function readRecordFields(raw, { file = 'npc', fail = () => {}, warn = ()
         // Reserved and ignored: a stats block (no mechanic reads it) and a portrait path (editor only, never fed). Kept for the round trip, silently.
         ...(raw.stats !== undefined ? { stats: JSON.parse(JSON.stringify(raw.stats)) } : {}),
         ...(raw.image !== undefined ? { image: raw.image } : {}),
+        // Protagonist rework P1b: only sorts the Play-as picker (first). Being controlled is never part of the file.
+        ...(raw.playable === true ? { playable: true } : {}),
     };
 }
 
@@ -1028,6 +1031,7 @@ export function exportRecord(npc, { includePlay = false } = {}) {
     if (Array.isArray(npc.activeEffects) && npc.activeEffects.length) out.activeEffects = JSON.parse(JSON.stringify(npc.activeEffects));
     if (npc.stats !== undefined) out.stats = JSON.parse(JSON.stringify(npc.stats));
     if (npc.image !== undefined) out.image = npc.image;
+    if (npc.playable === true) out.playable = true;
     return out;
 }
 

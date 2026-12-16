@@ -57,11 +57,13 @@ export function castName(cast, id) {
     return String(rec?.name ?? '').trim() || id;
 }
 
-/** Cast characters the picker offers, sorted by name: [{id, name}]. Only records that validated. */
+/** Cast characters the picker offers: [{id, name}]. Only records that validated. Files marked playable: true come first (P1b),
+ *  then by name. The flag only sorts; any cast character can be picked. */
 export function pickable(cast) {
     const out = [];
-    for (const r of cast ?? []) if (r && r.ok !== false && typeof r.id === 'string' && r.id && !out.some(o => o.id === r.id)) out.push({ id: r.id, name: castName(cast, r.id) });
-    return out.sort((a, b) => a.name.localeCompare(b.name));
+    for (const r of cast ?? []) if (r && r.ok !== false && typeof r.id === 'string' && r.id && !out.some(o => o.id === r.id)) out.push({ id: r.id, name: castName(cast, r.id), playable: r.playable === true });
+    out.sort((a, b) => (a.playable === b.playable ? a.name.localeCompare(b.name) : a.playable ? -1 : 1));
+    return out.map(({ id, name }) => ({ id, name }));
 }
 
 /** Put the control stamp (replacing any earlier one) into one extra object, keeping its other stamps. */
