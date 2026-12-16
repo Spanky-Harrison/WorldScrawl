@@ -1006,6 +1006,7 @@ export function absentAt(chat, index, cast, env, { lore = '', present = [], onOf
 function publicNpc(n) {
     return {
         id: n.id, name: n.name, pronouns: n.pronouns ?? '', npcKind: n.npcKind ?? '', role: n.role ?? '', gist: n.gist ?? '', // name-ok: the record, not prompt text
+        ...(n.playable === true ? { playable: true } : {}), // P1b R1: the map's cast state, which Save as new NPC / Update seed from
         manner: n.manner ?? '', speech: n.speech ?? '', says: n.says ?? '', wants: n.wants ?? '', looks: n.looks ?? '', body: n.body ?? '', outfit: n.outfit ?? '',
         appearance: clone(n.appearance ?? {}), worn: cloneList(n.worn), carried: cloneList(n.carried), ...(n.dressAs ? { dressAs: n.dressAs } : {}),
         pinned: n.pinned ? { ...n.pinned } : null,
