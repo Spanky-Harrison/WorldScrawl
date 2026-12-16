@@ -158,6 +158,16 @@
     await page.evaluate(async () => { const c = SillyTavern.getContext(); c.chat.splice(1); await c.saveChat(); await c.eventSource.emit(c.eventTypes.MESSAGE_DELETED, 1); });
     await settle(1000);
     check('start button comes back after deleting down to the greeting', await page.locator('#chat .worldscrawl_start_button').count() === 1);
+    // ---- P1a: the Play-as picker in the greeting, before the story starts (hops come later).
+    const pa0 = await page.evaluate(() => ({ sel: document.querySelectorAll('#chat .mes[mesid="0"] .worldscrawl_play_as_select').length, opts: [...(document.querySelector('#chat .worldscrawl_play_as_select')?.options ?? [])].map(o => [o.value, o.disabled]) }));
+    check('P1a: Play as picker in the greeting, Director offered but disabled, cast characters pickable', pa0.sel === 1 && pa0.opts[0]?.[0] === '' && pa0.opts[0]?.[1] === true && pa0.opts.some(([v, d]) => v === 'hesk' && !d), JSON.stringify(pa0));
+    await page.selectOption('#chat .worldscrawl_play_as_select', 'hesk');
+    for (let i = 0; i < 20 && (await page.evaluate(() => SillyTavern.getContext().chat.length)) < 2; i++) await settle(250);
+    await settle(500);
+    const pa1 = await page.evaluate(() => { const c = SillyTavern.getContext(), m = c.chat[1]; return { n: c.chat.length, kind: m?.extra?.worldscrawl_notice_kind, user: m?.is_user, stamps: m?.extra?.worldscrawl_npc, mes: m?.mes, btn: document.querySelectorAll('#chat .worldscrawl_start_button').length, sel: document.querySelector('#chat .worldscrawl_play_as_select')?.value }; });
+    check('P1a: picking stamps ws_control (swipe null) on a control carrier, not an assistant reply; Start stays', pa1.n === 2 && pa1.kind === 'control' && pa1.user === false && JSON.stringify(pa1.stamps) === JSON.stringify([{ v: 2, type: 'ws_control', id: 'hesk', swipe: null }]) && /^Playing as /.test(pa1.mes) && pa1.btn === 1 && pa1.sel === 'hesk', JSON.stringify(pa1));
+    await page.evaluate(async () => { const c = SillyTavern.getContext(); c.chat.splice(1); await c.saveChat(); await c.eventSource.emit(c.eventTypes.MESSAGE_DELETED, 1); });
+    await settle(1000);
     const sentMarker = (await reqsOf('all')).some(r => JSON.stringify(r.messages ?? r.prompt ?? '').includes('[ws-start]')); // the tracker too: it never reads the greeting
     check('model never saw the [ws-start] marker', !sentMarker);
     await page.evaluate(() => SillyTavern.getContext().executeSlashCommandsWithOptions('/ws-off')); await settle(1000);
