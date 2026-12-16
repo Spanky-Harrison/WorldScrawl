@@ -1,4 +1,5 @@
 // Moved out of index.js unchanged (see docs/CODEMAP.md).
+import { castName, viewpointAt } from './control.mjs';
 import { WAIT_TAG, parseWaitTag, normalizeWsTags, unreadTags } from './words.mjs';
 import { DECIDED_KEY, noticeIdOf, markDecided } from './notices.mjs';
 import { narratorNote } from './calllog.mjs';
@@ -706,7 +707,8 @@ async function trackReply(id, { attempt: first = 1, noTimeout = false } = {}) {
         const behind = leftBehind(chat, id, loc); // 4-NF: on a move, who was just left behind (the came_along candidates)
         // Every line of the scrap is engine text (the story and the player's line are not in it): masked as a whole.
         const scrap = maskForModel(trackerScrap({ placeName: loc?.name || '', displayName: loc?.display_name || '', placeDescription: loc?.description || '', exits: exitsText(loc).replace(/^Exits: /, ''), time: date ? { part: date.part, time: date.time } : null, weather, peopleLines: trackerPeopleLines(people), leftBehind: trackerLeftBehind(behind), engineLines }));
-        const prompt = trackerPrompt({ scrap, player: playerLineBefore(chat, id), story: msg.mes ?? '' });
+        const v = viewpointAt(chat, id);
+        const prompt = trackerPrompt({ scrap, player: playerLineBefore(chat, id), story: msg.mes ?? '', pc: v ? castName(castPack()?.npcs ?? [], v) : '' });
         let parsed = null;
         for (let attempt = first; attempt <= last; attempt++) {
             tries = attempt;

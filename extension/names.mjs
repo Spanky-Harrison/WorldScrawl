@@ -12,7 +12,8 @@ export const PLAYER = 'player';
 // The wiring scene.mjs gives the portal: the chat's Reveal names switch, the handle salt (the chat), the map's
 // place names (left untouched by masking: "Hesk's Room" is a place, not a person), and the cast as it is now (people).
 // figure (M3d): the figure label for a person, from npc.mjs figureOf ({label, word, inView} or null); the second argument says whether the in-view walk is needed (only someone the player knows).
-let wiring = { reveal: () => false, salt: () => '', places: () => [], people: () => [], figure: () => null };
+// self (P1b): the cast id of the character the player controls (or null): they always know their own name.
+let wiring = { reveal: () => false, salt: () => '', places: () => [], people: () => [], figure: () => null, self: () => null };
 export function configureNames(w = {}) { wiring = { ...wiring, ...w }; }
 const safe = (f, d) => { try { return f() ?? d; } catch { return d; } };
 export const revealNames = () => !!safe(wiring.reveal, false);
@@ -27,6 +28,7 @@ const relOf = (n, who = PLAYER) => n?.relations?.[who]?.knows ?? { state: 'unmet
  */
 export function knows(n, who = PLAYER) {
     if (revealNames()) return { known: true, reason: 'known: Reveal names is on' };
+    if (who === PLAYER && n?.id && n.id === safe(wiring.self, null)) return { known: true, reason: 'known: the character the player controls' };
     const r = relOf(n, who);
     if (r.state === 'named') return { known: true, reason: `known: ${r.by}` };
     if (!n?.unknownAs) return { known: true, reason: 'known: no unknownAs on the card' };

@@ -2,6 +2,7 @@
 // template, and every change is a stamp on the message (extra.worldscrawl_npc), per swipe.
 // Schedules resolve through the same kind of redirect a player position uses. A bad entry is marked, never thrown.
 
+import { viewpointAt } from './control.mjs';
 import { npc, render as P, outfit as O, silhouette as SIL } from './shared.mjs';
 import { outfitData } from './outfitdata.mjs';
 import { capFirst, handleOf, knows, secretIdentity, shownName } from './names.mjs';
@@ -383,6 +384,7 @@ function blankFrom(rec) {
         facts: [...(rec.facts ?? [])], core: [...(rec.core ?? [])], historical: [...(rec.historical ?? [])], memory: [...(rec.memory ?? rec.historical ?? [])].slice(-MEMORY_CAP),
         schedule: (rec.schedule ?? []).map(e => ({ ...e })),
         ...(rec.stats !== undefined ? { stats: clone(rec.stats) } : {}), ...(rec.image !== undefined ? { image: rec.image } : {}),
+        ...(rec.playable === true ? { playable: true } : {}), // P1b R1: carried on the runtime person, so Save as new NPC / Update keep it
         ok: rec.ok !== false, from: rec.from ?? 'cast', following: null, held: null, appearances: [], stays: [], found: {},
     };
 }
@@ -933,8 +935,10 @@ export function presentAt(chat, index, cast, env) {
     const scene = sceneStart(end, i => env.playerAt(Math.min(i, end)));
     const here = env.playerAt(end);
     const clock = env.clock(end);
+    const v = viewpointAt(chat, end); // P1b: the character the player controls is never one of the people here (the protagonist block)
     const out = [];
     for (const npc of frames[end].values()) {
+        if (npc.id === v) continue;
         if (!sceneWalk(chat, frames, scene, end, npc.id, env).at(-1)) continue;
         const now = frames[end].get(npc.id);
         const due = duePlace(now, end, env);
@@ -980,9 +984,10 @@ export function absentAt(chat, index, cast, env, { lore = '', present = [], onOf
     const clock = env.clock(end);
     const ids = new Set((present ?? []).map(p => p.id));
     const named = new Set(npcTokenIds(lore));
+    const v = viewpointAt(chat, end); // P1b: never an absence line for the character the player controls
     const out = [];
     for (const npc of frames[end].values()) {
-        if (ids.has(npc.id) || npc.following) continue;
+        if (ids.has(npc.id) || npc.following || npc.id === v) continue;
         const sched = scheduleAt(npc, clock, env);
         const stops = (npc.schedule ?? []).filter(e => e && !e.broken && e.place).some(e => resolveSchedulePlace(e.place, env).address === here);
         const nearHere = !!(sched?.offmap && withinNear(here, sched.near));
@@ -1001,6 +1006,7 @@ export function absentAt(chat, index, cast, env, { lore = '', present = [], onOf
 function publicNpc(n) {
     return {
         id: n.id, name: n.name, pronouns: n.pronouns ?? '', npcKind: n.npcKind ?? '', role: n.role ?? '', gist: n.gist ?? '', // name-ok: the record, not prompt text
+        ...(n.playable === true ? { playable: true } : {}), // P1b R1: the map's cast state, which Save as new NPC / Update seed from
         manner: n.manner ?? '', speech: n.speech ?? '', says: n.says ?? '', wants: n.wants ?? '', looks: n.looks ?? '', body: n.body ?? '', outfit: n.outfit ?? '',
         appearance: clone(n.appearance ?? {}), worn: cloneList(n.worn), carried: cloneList(n.carried), ...(n.dressAs ? { dressAs: n.dressAs } : {}),
         pinned: n.pinned ? { ...n.pinned } : null,
@@ -1841,6 +1847,41 @@ export function npcSlices(present, focus = {}, { tiers = null, pc = 'the player'
     const glossary = O?.glossaryEntries && od.catalog ? O.glossaryEntries(views, od.catalog) : [];
     if (glossary.length) lines.push(P('npc.outfit_glossary', { entries: glossary.join('; ') }));
     return { npcs_present: lines.join('\n'), npc_focus };
+}
+/** The person a relation key means, from the people here first, else the folded cast; null for a plain-text key. */
+const personOf = (key, present, people) => (present ?? []).find(q => q?.id === key) ?? (people ?? []).find(q => q?.id === key) ?? null;
+/**
+ * P1b: the protagonist block (narration.protagonist): the character the player controls, by their real name ({pc}), with their full
+ * entry: role and gist, looks and what they wear, features, body notes, manner, voice, facts, the secrets they hold, wants, and how
+ * they feel about the people here (present: the people-here rows; people: the folded cast, for names). '' with no person.
+ */
+export function protagonistEntry(p, { present = [], people = [] } = {}) {
+    if (!p?.id) return '';
+    const view = dressView(p);
+    const bits = [...identityBits(p)];
+    if (p.gist) bits.push(P('narration.npc_gist', { gist: p.gist }));
+    const clothing = view && O?.clothingPhrase ? O.clothingPhrase(view, P) : '';
+    const looks = [view ? visibleLooks(p, view) : p.looks, clothing].filter(Boolean).join(', ');
+    if (looks) bits.push(P('narration.npc_looks', { looks }));
+    const features = featureList(p), wearing = wearingText(p, view);
+    if (features) bits.push(P('narration.npc_features', { features }));
+    if (p.body) bits.push(P('narration.npc_body', { body: p.body }));
+    if (wearing) bits.push(P('narration.npc_wearing', { outfit: wearing }));
+    if (p.manner) bits.push(P('narration.npc_manner', { manner: p.manner }));
+    if (p.speech) bits.push(P('narration.npc_speech', { speech: p.speech }));
+    if (p.says) bits.push(P('narration.npc_says', { says: p.says }));
+    const facts = (p.facts ?? []).map(f => (typeof f === 'string' ? f : f?.text)).filter(Boolean);
+    if (facts.length) bits.push(P('narration.npc_facts', { facts: facts.join('; ') }));
+    const secrets = (p.secrets ?? []).map(x => x?.text).filter(Boolean);
+    if (secrets.length) bits.push(P('narration.npc_secrets', { secrets: secrets.join('; ') }));
+    const wants = (Array.isArray(p.wants) ? p.wants : [p.wants]).map(w => String(w ?? '').trim()).filter(Boolean);
+    if (wants.length) bits.push(P('narration.protagonist_wants', { wants: wants.join('; ') }));
+    const here = new Set((present ?? []).map(q => q?.id));
+    // R1 (Ast): a row toward someone present whom V has not seen through (disguised or fully concealed, shown by their figure label) is left
+    // out: naming that figure beside V's feeling would tie V's feeling to the figure. Seen through (known and in view) it stays.
+    const rels = Object.entries(relationsOf(p)).filter(([k]) => here.has(k) && !secretIdentity(personOf(k, present, people)));
+    if (rels.length) bits.push(P('narration.npc_relationships', { relationships: rels.map(([k, r]) => relationText(k, r, [...(present ?? []), ...(people ?? [])])).join('; ') }));
+    return P('narration.protagonist', { pc: p.name, entry: bits.join(' ').replace(/\.\./g, '.') }); // name-ok: the player's own character, by their real name ({pc})
 }
 
 /** M4d: a rough token count (characters / 4, rounded up), shown for information only. Nothing is capped, trimmed or chosen by it. */

@@ -69,7 +69,7 @@ export function trackerPeopleLines(people) {
         const unnamed = p.nameKnown === false && bare(p.unknownAs);
         // R5.4: the labels are the npc.tracker_person piece; the game fills the shown name, the handle and the fields.
         const targets = bare(p.targets) ? ` ${P('npc.tracker_targets', { targets: bare(p.targets) })}` : '';
-        return P('npc.tracker_person', { name: p.name || p.id, handle: p.id || p.name, unnamed: unnamed ? ` ${P('npc.tracker_unnamed')}` : '', // name-ok: listedPeople gives the shown name and handle
+        return (p.you ? P('npc.tracker_you') : '') + P('npc.tracker_person', { name: p.name || p.id, handle: p.id || p.name, unnamed: unnamed ? ` ${P('npc.tracker_unnamed')}` : '', // name-ok: listedPeople gives the shown name and handle
             pronouns: bare(p.pronouns) ? ` ${P('npc.tracker_pronouns', { pronouns: bare(p.pronouns) })}` : '', looks: textOf(p.looks), body: textOf(p.body), outfit: textOf(p.outfit), targets, facts: listOf(p.facts), memories: listOf(p.memory ?? p.memories), disposition: dispoLine })
             // LD-20 item 9: their temporary changes in force, each with the ref an "end" item names ([e1] …).
             + (p.effects?.length ? `${P('npc.tracker_active_effects', { effects: p.effects.map(e => P('npc.tracker_active_effect', { ref: e.ref, text: bare(e.text), left: e.left ? P('npc.tracker_effect_left', { left: e.left }) : '' })).join('; ') })}` : '');
@@ -100,7 +100,12 @@ export function trackerScrap({ placeName = '', displayName = '', placeDescriptio
     ].join('\n');
 }
 export const trackerSys = () => P('npc.tracker_system');
-export const trackerPrompt = ({ scrap, player, story }) => P('npc.tracker', { scrap, said: clip(player, 1500), story: clip(story, 2000), fact_rules: P('npc.fact_rules'), memory_rules: P('npc.memory_rules'), garments: garmentList() });
+/**
+ * The after-reply question. pc: the controlled character's real name (P1b), or '' with no pick (the director stub): the said line
+ * is labelled "Mara (player)" and the people rule says Mara is listed as You; with no pick, "Player" and the player's own
+ * character gets no item, as before.
+ */
+export const trackerPrompt = ({ scrap, player, story, pc = '' }) => P('npc.tracker', { scrap, speaker: pc ? P('npc.tracker_who', { pc }) : P('npc.tracker_who_none'), controls: pc ? P('npc.tracker_controls', { pc }) : P('npc.tracker_no_pc'), said: clip(player, 1500), story: clip(story, 2000), fact_rules: P('npc.fact_rules'), memory_rules: P('npc.memory_rules'), garments: garmentList() });
 
 /** A why that only restates that something was updated ("door status updated", "changed"). */
 const STATUS_WHY_RE = /^(?:[\w-]+\s+){0,2}(?:status|state)?\s*(?:updated|changed)\.?$/i;
