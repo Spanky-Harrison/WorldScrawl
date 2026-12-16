@@ -15,7 +15,7 @@ const NPC_KEY = H.NPC_KEY;
 
 const MARA = () => ({ ...H.rec(), id: 'mara', name: 'Mara Quill', file: 'mara.json', unknownAs: 'the thief', gist: 'a wiry thief with quick hands',
     appearance: { ...H.rec().appearance, gist: 'a wiry woman with cropped black hair' }, looks: 'a wiry woman with cropped black hair', manner: 'watchful.', speech: 'clipped.', says: '"Keep it quiet."', wants: 'to clear her brother\'s name',
-    facts: ['grew up on the docks'], core: [], secrets: [{ id: 'ledger', text: 'stole the guild ledger' }], memory: [], historical: [],
+    facts: ['grew up on the docks', { text: 'owes the guild a favour' }], core: [], secrets: [{ id: 'ledger', text: 'stole the guild ledger' }], memory: [], historical: [],
     relations: { hesk: { attitude: 'wary', reason: 'an old debt', bond: '' } } });
 const BO = () => ({ ...H.rec(), id: 'bo', name: 'Bo Tamsin', file: 'bo.json', unknownAs: 'the cellarman', gist: 'the cellarman', relations: {}, secrets: [], facts: [], memory: [], historical: [] });
 function inn({ pick = 'mara', extra = [] } = {}) {
@@ -41,7 +41,14 @@ test('with a pick, V is not under People here and gets the protagonist block: fu
     assert.match(b, /a wiry thief with quick hands/);
     assert.match(b, /Looks: a wiry woman with cropped black hair/);
     assert.match(b, /Manner: watchful\./);
-    assert.match(b, /Known facts: grew up on the docks/);
+    assert.match(b, /Known facts: grew up on the docks; owes the guild a favour/, 'facts as text, a fact object by its text');
+    assert.doesNotMatch(b, /object Object/);
+    assert.match(b, /Looks: a wiry woman with cropped black hair, in a black peasant dress/, 'the clothing phrase after the looks');
+    assert.match(b, /Features: hair: two copper braids/);
+    assert.match(b, /Body: Tall and raw-boned\./);
+    assert.match(b, /Wearing: brown leather apron/);
+    assert.match(b, /Speech: clipped\./);
+    assert.match(b, /Says: "Keep it quiet\."/);
     assert.match(b, /Secrets: stole the guild ledger/);
     assert.match(b, /Wants: to clear her brother's name/);
     assert.match(b, /wary \(an old debt\)/, 'how she feels about Hesk, who is here');
@@ -110,6 +117,45 @@ test('npc.who with a pick asks who V is addressing; with no pick, the player', a
     }
 });
 
+test('the protagonist block also comes when nobody else is here, and when the only others are absence lines', async () => {
+    const SCHED_BO = [{ activity: 'asleep', where: 'his own room', near: 'riverton:drowned_rat', from: '00:00', to: '23:59' }];
+    for (const [label, others] of [['nobody', []], ['absent only', [{ ...BO(), schedule: SCHED_BO }]]]) {
+        const h = inn();
+        const npcs = worldCasts.get('riverton').npcs;
+        const mara = npcs.find(n => n.id === 'mara');
+        npcs.length = 0; npcs.push(mara, ...others);
+        const text = await narrate(h);
+        assert.equal(text.split('\n').filter(l => l.startsWith('Mara Quill (the player\'s character')).length, 1, label);
+        if (others.length) assert.match(text, /People here[^]*\(none\)/, 'nobody here, an absence line for Bo');
+    }
+});
+
+test('protagonistEntry with no person is empty', () => {
+    assert.equal(H.npcMod.protagonistEntry(null), '');
+    assert.equal(H.npcMod.protagonistEntry({ name: 'Nobody' }), '');
+});
+
+test('the You line never carries an attitude of V toward the player', async () => {
+    const h = inn();
+    (h.c.chat[1].extra[NPC_KEY] ??= []).push({ v: 2, type: 'npc_disposition', id: 'mara', who: 'player', value: 'hostile', reason: 'a tracker slip', swipe: 0 });
+    user(h.c, 'I lean on the bar.');
+    const i = reply(h.c, 'Nothing much.');
+    await H.discovery.runTracker(i);
+    const p = h.calls.filter(x => /PEOPLE\./.test(x.prompt)).at(-1)?.prompt ?? '';
+    const you = p.split('\n').find(l => l.startsWith('You: ')) ?? '';
+    assert.match(you, /Disposition: \(none\)$/, you);
+});
+
+test('the portal\'s self rule is only the player\'s view: another character\'s view of V is unchanged', async () => {
+    const h = inn();
+    const N = await import('../../extension/names.mjs');
+    const mara = worldCasts.get('riverton').npcs.find(n => n.id === 'mara');
+    assert.equal(N.knows(mara).known, true, 'V knows their own name');
+    assert.equal(N.knows(mara, 'hesk').known, false, 'Hesk does not, by this rule');
+    h.c.chat[0].extra[NPC_KEY] = [];
+    assert.equal(N.knows(mara).known, false, 'no pick: the old rule');
+});
+
 test('playable: true sorts the Play-as picker first; the flag is read from the file and exported; a non-boolean warns', () => {
     const cast = [{ ok: true, id: 'zed', name: 'Zed' }, { ok: true, id: 'ann', name: 'Ann' }, { ok: true, id: 'yul', name: 'Yul', playable: true }, { ok: true, id: 'bea', name: 'Bea', playable: true }];
     assert.deepEqual(ctl.pickable(cast), [{ id: 'bea', name: 'Bea' }, { id: 'yul', name: 'Yul' }, { id: 'ann', name: 'Ann' }, { id: 'zed', name: 'Zed' }]);
@@ -127,4 +173,5 @@ test('playable: true sorts the Play-as picker first; the flag is read from the f
     assert.deepEqual(bad, ['mara.json: playable must be true or false (ignored)']);
     assert.equal(NPCV2.exportRecord({ id: 'mara', name: 'Mara', playable: true }).playable, true);
     assert.equal('playable' in NPCV2.exportRecord({ id: 'mara', name: 'Mara' }), false);
+    assert.equal('playable' in NPCV2.exportRecord({ id: 'mara', name: 'Mara', playable: false }), false);
 });
