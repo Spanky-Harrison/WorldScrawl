@@ -82,3 +82,43 @@ test('R1: V\'s feeling toward someone present who is not disguised stays (old lo
     await narrate(h);
     assert.match(mine(h), /wary \(an old debt\)/);
 });
+
+test('R1: playable is kept only when it is exactly true (form and save)', () => {
+    assert.equal(CD.formFromRecord({ schema: 2, id: 'mara', name: 'Mara', identity: { gist: 'a thief' }, playable: 'yes' }).playable, false);
+    const f = CD.formFromRecord({ schema: 2, id: 'mara', name: 'Mara', identity: { gist: 'a thief' } });
+    f.playable = 'yes';
+    assert.equal('playable' in CD.recordFromForm(f), false);
+});
+
+test('R1: playable: true is carried on the runtime person, so Save as new NPC and Update keep it', async () => {
+    const h = inn();
+    worldCasts.get('riverton').npcs.find(n => n.id === 'mara').playable = true;
+    await narrate(h);
+    const ppl = H.scene.peopleNow();
+    if (ppl) {
+        assert.equal(ppl.find(p => p.id === 'mara')?.playable, true);
+        assert.notEqual(ppl.find(p => p.id === 'hesk')?.playable, true);
+        assert.equal(NPCV2.authorRecord(ppl.find(p => p.id === 'mara')).playable, true);
+    } else assert.fail('peopleNow not exported');
+});
+
+test('R1: a concealed person V saw conceal herself, but whose name V does not know, is not seen through: the feeling is left out', async () => {
+    const h = inn();
+    h.c.chat[0].extra.worldscrawl_location = 'riverton:drowned_rat/common_room';
+    const i = reply(h.c, 'Hesk pulls on a black full veil robe.'); await H.kept(h.c, i, addG('black full veil robe'));
+    const k = reply(h.c, 'She ties a blindfold over her eyes.'); await H.kept(h.c, k, addG('blindfold'));
+    await narrate(h);
+    const b = mine(h);
+    assert.ok(b, 'the protagonist block');
+    assert.match(block(h), /shrouded/, 'she is concealed');
+    assert.doesNotMatch(b, /wary \(an old debt\)/, b);
+});
+
+test('R1: the row is judged by the person it names, not by whoever is first among the people here', async () => {
+    const h = inn({ extra: [BO()] });
+    heskRec().appearance = { ...heskRec().appearance, disguise: 'a pilgrim in grey' };
+    await narrate(h);
+    const b = mine(h);
+    assert.ok(b, 'the protagonist block');
+    assert.doesNotMatch(b, /wary \(an old debt\)|pilgrim/, b);
+});
