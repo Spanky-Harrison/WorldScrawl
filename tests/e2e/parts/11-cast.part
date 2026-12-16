@@ -548,6 +548,27 @@
         await cw.locator('#tool-garments .toolview-close').click(); await cw.waitForTimeout(300);
         check('M3b2: the Garment wizard raised no page errors', uiErrors.length === uiErrs0, JSON.stringify(uiErrors.slice(uiErrs0)));
     }
+    // ---- P1b-1 R1: the Playable checkbox in the cast editor; a save keeps playable: true in the file.
+    const pbFile = async () => { const c = await (await stFetch('/cast?world=' + encodeURIComponent(exportWorld || ''))).json(); return c.npcs?.find(n => n.id === 'hesk')?.raw ?? null; };
+    const pbEdit = async () => { await cw.evaluate(() => wsCast.selectId('hesk', 'resolved')); await cw.waitForTimeout(200); await cw.locator('.cast-edit:not([disabled])').click(); await cw.waitForTimeout(300); };
+    const pbSave = async () => { await cw.locator('.castform .cast-save').click(); await cw.waitForTimeout(300); if (await cw.locator('.cast-review .cast-confirm').count()) await cw.locator('.cast-review .cast-confirm').click(); await cw.waitForFunction(() => /Saved cast\/|Not saved/.test(document.querySelector('.castpanel .cast-msg')?.textContent ?? ''), null, { timeout: 15000 }).catch(() => {}); await cw.waitForTimeout(500); };
+    await pbEdit();
+    const pb0 = await cw.evaluate(() => { const cb = document.querySelector('.castform .cf-row[data-field="playable"] input.cf-playable'); return { n: document.querySelectorAll('.castform input.cf-playable').length, checked: cb?.checked ?? null, label: document.querySelector('.castform .cf-row[data-field="playable"] label')?.textContent ?? '' }; });
+    check('P1b R1: the cast editor has a Playable checkbox, unticked for Hesk', pb0.n === 1 && pb0.checked === false && /Playable/.test(pb0.label), JSON.stringify(pb0));
+    await cw.locator('.castform input.cf-playable').check();
+    await pbSave();
+    const pb1 = await pbFile();
+    await pbEdit();
+    const pb2 = await cw.evaluate(() => document.querySelector('.castform input.cf-playable')?.checked ?? null);
+    check('P1b R1: ticking Playable and saving writes playable: true, and reopening shows it ticked', pb1?.playable === true && pb2 === true, JSON.stringify([pb1?.playable, pb2]));
+    await pbSave();
+    const pb3 = await pbFile();
+    check('P1b R1: saving again with Playable ticked keeps playable: true', pb3?.playable === true, JSON.stringify(pb3?.playable));
+    await pbEdit();
+    await cw.locator('.castform input.cf-playable').uncheck();
+    await pbSave();
+    const pb4 = await pbFile();
+    check('P1b R1: unticking Playable and saving drops playable from the file', pb4 !== null && !('playable' in pb4), JSON.stringify(pb4?.playable));
     await cw.screenshot({ path: '/tmp/ws-e2e-cast.png' });
     await cw.close();
     await page.evaluate(() => { SillyTavern.getContext().extensionSettings.worldscrawl.world = ''; });
