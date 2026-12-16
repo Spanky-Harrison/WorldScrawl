@@ -333,6 +333,10 @@
     if (!(await cw.locator('.castform .cf-relationsrow').count())) await cw.locator('.castform .cf-addrelations').click(); // a row to look at (the form is cancelled below)
     const m4dRel = await cw.evaluate(() => ({ knows: document.querySelectorAll('.castform .cf-knows').length, knowsOpts: [...document.querySelectorAll('.castform .cf-knows option')].map(o => o.value).join(), ids: [...document.querySelectorAll('.castform datalist#cf-cast-people option')].map(o => o.getAttribute('value')), list: document.querySelector('.castform .cf-relations-who')?.getAttribute('list') ?? null }));
     check('LD-7 M4d: the chat Edit form has Knows you (unmet, met, named) and a who box listing the cast ids', m4dRel.knows === 1 && m4dRel.knowsOpts === 'unmet,met,named' && m4dRel.ids.includes('hesk') && m4dRel.ids.includes('maren') && m4dRel.list === 'cf-cast-people', JSON.stringify(m4dRel));
+    // LD-7 M6a: each secret row in a chat's Edit has a known box (the player has learned it), with the caption that says how secrets are fed.
+    if (!(await cw.locator('.castform .cf-secretsrow').count())) await cw.locator('.castform .cf-addsecrets').click();
+    const m6Sec = await cw.evaluate(() => ({ rows: document.querySelectorAll('.castform .cf-secretsrow').length, known: [...document.querySelectorAll('.castform .cf-secretsrow')].map(r => r.querySelectorAll('input.cf-secrets-known[type=checkbox]').length), text: document.querySelector('.castform').textContent }));
+    check('LD-7 M6a: the chat Edit form has a known box on every secret row and says the cover is fed while you deal with them', m6Sec.rows > 0 && m6Sec.known.every(k => k === 1) && /The cover is fed while the player deals with them/.test(m6Sec.text), JSON.stringify({ rows: m6Sec.rows, known: m6Sec.known }));
     await cw.locator('.castform .cast-cancel').click(); await cw.waitForTimeout(300);
     // Edit schedule: only the schedule; Cancel stamps nothing; a save is one npc_schedule stamp.
     const ld23S0 = await ld23Stamps();

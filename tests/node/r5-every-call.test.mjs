@@ -51,7 +51,9 @@ const HESK = person({
     marks: [{ id: 'brow-scar', at: ['eye_l'], text: 'a thin white scar through her left eyebrow' }],
     worn: [{ id: 'shift', garment: 'chemise', color: 'white' }, { id: 'dress', garment: 'peasant_dress', color: 'black', bare: ['shoulder_l', 'shoulder_r'] }],
     looks: 'a big woman with copper braids', notes: 'Tall and raw-boned.', outfit: 'Widow\'s black and an apron.',
-    secrets: ['owes the brewer money'], relations: { Bryn: { bond: 'an old friend' } },
+    // M6: a wants line, a core fact, a secret with a cover, and one the tracker reveals (common ground after that).
+    wants: 'keep the inn out of debt', core: ['keeps the keys'],
+    secrets: [{ id: 'brewer', text: 'owes the brewer money', cover: 'says the brewer is paid up' }, { id: 'kettle', text: 'fences goods for the Kettle crew', cover: 'wants nothing to do with the river trade' }], relations: { Bryn: { bond: 'an old friend' } },
     facts: ['keeps the keys', 'Came to Riverton as a bargeman\'s daughter.'], historical: ['Threw a drunk out last week.'],
     schedule: [{ place: TAVERN, activity: 'pouring drinks', from: '06:00', to: '20:00', importance: 'high' }, { place: SQUARE, activity: 'walking the square', from: '20:00', to: '22:00' }, { activity: 'asleep', where: 'her own room', near: 'riverton:drowned_rat', from: '22:00', to: '06:00' }],
 });
@@ -232,7 +234,7 @@ async function pass(prompts) {
                 people: [{ id: H(), action: 'appearance', intent: 'braids soaked', fields: 'outfit', lasts: '1h', scope: 'light', why: 'rain' },
                     { id: H(), action: 'appearance', intent: 'turned into someone else', fields: 'body', scope: 'heavy', why: 'a spell' },
                     { id: H(), action: 'memory', text: 'The player gave her a towel.' },
-                    { id: H(), action: 'fact', text: 'She hates the rain.' }, { id: H(), action: 'disposition', value: 'friendly', reason: 'a towel' }] }),
+                    { id: H(), action: 'fact', text: 'She hates the rain.' }, { id: H(), action: 'disposition', value: 'friendly', reason: 'a towel' }, { id: H(), action: 'reveal', secret: 'kettle' }] }),
             'appearance full': '{"appearance":{"gist":"a big woman with soaked copper braids","notes":"Tall and raw-boned, braids soaked."},"outfit":{"note":"Widow\'s black, soaked through, and an apron."}}',
             'map edit: which rooms': `{"rooms": ["${TAVERN}"], "areas": []}`, 'map edit: the change': JSON.stringify({ ops: [{ op: 'set_description', loc: TAVERN, text: BOARDS }] }),
             'map edit: rewrite (full)': JSON.stringify({ ops: [{ op: 'set_description', loc: TAVERN, text: BOARDS }] }) } });
