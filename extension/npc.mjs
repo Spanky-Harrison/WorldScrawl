@@ -1846,6 +1846,8 @@ export function npcSlices(present, focus = {}, { tiers = null, pc = 'the player'
     if (glossary.length) lines.push(P('npc.outfit_glossary', { entries: glossary.join('; ') }));
     return { npcs_present: lines.join('\n'), npc_focus };
 }
+/** The person a relation key means, from the people here first, else the folded cast; null for a plain-text key. */
+const personOf = (key, present, people) => (present ?? []).find(q => q?.id === key) ?? (people ?? []).find(q => q?.id === key) ?? null;
 /**
  * P1b: the protagonist block (narration.protagonist): the character the player controls, by their real name ({pc}), with their full
  * entry: role and gist, looks and what they wear, features, body notes, manner, voice, facts, the secrets they hold, wants, and how
@@ -1873,7 +1875,9 @@ export function protagonistEntry(p, { present = [], people = [] } = {}) {
     const wants = (Array.isArray(p.wants) ? p.wants : [p.wants]).map(w => String(w ?? '').trim()).filter(Boolean);
     if (wants.length) bits.push(P('narration.protagonist_wants', { wants: wants.join('; ') }));
     const here = new Set((present ?? []).map(q => q?.id));
-    const rels = Object.entries(relationsOf(p)).filter(([k]) => here.has(k));
+    // R1 (Ast): a row toward someone present whom V has not seen through (disguised or fully concealed, shown by their figure label) is left
+    // out: naming that figure beside V's feeling would tie V's feeling to the figure. Seen through (known and in view) it stays.
+    const rels = Object.entries(relationsOf(p)).filter(([k]) => here.has(k) && !secretIdentity(personOf(k, present, people)));
     if (rels.length) bits.push(P('narration.npc_relationships', { relationships: rels.map(([k, r]) => relationText(k, r, [...(present ?? []), ...(people ?? [])])).join('; ') }));
     return P('narration.protagonist', { pc: p.name, entry: bits.join(' ').replace(/\.\./g, '.') }); // name-ok: the player's own character, by their real name ({pc})
 }
