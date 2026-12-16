@@ -168,6 +168,21 @@
     await settle(3000);
     const pa0 = await page.evaluate(() => ({ sel: document.querySelectorAll('#chat .mes[mesid="0"] .worldscrawl_play_as_select').length, opts: [...(document.querySelector('#chat .worldscrawl_play_as_select')?.options ?? [])].map(o => [o.value, o.textContent, o.disabled]), swipes: SillyTavern.getContext().chat[0].swipes?.length }));
     check('P1a: Play as picker in the greeting: "Choose who to play…" placeholder, Director (coming later) disabled, cast characters pickable', pa0.sel === 1 && pa0.opts[0]?.[1] === 'Choose who to play…' && pa0.opts[1]?.[1] === 'Director (coming later)' && pa0.opts[1]?.[2] === true && pa0.opts.some(([v, , d]) => v === 'hesk' && !d) && pa0.swipes === 2, JSON.stringify(pa0));
+    // P1b: playable: true sorts the picker (playable first, then by name). Two extra cast records for this check only.
+    const pb = await page.evaluate(async () => {
+        const k = await import('/scripts/extensions/third-party/WorldScrawl/clock.mjs'), s = await import('/scripts/extensions/third-party/WorldScrawl/scene.mjs'), f = await import('/scripts/extensions/third-party/WorldScrawl/footer.mjs');
+        const extra = [{ ok: true, id: 'zz_ann', name: 'Aa Ann' }, { ok: true, id: 'zz_yul', name: 'Zz Yul', playable: true }];
+        const packs = [...new Set([s.castPack(), ...k.worldCasts.values()].filter(p => Array.isArray(p?.npcs)))];
+        const lists = [...new Set(packs.map(p => p.npcs))];
+        for (const l of lists) l.push(...extra.map(x => ({ ...x })));
+        f.renderStartButton();
+        const ids = [...(document.querySelector('#chat .worldscrawl_play_as_select')?.options ?? [])].map(o => o.value).filter(Boolean);
+        for (const l of lists) for (let i = l.length - 1; i >= 0; i--) if (String(l[i]?.id).startsWith('zz_')) l.splice(i, 1);
+        f.renderStartButton();
+        return { ids, packs: packs.length };
+    });
+    await settle(2000);
+    check('P1b: Play as lists playable: true first (Zz Yul), then the rest by name (Aa Ann before Hesk)', pb.packs > 0 && pb.ids[0] === 'zz_yul' && pb.ids.indexOf('zz_ann') >= 0 && pb.ids.indexOf('zz_ann') < pb.ids.indexOf('hesk'), JSON.stringify(pb));
     await page.selectOption('#chat .worldscrawl_play_as_select', 'hesk');
     await settle(1500);
     const pa1 = await page.evaluate(() => { const c = SillyTavern.getContext(), m = c.chat[0]; return { n: c.chat.length, stamps: m?.extra?.worldscrawl_npc, sw: (m?.swipe_info ?? []).map(x => x?.extra?.worldscrawl_npc), btn: document.querySelectorAll('#chat .worldscrawl_start_button').length, sel: document.querySelector('#chat .worldscrawl_play_as_select')?.value, mes: m?.mes }; });

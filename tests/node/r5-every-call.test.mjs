@@ -425,6 +425,12 @@ const reachedIn = got => new Set([...got.calls.flatMap(c => [...markersIn(c.prom
 // Entries this pass does not reach, each with its reason. They
 // are reached by narrower tests named here. The test fails if one of them is reached after all (the list must stay exact).
 const ALLOW = {
+    // Protagonist rework P1b: only with a character picked (the scripted run has no pick); each rendered in p1b-protagonist.
+    'narration.protagonist': 'needs a picked character (Play as); covered in p1b-protagonist',
+    'narration.protagonist_wants': 'a picked character with wants; covered in p1b-protagonist',
+    'npc.tracker_you': 'the picked character\'s tracker line; covered in p1b-protagonist',
+    'npc.tracker_who': 'the tracker label with a picked character; covered in p1b-protagonist',
+    'npc.tracker_controls': 'the tracker rule with a picked character; covered in p1b-protagonist',
     'narration.look_beyond_unseen': 'needs a peeked destination that is revealed but has no name, which the shipped worlds have none of; rendered in prompt-cases look.6',
     'narration.travel_cut_short': 'needs a multi-step [move] route that stops on the way (a closed door mid-path) in a world built for it; travel lines are in group1-commands',
     'npc.gist_rewrite': 'Cast-pane Rewrite gist (one small model call, then Approve); covered in appearance-ui',
