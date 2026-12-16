@@ -86,6 +86,11 @@ test('other stamps on the greeting are kept when the pick is written', async () 
     const b = boot([noInfo]);
     assert.equal((await pickPlayAs('mara')).ok, true);
     assert.equal(ctl.viewpointNow(b.c.chat), 'mara', 'a greeting without swipe data still takes the pick');
+    const bare = greeting(); bare.swipe_info = [{}, null, { extra: {} }];
+    const d = boot([bare]);
+    assert.equal((await pickPlayAs('mara')).ok, true);
+    assert.deepEqual(controls(bare.swipe_info[0]).map(s => s.control), ['mara'], 'a swipe without saved extra gets one, with the pick');
+    assert.deepEqual(controls(bare.swipe_info[2]).map(s => s.control), ['mara']);
 });
 
 test('hops are blocked in P1: no pick once a user message exists', async () => {
