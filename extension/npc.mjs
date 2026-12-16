@@ -1866,7 +1866,8 @@ export function protagonistEntry(p, { present = [], people = [] } = {}) {
     if (p.manner) bits.push(P('narration.npc_manner', { manner: p.manner }));
     if (p.speech) bits.push(P('narration.npc_speech', { speech: p.speech }));
     if (p.says) bits.push(P('narration.npc_says', { says: p.says }));
-    if (p.facts?.length) bits.push(P('narration.npc_facts', { facts: p.facts.join('; ') }));
+    const facts = (p.facts ?? []).map(f => (typeof f === 'string' ? f : f?.text)).filter(Boolean);
+    if (facts.length) bits.push(P('narration.npc_facts', { facts: facts.join('; ') }));
     const secrets = (p.secrets ?? []).map(x => x?.text).filter(Boolean);
     if (secrets.length) bits.push(P('narration.npc_secrets', { secrets: secrets.join('; ') }));
     const wants = (Array.isArray(p.wants) ? p.wants : [p.wants]).map(w => String(w ?? '').trim()).filter(Boolean);
