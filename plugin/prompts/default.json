@@ -175,7 +175,7 @@
     "late": "how late someone is, in words (e.g. an hour, 3 hours)",
     "manner": "how a person behaves (their manner, from the cast)",
     "speech": "how a person speaks (their speech, from the cast)",
-    "pc": "the player character as people know them: the persona name, or \"the player\"",
+    "pc": "the real name of the character the player controls; with no character picked, the persona name or \"the player\"",
     "attitude": "how a person feels about the player character (e.g. indifferent, friendly)",
     "reason": "empty, or why they feel that way, in brackets",
     "memories": "a person's memories: the last few \"; \"-separated (Remembers), every one as a \"- \" line (Memory), or \"; \"-separated / (none) in the tracker",
