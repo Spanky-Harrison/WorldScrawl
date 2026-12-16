@@ -423,3 +423,18 @@ test('the Narrator preview: engaged shows wants, core facts and the cover; deep 
     assert.doesNotMatch(view(r, 'deep'), /Secrets: /);
     assert.doesNotMatch(view(r, 'engaged'), /What they say/);
 });
+
+test('the tracker: a reveal whose secret id has spaces around it still names the secret', async () => {
+    const h = H.inn();
+    let answer = () => H.NOTHING;
+    h.c.generateRaw = async args => (isTrackerCall(args) ? answer() : '{}');
+    answer = () => JSON.stringify({ place: null, wait: null, people: [{ id: N.handleOf('hesk'), action: 'reveal', secret: '  kettle ' }] });
+    h.c.chat.push({ is_user: true, mes: 'Who do you fence for?', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_intent_checked: true } });
+    h.c.chat.push({ is_user: false, mes: 'Hesk sighs. "The Kettle crew."', swipe_id: 0, swipes: ['Hesk sighs. "The Kettle crew."'], swipe_info: [{ extra: {} }], extra: { worldscrawl_mid: 'r' + h.c.chat.length } });
+    const at = h.c.chat.length - 1;
+    await H.discovery.onReplyForFlags(at);
+    await H.flush(40);
+    const s = (h.c.chat[at].extra[H.NPC_KEY] ?? []).find(x => x.type === 'npc_reveal');
+    assert.equal(s?.secret, 'kettle', 'the id is trimmed: ' + JSON.stringify(h.c.chat[at].extra[H.NPC_KEY]));
+    assert.equal(NPC.secretKnown(NPC.npcAt(h.c.chat, at, scene.castPack().npcs, 'hesk').secrets.find(x => x.id === 'kettle')), true, 'the player learned it');
+});
