@@ -77,8 +77,8 @@ export function listedPeople(chat, id, loc) {
             const dispo = p.you ? { value: 'unknown', reason: '' } : attitudeOf(p); // their own attitude toward themselves means nothing
             return {
                 ...(p.you ? { you: true } : {}),
-                id: handleOf(p.id), name: p.you ? p.name : shownName(p), pronouns: p.pronouns || '', looks: p.looks || '', body: p.body || '', outfit: p.outfit || '', // name-ok: the player's own character, by their real name
-                unknownAs: p.unknownAs || '', nameKnown: p.you || p.known?.known !== false,
+                id: handleOf(p.id), name: shownName(p), pronouns: p.pronouns || '', looks: p.looks || '', body: p.body || '', outfit: p.outfit || '', // V's shown name is their real name (they know it: the portal's self)
+                unknownAs: p.unknownAs || '', nameKnown: p.known?.known !== false,
                 facts: [...(p.facts ?? [])], memory: [...(p.memory ?? [])],
                 disposition: dispo.value === 'unknown' ? '' : dispo.value, dispositionReason: dispo.reason,
                 targets: targetIndex(p), appearance: p.appearance, worn: p.worn, carried: p.carried, npcId: p.id,
