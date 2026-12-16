@@ -7,7 +7,8 @@ import { api, roomTokens } from './doors.mjs';
 import { WORLD_KEY, activeWorld, broadcastMapState, ctx, goTarget, isOn, moveChatToWorld, settings, syncWorld } from './index.js';
 import { applyReveals, chatAddresses, exitLabels, placeLabel, syncDoors } from './movement.mjs';
 import { mapCtx, patchSig, relocateFrom } from './patches.mjs';
-import { castPack, npcEnv } from './scene.mjs';
+import { applyFacts, castPack, npcEnv } from './scene.mjs';
+import { canPick, pickControl, pickable, viewpointNow } from './control.mjs';
 import { renderPatchCards } from './waits.mjs';
 
 // ---- Exits footer: display-only (DOM), never written into message.mes, so the model never sees it.
@@ -188,6 +189,7 @@ export const START_MARKER = '[ws-start]';
 function renderStartButton() {
     const el = document.querySelector('#chat .mes[mesid="0"] .mes_text');
     if (!el) return;
+    renderPlayAs(el);
     const active = isOn() && (ctx().chat?.length ?? 0) <= 1;
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     const nodes = []; for (let n; (n = walker.nextNode());) if (n.nodeValue.includes(START_MARKER)) nodes.push(n);
@@ -209,6 +211,43 @@ function renderStartButton() {
         btn.style.cssText = 'cursor:pointer;display:inline-block;width:auto;white-space:nowrap;padding:4px 10px;';
         b.appendChild(btn);
     }
+}
+// ---- "Play as" (protagonist rework P1): before the first user message, pick which cast character the player drives.
+// No pick is director mode (stubbed in P1: the story goes on as before). Director itself, and hops, come later.
+function renderPlayAs(el) {
+    el.querySelectorAll('.worldscrawl_play_as').forEach(n => n.remove());
+    const chat = ctx().chat ?? [];
+    const people = isOn() ? pickable(castPack()?.npcs ?? []) : [];
+    if (!people.length || !canPick(chat)) return;
+    const box = document.createElement('div');
+    box.className = 'worldscrawl_play_as';
+    box.style.cssText = 'margin-top:6px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;';
+    const label = document.createElement('label');
+    label.textContent = 'Play as:';
+    const sel = document.createElement('select');
+    sel.className = 'worldscrawl_play_as_select text_pole';
+    sel.style.cssText = 'width:auto;';
+    const now = viewpointNow(chat);
+    const opt = (value, text, disabled = false) => { const o = document.createElement('option'); o.value = value; o.textContent = text; o.disabled = disabled; if (value === (now ?? '')) o.selected = true; sel.appendChild(o); };
+    opt('', 'Choose who to play…', true);
+    opt('', 'Director (coming later)', true);
+    for (const p of people) opt(p.id, p.name);
+    if (!now) sel.value = '';
+    sel.addEventListener('change', () => { pickPlayAs(sel.value).catch(e => console.error('[WorldScrawl] play as', e)); });
+    label.appendChild(sel);
+    box.appendChild(label);
+    el.appendChild(box);
+}
+/** The picker's handler: stamp the pick on the greeting itself (message 0), so the greeting keeps its swipe arrows. */
+export async function pickPlayAs(id) {
+    const c = ctx(), chat = c.chat ?? [];
+    const r = pickControl(chat, id || null, castPack()?.npcs ?? []);
+    if (!r.ok) { globalThis.toastr?.warning?.(r.error); renderStartButton(); return r; }
+    c.updateMessageBlock?.(0, r.msg);
+    await c.saveChat?.();
+    await applyFacts();
+    renderStartButton();
+    return r;
 }
 function startAdventure() {
     if ((ctx().chat?.length ?? 0) > 1) return renderStartButton();

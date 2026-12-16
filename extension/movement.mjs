@@ -9,6 +9,7 @@ import { exitsText, fetchLocationCached, fetchRaw, newRoom, primeCache, renderAl
 import { DEFAULTS, MOVE_KEY, ctx, engineBusy, goTarget, revealedAddresses, settings } from './index.js';
 import { mapCtx, relocateFrom } from './patches.mjs';
 import { castPack } from './scene.mjs';
+import { castName, viewpointNow } from './control.mjs';
 
 /** The player's latest line. A command WorldScrawl hid (/hide, flagged worldscrawl_cmd) still counts: it is the player's line
  *  and its stamps are this turn's; a line the player hid by hand does not. */
@@ -412,6 +413,8 @@ async function nearestWaysOut(loc, isRegion) {
 export function whoMoves() {
     const c = ctx();
     const raw = (settings().whoMoves ?? '').trim() || DEFAULTS.whoMoves;
+    const v = raw === DEFAULTS.whoMoves ? viewpointNow(c.chat ?? []) : null; // N6: a whoMoves setting of the player's own wins; else V's name
+    if (v) return castName(castPack()?.npcs ?? [], v);
     let out = raw;
     try { if (typeof c.substituteParams === 'function') out = c.substituteParams(raw); } catch (e) { console.warn('[WorldScrawl] substituteParams failed', e); }
     out = String(out ?? '').replace(/\{\{[^}]*\}\}/g, '').replace(/\s+/g, ' ').trim();

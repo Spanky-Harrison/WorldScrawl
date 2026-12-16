@@ -1,3 +1,4 @@
+import { castName, viewpointNow } from './control.mjs';
 import { appearanceScope, normalizeAppearanceItem } from './npceffects.mjs';
 import { configureOutfit, garmentList } from './outfitdata.mjs';
 // Moved out of index.js unchanged (see docs/CODEMAP.md).
@@ -165,6 +166,11 @@ export async function refreshLivePlaces() {
         livePlaces = { key, pack: { ...base, places: new Set(places), subs: new Set(Array.isArray(w.subs) ? w.subs : []), regions: new Set(Array.isArray(w.regions) ? w.regions : []), elsewhere: Array.isArray(w.elsewhere) ? w.elsewhere : base.elsewhere, names: Array.isArray(w.place_names) ? w.place_names : base.names, labels: { ...base.labels, ...labels }, privates: new Set(Array.isArray(w.private_places) ? w.private_places : []) } };
     } catch (e) { console.warn('[WorldScrawl] live places', e.message); }
 }
+/** {pc}: the controlled character's real name (P1), else the SillyTavern persona name (the director stub). */
+function pcName() {
+    const v = viewpointNow(ctx().chat ?? []);
+    return v ? castName(castPack()?.npcs ?? [], v) : (ctx().name1 || 'the player');
+}
 function castPack() {
     const base = baseCastPack();
     return base && livePlaces && livePlaces.key === liveKey() ? livePlaces.pack : base;
@@ -213,7 +219,7 @@ function npcEnv(chat, loc) {
         actorAt: (i, id) => positionOf(chat, Math.min(Math.max(i, 0), end), id)?.address || '',
         clock: i => npcClock(chat, Math.min(Math.max(i, 0), end)),
         timeAt: clockOf,
-        pc: ctx().name1 || 'the player',
+        pc: pcName(),
         index: pack ? {
             rooms: addresses, subs: pack.subs ?? new Set(), regions: pack.regions ?? new Set(),
             stubs: new Map((pack.elsewhere ?? []).map(s => [s.id, s])),
@@ -1028,7 +1034,7 @@ async function npcPreview(d) {
     const person = previewPerson(state, String(d.id ?? ''));
     if (!person) return { ok: false, error: 'That person is not in this chat.' };
     const nameKnown = d.nameKnown === 'known' || d.nameKnown === 'unknown' ? d.nameKnown : 'chat';
-    return { ok: true, ...tierPreview(person, { people: [...state.values()], pc: c.name1 || 'the player', nameKnown }) };
+    return { ok: true, ...tierPreview(person, { people: [...state.values()], pc: pcName(), nameKnown }) };
 }
 async function npcChatEdit(d) {
     const c = ctx(), chat = c.chat ?? [];
