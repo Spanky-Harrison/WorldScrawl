@@ -384,6 +384,8 @@ export function castPanel(doc, io) {
         const warns = new Map();
         const warnEl = key => { const e = $('div', { class: 'cf-warn muted', 'data-for': key }); warns.set(key, e); return e; };
         const fieldRow = (key, label, input, help = null) => $('div', { class: 'cf-row', 'data-field': key }, $('label', { class: 'pf-label' }, label, badge(key)), input, help ? $('div', { class: 'muted' }, help) : null, err(key));
+        // P1b R1: the Playable checkbox (playable: true in the cast file).
+        const playableBox = () => { const cb = $('input', { type: 'checkbox', class: 'cf-playable' }); cb.checked = f.playable === true; cb.addEventListener('change', () => { f.playable = cb.checked; check(); }); return cb; };
         const text = (key, { area = false, ph = '' } = {}) => {
             const i = $(area ? 'textarea' : 'input', { ...(area ? { rows: 2 } : { type: 'text' }), class: 'pf-input', placeholder: ph });
             i.value = f[key] ?? '';
@@ -747,6 +749,8 @@ export function castPanel(doc, io) {
         if (shows('profile')) form.append(section('identity', 'Identity', 'Always fed while they are here: the name the player knows them by, pronouns, kind (when not human), role and who they are.'),
             fieldRow('name', 'Name', text('name')), fieldRow('id', 'Id', idIn, 'The cast file name. Lowercase, like old-tam.'),
             fieldRow('unknownAs', 'Known as (before the name)', text('unknownAs', { ph: 'the landlady' }), 'What the player calls them until they learn the name. Empty: the name is used from the start.'),
+            fieldRow('playable', 'Playable', playableBox(), 'Listed first in the chat\'s Play-as picker. Any cast character can be picked.'),
+
             fieldRow('aliases', 'Other names', text('aliases', { ph: 'Hessy, Mistress Hesk' }), 'Nicknames or short forms, comma separated. Hidden from the narrator like the name until it is learned.'),
             fieldRow('pronouns', 'Pronouns', text('pronouns', { ph: 'she' })), fieldRow('kind', 'Kind', text('kind', { ph: 'human' }), 'Fed only when not human.'),
             fieldRow('role', 'Role', text('role', { ph: 'landlady of the Drowned Rat' }), 'Their job or place in the world; the "who is this" line uses it.'),

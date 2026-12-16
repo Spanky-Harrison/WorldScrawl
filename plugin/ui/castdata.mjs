@@ -137,6 +137,7 @@ export function formFromRecord(rec = null) {
         memory: Array.isArray(raw.historical) ? raw.historical.map(String) : [],
         unconfirmed: Array.isArray(raw.unconfirmed) ? raw.unconfirmed.map(String) : [],
         extra: Object.fromEntries(['stats', 'image', 'activeEffects'].filter(k => raw[k] !== undefined).map(k => [k, JSON.parse(JSON.stringify(raw[k]))])),
+        playable: raw.playable === true, // P1b R1: kept through a save in the cast panel
         // Each row is Is at (kind 'at') or Might be at (kind 'might'). A might row keeps the entry as written (`authored`), so
         // saving a row nobody changed writes it back exactly.
         schedule: (Array.isArray(raw.schedule) ? raw.schedule : []).map(e => (Array.isArray(e?.might) ? mightFormRow(writtenMight(e)) : {
@@ -290,6 +291,7 @@ export function recordFromForm(f, ctx = {}) {
     const unconfirmed = (f.unconfirmed ?? []).map(s).filter(Boolean);
     if (unconfirmed.length) out.unconfirmed = unconfirmed;
     for (const [k, v] of Object.entries(f.extra ?? {})) out[k] = JSON.parse(JSON.stringify(v)); // stats, image: kept as written (reserved, ignored)
+    if (f.playable === true) out.playable = true;
     return out;
 }
 /** A slug from a name ("Old Tam" -> "old-tam"), made free against `taken`. */
