@@ -550,7 +550,8 @@
     }
     // ---- P1b-1 R1: the Playable checkbox in the cast editor; saves keep playable: true in the file.
     // The cast file is written by New person, Save as new NPC and Update (Edit changes this chat only), so the file paths are used here.
-    const pbRaw = async id => { const c = await (await stFetch('/cast?world=' + encodeURIComponent(exportWorld || ''))).json(); return c.npcs?.find(n => n.id === id)?.raw ?? null; };
+    // Save as new NPC keeps the source id with a -2/-3 suffix (the id is not taken from the renamed name), so copies are found by name.
+    const pbRaw = async id => { const c = await (await stFetch('/cast?world=' + encodeURIComponent(exportWorld || ''))).json(); return (id.startsWith('name:') ? c.npcs?.find(n => n.raw?.name === id.slice(5)) : c.npcs?.find(n => n.id === id))?.raw ?? null; };
     const pbBox = () => cw.evaluate(() => { const cb = document.querySelector('.castform .cf-row[data-field="playable"] input.cf-playable'); return { n: document.querySelectorAll('.castform input.cf-playable').length, checked: cb?.checked ?? null, label: document.querySelector('.castform .cf-row[data-field="playable"] label')?.textContent ?? '' }; });
     const pbConfirm = async () => { await cw.locator('.castform .cast-save').click(); await cw.waitForTimeout(300); if (await cw.locator('.cast-review .cast-confirm').count()) await cw.locator('.cast-review .cast-confirm').click(); await cw.waitForTimeout(1200); };
     const pbSaveAs = async id => { await cw.evaluate(id => wsCast.selectId(id, 'resolved'), id); await cw.waitForTimeout(300); await cw.locator('.cast-saveas').click(); await cw.waitForTimeout(400); };
@@ -568,13 +569,13 @@
     check('P1b R1: Save as new NPC from a playable file shows Playable ticked', pb2.checked === true, JSON.stringify(pb2));
     await cw.locator('.cf-row[data-field="name"] input').fill('Pia Copy');
     await pbConfirm();
-    const pb3 = await pbRaw('pia-copy');
+    const pb3 = await pbRaw('name:Pia Copy');
     check('P1b R1: saving a copy with Playable ticked keeps playable: true', pb3?.playable === true, JSON.stringify([pb3?.id, pb3?.playable]));
     await pbSaveAs('pia-playable');
     await cw.locator('.castform input.cf-playable').uncheck();
     await cw.locator('.cf-row[data-field="name"] input').fill('Pia Plain');
     await pbConfirm();
-    const pb4 = await pbRaw('pia-plain');
+    const pb4 = await pbRaw('name:Pia Plain');
     check('P1b R1: unticking Playable and saving writes no playable', pb4 !== null && !('playable' in pb4), JSON.stringify([pb4?.id, pb4?.playable]));
     await cw.screenshot({ path: '/tmp/ws-e2e-cast.png' });
     await cw.close();
