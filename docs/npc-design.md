@@ -24,12 +24,12 @@ NPCs follow the same pattern the map uses: scenery becomes real when touched, gr
 
 ## Actors, not a party
 
-There is never a single "party" entity. The player and companions are **individual actors**, each with an id like an NPC (the player is the default actor, `player`). A "party" is just actors grouped together via **following**: whoever is following the player is with them.
+There is never a single "party" entity. The player and companions are **individual actors**, each a cast id. The player controls one cast character (V, picked with *Play as* on the greeting: the `ws_control` stamp); there is no `player` pseudo-actor (protagonist rework P1b-2). A "party" is just actors grouped together via **following**: whoever is following V is with them.
 
-- **Phase 1 prerequisite:** today's single party position stamp becomes **per-actor positions**, with the player as the default actor.
-- **This refactor ships as its own PR before any NPC code, with zero behavior change.** Every existing test passes, and old chats' position stamps (no actor id) load as the player's position.
-- `{{party}}` is rendered from that group (the player plus whoever is following them).
-- "The party" in this doc is shorthand for the player and whoever is following them, never a stored object.
+- **Positions are per actor:** a location stamp is `{castId: address}` (V's entry is where the player is; others are someone else moving). A bare-string stamp is not a stamp (fresh chats only, no migration).
+- **A story needs a pick.** With no pick the turn does not run (the interceptor stops it with a toast, and the Start button refuses); director mode comes later. A chat with no pick yet can still take one; once picked and a player line exists, the pick is locked (hops come later). Picking writes the start position keyed by the picked id; changing the pick before the story starts moves it.
+- `{{party}}` is rendered from that group (V by name, then whoever is following V).
+- "The party" in this doc is shorthand for V and whoever is following them, never a stored object.
 
 ## Lifecycle
 
@@ -113,21 +113,21 @@ Everything a person feels about and knows of someone else is one record, `relati
 
 - **attitude** uses the classic D&D attitudes: `hostile`, `unfriendly`, `indifferent`, `friendly`, `helpful`; no attitude reads as `unknown`. Changes are `npc_disposition` stamps (name kept) with a short reason, at most one step per reply (e.g. indifferent to friendly) unless something dramatic happens (an attack, a rescue); the tracker marks one with `"dramatic": true`, and a change the ladder cuts short says so on its card and is not reported as missed. The ladder starts from the file's attitude.
 - **First meeting:** with no attitude toward the player (none in the file, none stamped), a pick-one call (text keys, lenient matching, one retry) assigns one, leaning heavily toward `indifferent`, which is also the fallback. A starting attitude toward the player in the cast file means no first-meeting call. The first meeting with anyone sets an empty attitude to `indifferent` ("just met"); that default is never fed as a relation.
-- **bond** is the relationship in words ("late husband", "owes him money"). A chat bond is an `npc_bond` stamp `{who, text}` (`who` defaults to the player; at most 240 characters, like the file's); bonds are no longer `npc_fact` paths.
+- **bond** is the relationship in words ("late husband", "owes him money"). A chat bond is an `npc_bond` stamp `{who, text}` (`who` is a cast id; the stamp writer fills in V when it is left out; at most 240 characters, like the file's); bonds are no longer `npc_fact` paths.
 - **knows** is runtime only, `{state, at, by}` with state `unmet`, `met` or `named`: moved forward by a first engagement (memory, disposition, follow, an npc flag) and by `npc_name`, never back, except by the player's `npc_rel` edit. The name portal (`knows`) reads it.
 - **In the prompt:** the attitude toward the player and its reason go in whenever the NPC is present (every tier); relations to others follow the M4 tiers below.
 - **Export:** a cast file never gets `knows`. Without "Include this playthrough" the attitudes are the file's starting rows (kept beside the record as `castRelations`); with it, the play attitudes. Bonds stamped in the chat are written either way.
 - **Later:** persuasion checks hook into the attitude once stats exist (future work).
 
 ```json
-"relations": { "player": { "attitude": "friendly", "reason": "The player paid off her tab." }, "old-tom": { "attitude": "unfriendly", "bond": "owes him money" } }
+"relations": { "tamsin": { "attitude": "friendly", "reason": "Tamsin paid off her tab." }, "old-tom": { "attitude": "unfriendly", "bond": "owes him money" } }
 ```
 
 ### Cast relation rows and the narrator preview (M4d)
 
-- **Rows.** The Cast editor's Relations section edits the one record. For the player: the attitude and reason, the bond, and (in a chat edit only) *Knows you*. For others: rows of `who, attitude, reason, bond`; the *who* box offers the cast ids (a datalist) and takes a plain name too. A row whose *who* is a cast person's own name or alias (not their id) is warned, not blocked: a plain name is fed as written, so it could tell the narrator a name the player has not learned; a cast id is named through the portal. A row about the person themselves, by id, name or alias, or one called `player`, is warned too (the self sentence, not the "use their id" one). In a cast-file form the rows are the start (and Update with "Include this playthrough" writes the play attitudes, as before); *Knows you* is runtime only and is never in a file.
+- **Rows.** The Cast editor's Relations section edits the one record. For the player: the attitude and reason, the bond, and (in a chat edit only) *Knows you*. For others: rows of `who, attitude, reason, bond`; the *who* box offers the cast ids (a datalist) and takes a plain name too. A row whose *who* is a cast person's own name or alias (not their id) is warned, not blocked: a plain name is fed as written, so it could tell the narrator a name the player has not learned; a cast id is named through the portal. A row about the person themselves, by id, name or alias, is warned too (the self sentence, not the "use their id" one); so is a row for the character the player controls (V's row is the fields above, P1b-2). In a cast-file form the rows are the start (and Update with "Include this playthrough" writes the play attitudes, as before); *Knows you* is runtime only and is never in a file.
 - **In this chat** the others' rows show the chat as it stands (the play attitude and bond; a first meeting's "indifferent, just met" is not a row). Changing an attitude stamps one dramatic `npc_disposition {who, value, reason}` (it lands as chosen, not one ladder step); a bond stamps `npc_bond` as before; *Knows you* stamps `npc_rel` (a player edit: it may go back). Setting an attitude toward someone marks them as having met (the section hint says so). Clearing an attitude or a bond, or dropping a row that has one, cannot be stamped and is reported ("set the attitude toward X back to unknown", "clear the bond with X").
-- **Narrator preview.** A person's Narrator preview tab asks the open chat (`npc_preview` over the map channel, answered by scene.mjs `npcPreview`) for `tierPreview`: the same `npcSlices` the feed runs, on a copy, for four views: present (background), engaged, in focus and deep focus. The people a person has relations with in the cast count as present, so Engaged and In focus show those relations; a plain-name relation, and one named by the player's words, show as they do in play (deep focus lists every one). The tab also shows the name the narrator is given, the secret identity (`{as, who}`) and the secret-identity line, and can show the person as if the player did or did not know their name. Each view shows a rough token count (characters ÷ 4) **for information only**. The preview reads; it stamps nothing, and it caps, trims or reorders nothing that is fed. Their activity is the first schedule entry (an illustration). A disposition stamp's summary (the Cast pane's Changes list and the chat card) says who the attitude is toward: "Hesk: toward the player: wary (debt)" or "Mara: toward Hesk: wary (debt)", by display name.
+- **Narrator preview.** A person's Narrator preview tab asks the open chat (`npc_preview` over the map channel, answered by scene.mjs `npcPreview`) for `tierPreview`: the same `npcSlices` the feed runs, on a copy, for four views: present (background), engaged, in focus and deep focus. The people a person has relations with in the cast count as present, so Engaged and In focus show those relations; a plain-name relation, and one named by the player's words, show as they do in play (deep focus lists every one). The tab also shows the name the narrator is given, the secret identity (`{as, who}`) and the secret-identity line, and can show the person as if the player did or did not know their name. Each view shows a rough token count (characters ÷ 4) **for information only**. The preview reads; it stamps nothing, and it caps, trims or reorders nothing that is fed. Their activity is the first schedule entry (an illustration). A disposition stamp's summary (the Cast pane's Changes list and the chat card) says who the attitude is toward: "Hesk: toward Tamsin: wary (debt)" or "Mara: toward Hesk: wary (debt)", by display name (every disposition stamp carries a cast id `who`; the Cast pane's own editor says "you" for V).
 - **On hold (Knarfy Dec 14).** The scene budget (proposal `5.2) and the slimmer background tracker (`5.3) are not built: no chat history or context is restricted until a full story manager exists.
 
 ## Body and features (phase 2)
@@ -269,9 +269,9 @@ Stamps (on the message where it happened, per swipe, next to location and patch 
 
 ```json
 { "npc": [
-  { "type": "npc_bond", "id": "hesk", "who": "player", "text": "Thinks the player is trouble, but useful.", "v": 2 },
-  { "type": "npc_disposition", "id": "hesk", "who": "player", "value": "friendly", "reason": "The player paid off her tab.", "v": 2 },
-  { "type": "npc_memory", "id": "hesk", "note": "Gave the player a free room in exchange for a favor.", "v": 2 },
+  { "type": "npc_bond", "id": "hesk", "who": "tamsin", "text": "Thinks the player is trouble, but useful.", "v": 2 },
+  { "type": "npc_disposition", "id": "hesk", "who": "tamsin", "value": "friendly", "reason": "The player paid off her tab.", "v": 2 },
+  { "type": "npc_memory", "id": "hesk", "who": "tamsin", "note": "Gave the player a free room in exchange for a favor.", "v": 2 },
   { "type": "npc_schedule", "id": "hesk", "schedule": [{ "place": "riverton:drowned_rat/common_room", "activity": "pouring drinks", "from": "16:00", "to": "02:00", "importance": "high" }], "v": 2 }
 ] }
 ```
@@ -313,7 +313,7 @@ is skipped by every reader (`liveNpcStamps` in `extension/npc.mjs`), and every s
     "gistFrom": ["build", "hair", "notes"], "notes": "prose for anything the keys do not cover" },
   "outfit": { "worn": [{ "id": "dress", "garment": "peasant_dress", "color": "black", "material": "wool" }], "carried": [{ "id": "keys", "text": "a ring of iron keys" }], "note": "…" },
   "personality": { "manner": "…", "speech": "…", "says": "a phrase they tend to say", "wants": "…" },
-  "relations": { "player": { "attitude": "indifferent", "reason": "…" }, "Corran": { "bond": "late husband" } },
+  "relations": { "tamsin": { "attitude": "indifferent", "reason": "…" }, "Corran": { "bond": "late husband" } },
   "secrets": [{ "id": "kettle", "text": "the truth", "cover": "what they say instead" }],
   "facts": [{ "text": "a core fact", "core": true }, "a plain fact"],
   "historical": ["a memory from before the game"],

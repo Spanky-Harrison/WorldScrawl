@@ -8,6 +8,7 @@
 // P1: the pick is made only at chat start, before the first user message. Hops (a pick after that) land in P2.
 
 import { NPC_KEY, NPC_STAMP_V, liveNpcStamps } from './npc.mjs';
+import { LOC_KEY, positionOf, rekeyStamp } from './actors.mjs';
 
 export const CONTROL_TYPE = 'ws_control';
 
@@ -44,17 +45,35 @@ export function viewpointAt(chat, i) {
 /** The viewpoint at the end of the chat. */
 export const viewpointNow = chat => viewpointAt(chat, (chat?.length ?? 0) - 1);
 
+/** P1b-2: where the controlled character (V at message i) is after message i: {address, index}, or null (no pick, or not placed). */
+export const vPositionOf = (chat, i) => positionOf(chat, i, viewpointAt(chat, i));
+
 /** Whether the chat has a user message yet. The Play-as pick is open only before the first one (P1: no hops). */
 export const hasUserMessage = chat => Array.isArray(chat) && chat.some(m => m?.is_user === true);
 
-/** Whether a Play-as pick may be made now: a chat is open, and no user message yet. */
-export const canPick = chat => Array.isArray(chat) && chat.length > 0 && !hasUserMessage(chat);
+/** Whether a Play-as pick may be made now: a chat is open, and either no user message yet or no pick at all (P1b-2: a story
+ *  can't run without one, so a chat that has none can still make its starting pick). */
+export const canPick = chat => Array.isArray(chat) && chat.length > 0 && (!hasUserMessage(chat) || !viewpointNow(chat));
+
+/** P1b-2: why a turn can't run (no pick: director mode is not available yet), or '' when it can. */
+export function noPickReason(chat, cast) {
+    if (viewpointNow(chat)) return '';
+    return pickable(cast).length ? 'Pick who you play (Play as, under the greeting) before the story starts.'
+        : 'This world has no cast characters to play yet. Add one to the cast, then pick who you play.';
+}
 
 /** The display name of a cast id, from cast pack records ({id, name}); the bare id when it is not in the cast. */
 export function castName(cast, id) {
     if (!id) return '';
     const rec = (cast ?? []).find(r => r && r.id === id);
     return String(rec?.name ?? '').trim() || id;
+}
+
+/** P1b-2: the name on a cast id's record, or '' when no record has it (a pick whose cast file is gone reads as no name:
+ *  whoMoves and {pc} fall back to the persona, as before a pick). */
+export function castRecName(cast, id) {
+    if (!id) return '';
+    return String((cast ?? []).find(r => r && r.id === id)?.name ?? '').trim();
 }
 
 /** Cast characters the picker offers: [{id, name}]. Only records that validated. Files marked playable: true come first (P1b),
@@ -79,17 +98,21 @@ function putControl(extra, id) {
  * swipe's saved extra, so swiping to an alternate greeting keeps the pick. Changing the pick before the story starts
  * replaces the stamp (not a hop).
  * Returns { ok, msg (the greeting), id } or { ok:false, error }.
- * Refused once the chat has a user message: hops land in P2.
+ * Refused once the chat has a user message and a pick: hops land in P2. A chat with no pick at all may still pick (P1b-2).
  */
 export function pickControl(chat, id, cast) {
     if (!Array.isArray(chat) || !chat.length) return { ok: false, error: 'Open a chat first.' };
-    if (hasUserMessage(chat)) return { ok: false, error: 'You can only pick who you play before the story starts. Switching characters mid-story comes later.' };
+    if (hasUserMessage(chat) && viewpointNow(chat)) return { ok: false, error: 'You can only pick who you play before the story starts. Switching characters mid-story comes later.' };
     if (id === null || id === undefined || id === '') return { ok: false, error: 'Director mode is not available yet: pick a character to play.' };
     if (!pickable(cast).some(p => p.id === id)) return { ok: false, error: 'That character is not in this world\'s cast.' };
     const msg = chat[0];
     if (msg.is_user === true) return { ok: false, error: 'This chat has no greeting to put the pick on.' };
+    const was = viewpointAt(chat, 0);
+    // P1b-2: the start position on the greeting is keyed by the picked character; a changed pick moves it to the new one.
+    const rekey = extra => { if (was && was !== id && extra[LOC_KEY]) { const st = rekeyStamp(extra[LOC_KEY], was, id); if (st) extra[LOC_KEY] = st; else delete extra[LOC_KEY]; } };
     msg.extra = msg.extra ?? {};
+    rekey(msg.extra);
     putControl(msg.extra, id);
-    for (const sw of Array.isArray(msg.swipe_info) ? msg.swipe_info : []) if (sw && typeof sw === 'object') { sw.extra = sw.extra ?? {}; putControl(sw.extra, id); }
+    for (const sw of Array.isArray(msg.swipe_info) ? msg.swipe_info : []) if (sw && typeof sw === 'object') { sw.extra = sw.extra ?? {}; rekey(sw.extra); putControl(sw.extra, id); }
     return { ok: true, msg, id };
 }

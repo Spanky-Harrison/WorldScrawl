@@ -1,10 +1,9 @@
 // Moved out of index.js unchanged (see docs/CODEMAP.md).
-import { castName, viewpointAt } from './control.mjs';
+import { castRecName, viewpointAt, vPositionOf } from './control.mjs';
 import { WAIT_TAG, parseWaitTag, normalizeWsTags, unreadTags } from './words.mjs';
 import { DECIDED_KEY, noticeIdOf, markDecided } from './notices.mjs';
 import { narratorNote } from './calllog.mjs';
 import { render as P } from './shared.mjs';
-import { PLAYER, positionOf } from './actors.mjs';
 import { NPC_KEY, NPC_WARN_KEY, FOUND_KEY, factHasEnd, presentAt, framesOf, takeNameFlags, takeFoundFlags, lastsMinutes, takeNpcTags, NPC_FLAG_KEY, takeNpcFlags, takeLoreFlags, LORE_KEY, alreadyShown, appearanceIntent, judgeAppearance, npcAt, claimWarnings, OUTFIT_DROPPED_KEY } from './npc.mjs';
 import { outfitData } from './outfitdata.mjs';
 import { readOutfitAction } from './outfitaction.mjs';
@@ -402,14 +401,14 @@ async function applyPersonStamps(id, stamped) {
             along ??= alongContext(c.chat, id);
             const r = alongCheck({ action: 'came_along', id: s.id, label: cur ? shownName(cur) : s.id }, along.candidates, along.listed, msg.mes ?? '');
             if (r.verdict !== 'keep') { noteCall(id, { kind: 'came_along', status: 'skipped', reason: r.reason }); continue; }
-            const place = positionOf(c.chat, id, PLAYER)?.address || '';
+            const place = vPositionOf(c.chat, id)?.address || '';
             if (!place) { noteCall(id, { kind: 'came_along', status: 'skipped', reason: 'came_along dropped: the player\'s place is unknown' }); continue; }
             stamp = { ...s, place, from: r.person.fromAddress || '', where: placeName(place) };
         }
         if (s.type === 'npc_fact') stamp = { ...s, pending: true }; // every model fact is a review card (facts have no end, so never a lasts to skip it)
         if (s.type === 'npc_staying') stamp = { ...s, elapsed: s.elapsed ?? clock.elapsed };
         else if (s.type === 'npc_stay' && !s.place) {
-            const place = positionOf(c.chat, id, PLAYER)?.address || '';
+            const place = vPositionOf(c.chat, id)?.address || '';
             if (place) stamp = { ...s, place };
         }
         applied.push(addNpcStamp(msg, stamp)); // the stored row: claimResult reads what the fold did with this very object
@@ -708,7 +707,7 @@ async function trackReply(id, { attempt: first = 1, noTimeout = false } = {}) {
         // Every line of the scrap is engine text (the story and the player's line are not in it): masked as a whole.
         const scrap = maskForModel(trackerScrap({ placeName: loc?.name || '', displayName: loc?.display_name || '', placeDescription: loc?.description || '', exits: exitsText(loc).replace(/^Exits: /, ''), time: date ? { part: date.part, time: date.time } : null, weather, peopleLines: trackerPeopleLines(people), leftBehind: trackerLeftBehind(behind), engineLines }));
         const v = viewpointAt(chat, id);
-        const prompt = trackerPrompt({ scrap, player: playerLineBefore(chat, id), story: msg.mes ?? '', pc: v ? castName(castPack()?.npcs ?? [], v) : '' });
+        const prompt = trackerPrompt({ scrap, player: playerLineBefore(chat, id), story: msg.mes ?? '', pc: v ? castRecName(castPack()?.npcs ?? [], v) : '' });
         let parsed = null;
         for (let attempt = first; attempt <= last; attempt++) {
             tries = attempt;

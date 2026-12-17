@@ -1,10 +1,11 @@
 // Pure helpers for the play-mode map: which rooms the chat knows, and where to draw them. No DOM; unit-tested in node.
 import { revealsDestination } from '../shared/exits.mjs';
 
-/** Where the party marker goes: the player's position. `location` is that same address; `positions.player` is it once positions are per actor. The id matches PLAYER in actors.mjs (this file cannot import outside plugin/ui/). */
+/** Where the party marker goes: the controlled character's position (P1b-2: positions are keyed by cast id; state.protagonist is
+ *  that id). location is that same address, used when positions has no entry for them. */
 export const partyHere = state => {
-    const p = state?.positions;
-    const at = p && typeof p.player === 'string' && p.player ? p.player : null;
+    const p = state?.positions, v = state?.protagonist;
+    const at = p && typeof v === 'string' && v && typeof p[v] === 'string' && p[v] ? p[v] : null;
     return at ?? (typeof state?.location === 'string' && state.location ? state.location : null);
 };
 
@@ -68,8 +69,8 @@ const firstSentence = t => String(t ?? '').trim().split(/(?<=[.!?])\s/)[0].slice
 /**
  * The play-mode graph. Only discovered places: rooms stood in (full detail and exits) and rooms seen
  * (name, area and a one-line summary; never their exits). An exit that does not reveal where it leads is a
- * stub node carrying only its label. state: {location, positions?: {player}, stood[], seen[], doors_open[]}; rooms: address -> known room.
- * The party marker (`here`) is the player. `location` is that address when `positions` is absent.
+ * stub node carrying only its label. state: {location, protagonist?, positions?: {[castId]: address}, stood[], seen[], doors_open[]}; rooms: address -> known room.
+ * The party marker (`here`) is the controlled character. `location` is that address when `positions` is absent.
  * An exit pair is one line: a hidden or obscured side whose other side is in a room stood in (the player has been
  * to its destination) joins that room instead of becoming a stub. With mark (the editor and pick mode) a revealed
  * hidden or obscured side carries obscured: true, drawn as a "?" on that end.

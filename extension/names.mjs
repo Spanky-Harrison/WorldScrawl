@@ -7,7 +7,6 @@
 import { npc } from './shared.mjs';
 
 const { nameIn, normName } = npc;
-export const PLAYER = 'player';
 
 // The wiring scene.mjs gives the portal: the chat's Reveal names switch, the handle salt (the chat), the map's
 // place names (left untouched by masking: "Hesk's Room" is a place, not a person), and the cast as it is now (people).
@@ -17,18 +16,20 @@ let wiring = { reveal: () => false, salt: () => '', places: () => [], people: ()
 export function configureNames(w = {}) { wiring = { ...wiring, ...w }; }
 const safe = (f, d) => { try { return f() ?? d; } catch { return d; } };
 export const revealNames = () => !!safe(wiring.reveal, false);
+/** P1b-2: the cast id of the character the player controls (V), or null. Knowledge and relations default to them. */
+export const selfId = () => safe(wiring.self, null);
 
 // M4b: known-ness is relations.<who>.knows on the one relation record.
-const relOf = (n, who = PLAYER) => n?.relations?.[who]?.knows ?? { state: 'unmet', at: null, by: '' };
+const relOf = (n, who = selfId()) => n?.relations?.[who]?.knows ?? { state: 'unmet', at: null, by: '' };
 
 /**
  * Whether actor `who` (the player unless given) knows person n's name, and why. Known when Reveal names is on, when
  * their relationship record says 'named' (an npc_name stamp, [remember], or the player's /ws-know edit), or when the
  * card has no unknownAs (nothing else to call them).
  */
-export function knows(n, who = PLAYER) {
+export function knows(n, who = selfId()) {
     if (revealNames()) return { known: true, reason: 'known: Reveal names is on' };
-    if (who === PLAYER && n?.id && n.id === safe(wiring.self, null)) return { known: true, reason: 'known: the character the player controls' };
+    if (n?.id && n.id === who) return { known: true, reason: 'known: the character the player controls' };
     const r = relOf(n, who);
     if (r.state === 'named') return { known: true, reason: `known: ${r.by}` };
     if (!n?.unknownAs) return { known: true, reason: 'known: no unknownAs on the card' };

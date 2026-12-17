@@ -1,67 +1,60 @@
-// Per-actor positions. There is no stored party: a party is the player plus whoever is following them.
-// The player is the default actor ("player"). Nobody follows yet.
+// Per-actor positions, keyed by cast id. There is no stored party: a party is the character the player controls (V, from the
+// ws_control pick: control.mjs viewpointAt) plus whoever is following them. There is no default actor: callers pass V.
 //
-// A location stamp (message.extra.worldscrawl_location) is either:
-//   a string address  — the player's position (every chat saved before per-actor positions, and still what we
-//                       write when only the player moved), or
-//   { actorId: address } — the actors that stamp moved. Actors not mentioned keep their earlier position.
-// Reading a string as the player is permanent. positionsAt is a per-chat memo of a full replay of those stamps,
-// the same idea as clockAt: a changed stamp rebuilds from there, and the memo must match the replay.
+// A location stamp (message.extra.worldscrawl_location) is { castId: address }: the actors that stamp moved. Actors not
+// mentioned keep their earlier position. Fresh chats only: anything else (a bare string) is not a stamp. positionsAt is a
+// per-chat memo of a full replay of those stamps, the same idea as clockAt: a changed stamp rebuilds from there, and the
+// memo must match the replay.
 
-export const PLAYER = 'player';
 export const LOC_KEY = 'worldscrawl_location';
 
 const isAddr = v => typeof v === 'string' && v.length > 0;
+const isId = v => typeof v === 'string' && v.length > 0;
 
-/** Actor ids following the player. None yet: following will be stamps, not a stored party. */
-export function followers() { return []; }
-
-/** The party, in order: the player, then whoever is following them. */
-export function partyIds() { return [PLAYER, ...followers()]; }
-
-/**
- * One message's location stamp as {actorId: address}, or null when it isn't one.
- * A string is the player's position.
- */
+/** One message's location stamp as {actorId: address}, or null when it isn't one. */
 export function readPositions(stamp) {
-    if (isAddr(stamp)) return { [PLAYER]: stamp };
     if (stamp !== null && typeof stamp === 'object' && !Array.isArray(stamp)) {
         const out = {};
-        for (const [k, v] of Object.entries(stamp)) if (typeof k === 'string' && k && isAddr(v)) out[k] = v;
+        for (const [k, v] of Object.entries(stamp)) if (k && isAddr(v)) out[k] = v;
         return Object.keys(out).length ? out : null;
     }
     return null;
 }
 
-/** The player's address on this stamp, or null. */
-export const playerAddress = stamp => readPositions(stamp)?.[PLAYER] ?? null;
+/** One actor's address on this stamp, or null. */
+export const addressOf = (stamp, actor) => (isId(actor) ? readPositions(stamp)?.[actor] ?? null : null);
 
-/** Addresses the party occupies on this stamp (the player, and followers when they have their own). */
-export function partyAddresses(stamp) {
+/** Addresses the party (the ids given: V, then their followers) occupies on this stamp, without repeats. */
+export function partyAddresses(stamp, party = []) {
     const p = readPositions(stamp);
     if (!p) return [];
     const out = [];
-    for (const id of partyIds()) if (p[id] && !out.includes(p[id])) out.push(p[id]);
+    for (const id of party ?? []) if (isId(id) && p[id] && !out.includes(p[id])) out.push(p[id]);
     return out;
 }
 
-/**
- * Value to store. Player-only stays a string, so a chat that only moves the player is byte-for-byte the old stamp.
- * Any other actor makes it an object. Never a bare string for a non-player: a string is always the player.
- */
+/** Value to store: always an object keyed by actor id (sorted), or null when empty. */
 export function positionStamp(positions) {
-    const entries = Object.entries(positions ?? {}).filter(([k, v]) => typeof k === 'string' && k && isAddr(v));
-    if (entries.length === 1 && entries[0][0] === PLAYER) return entries[0][1];
+    const entries = Object.entries(positions ?? {}).filter(([k, v]) => isId(k) && isAddr(v));
     entries.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
     return entries.length ? Object.fromEntries(entries) : null;
 }
 
-/** Set one actor on an existing stamp. Does not mutate the stamp. Player-only result is a string. */
+/** Set one actor on an existing stamp. Does not mutate the stamp. */
 export function placeStamp(stamp, actor, address) {
     const cur = { ...(readPositions(stamp) ?? {}) };
-    if (typeof actor !== 'string' || !actor) return positionStamp(cur);
+    if (!isId(actor)) return positionStamp(cur);
     if (isAddr(address)) cur[actor] = address;
     else delete cur[actor];
+    return positionStamp(cur);
+}
+
+/** Move one actor's entry on a stamp to another id (a Play-as pick changed before the story starts). Does not mutate. */
+export function rekeyStamp(stamp, from, to) {
+    const cur = { ...(readPositions(stamp) ?? {}) };
+    if (!isId(from) || !isId(to) || from === to || !cur[from]) return positionStamp(cur);
+    cur[to] = cur[from];
+    delete cur[from];
     return positionStamp(cur);
 }
 
@@ -86,7 +79,6 @@ export function replayPositions(chat, index) {
 
 const stampKey = m => {
     const s = m?.extra?.[LOC_KEY];
-    if (typeof s === 'string') return `s:${s}`;
     if (s !== null && typeof s === 'object' && !Array.isArray(s)) return `o:${Object.keys(s).sort().map(k => `${k}=${s[k]}`).join('\0')}`;
     return '';
 };
@@ -95,8 +87,8 @@ const stampKey = m => {
 const posCache = new WeakMap();
 
 /**
- * Positions in effect after message `index` (inclusive): { actorId: { address, index } }.
- * `index` on each entry is the message that last placed that actor. Redirects are the caller's job.
+ * Positions in effect after message index (inclusive): { actorId: { address, index } }.
+ * index on each entry is the message that last placed that actor. Redirects are the caller's job.
  * The memo matches replayPositions; editing a stamp rebuilds from that message on.
  */
 export function positionsAt(chat, index) {
@@ -120,15 +112,17 @@ export function positionsAt(chat, index) {
     return cloneMap(c.maps[end]);
 }
 
-/** One actor's position after message `index`, or null. Defaults to the player. */
-export function positionOf(chat, index, actor = PLAYER) {
+/** One actor's position after message index, or null (also null with no actor: no default). */
+export function positionOf(chat, index, actor) {
+    if (!isId(actor)) return null;
     const hit = positionsAt(chat, index)[actor];
     return hit ? { address: hit.address, index: hit.index } : null;
 }
 
-/** Earlier stamped addresses for one actor before message `before`, newest first, without repeats. */
-export function actorHistory(chat, before, actor = PLAYER) {
+/** Earlier stamped addresses for one actor before message before, newest first, without repeats. */
+export function actorHistory(chat, before, actor) {
     const out = [], end = Math.min(before, chat?.length ?? 0);
+    if (!isId(actor)) return out;
     for (let i = end - 1; i >= 0 && out.length < 200; i--) {
         const a = readPositions(chat[i]?.extra?.[LOC_KEY])?.[actor];
         if (a && !out.includes(a)) out.push(a);

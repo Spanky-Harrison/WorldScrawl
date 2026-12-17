@@ -1,11 +1,11 @@
-import { castName, viewpointAt, viewpointNow } from './control.mjs';
+import { castName, castRecName, viewpointAt, viewpointNow, vPositionOf } from './control.mjs';
 import { appearanceScope, normalizeAppearanceItem } from './npceffects.mjs';
 import { configureOutfit, garmentList } from './outfitdata.mjs';
 // Moved out of index.js unchanged (see docs/CODEMAP.md).
 import { messageActivity } from './activity.mjs';
 import { noticeIdOf, newNoticeId, decisionOf, markDecided, unmarkDecided, once } from './notices.mjs';
 import { render as P, cards as C, npc as Npc } from './shared.mjs';
-import { PLAYER, LOC_KEY, positionOf } from './actors.mjs';
+import { LOC_KEY, positionOf } from './actors.mjs';
 import { authorRecord, freeId, nameIn, normName, resolveSchedulePlace } from './shared.mjs';
 import { protagonistEntry } from './npc.mjs';
 import { attitudeOf, secretIdentityLine, NPC_KEY, NPC_STAMP_V, FOUND_KEY, SUGGEST_AFTER, personPlaces, declinesInScene, focusRules, framesOf, absentAt, npcAt, npcPlayState, npcSlices, npcWhy, narratorView, previewPerson, previewState, tierPreview, unsavedPeople, whoAt, presentAt, readBack, readRememberAnswer, rememberRecord, fileDiff, npcTiers, askedLoreNames, loreAskedNamesPerson,  judgeFound, appearanceFor, redressDue, stampsOn, offMapReport, scheduleAt, flaggedPeople, sceneStartOf, loreFor, addLoreRequest, activeLore, loreRequests, lastsMinutes, lastsText, FACT_NO_END, factHasEnd, comingsAndGoings, parseRelArg, targetIndex, figureOf } from './npc.mjs';
@@ -45,7 +45,7 @@ export function renderTokens(text, { keepGate = false } = {}) {
 /** Where the player stood at message i (for lore scenes; works without a cast). */
 function lorePlayerAt(chat, loc) {
     const end = Math.max(0, (chat?.length ?? 1) - 1);
-    return i => (i >= end && loc?.address ? loc.address : (positionOf(chat, Math.min(Math.max(i, 0), end), PLAYER)?.address || loc?.address || ''));
+    return i => (i >= end && loc?.address ? loc.address : (vPositionOf(chat, Math.min(Math.max(i, 0), end))?.address || loc?.address || ''));
 }
 /** The lore chain entries fed this turn (asked for by flag or [lore] in this scene, at this place). */
 export function fedLore(loc, extra = []) {
@@ -120,7 +120,7 @@ export function leftBehind(chat, id, loc) {
         const now = new Set(presentAt(chat, id, pack.npcs, env).map(p => p.id));
         const before = presentAt(chat, start - 1, pack.npcs, env).filter(p => !now.has(p.id));
         if (!before.length) return [];
-        const fromAddress = positionOf(chat, start - 1, PLAYER)?.address ?? '';
+        const fromAddress = vPositionOf(chat, start - 1)?.address ?? '';
         const move = chat[start]?.extra?.[MOVE_KEY];
         const from = (move?.from === fromAddress && move?.prev_name) || placeName(fromAddress) || fromAddress;
         return before.map(p => ({ id: handleOf(p.id), npcId: p.id, name: shownName(p), label: shownName(p), aliases: [...(p.aliases ?? [])], looks: p.looks || '', unknownAs: p.unknownAs || '', nameKnown: p.known?.known !== false, from, fromAddress }));
@@ -176,7 +176,7 @@ export async function refreshLivePlaces() {
 /** {pc}: the controlled character's real name (P1), else the SillyTavern persona name (the director stub). */
 function pcName() {
     const v = viewpointNow(ctx().chat ?? []);
-    return v ? castName(castPack()?.npcs ?? [], v) : (ctx().name1 || 'the player');
+    return (v ? castRecName(castPack()?.npcs ?? [], v) : '') || ctx().name1 || 'the player';
 }
 function castPack() {
     const base = baseCastPack();
@@ -218,12 +218,15 @@ function npcEnv(chat, loc) {
     const addresses = pack?.places ?? new Set();
     const end = Math.max(0, (chat?.length ?? 1) - 1);
     const exists = a => !!a && addresses.has(a);
-    const rawAt = i => (i >= end && loc?.address ? loc.address : (positionOf(chat, Math.min(Math.max(i, 0), end), PLAYER)?.address || loc?.address || ''));
+    const rawAt = i => (i >= end && loc?.address ? loc.address : (vPositionOf(chat, Math.min(Math.max(i, 0), end))?.address || loc?.address || ''));
+    const playerAt = i => { const raw = rawAt(i); const r = resolveSchedulePlace(raw, { exists, relocate }); return r.ok ? r.address : raw; }; // where V is
     return {
         exists, relocate,
         names: a => pack?.labels?.[a] || (loc?.address === a ? (loc.display_name || loc.name || a) : a),
-        playerAt: i => { const raw = rawAt(i); const r = resolveSchedulePlace(raw, { exists, relocate }); return r.ok ? r.address : raw; },
-        actorAt: (i, id) => positionOf(chat, Math.min(Math.max(i, 0), end), id)?.address || '',
+        playerAt,
+        personName: id => (id && id === viewpointNow(chat ?? []) ? pcName() : castName(pack?.npcs ?? [], id)), // P1b-2: display names for 'with Hesk' / 'Following Hesk'; V without a card is the persona
+        // P1b-2: V's own place is playerAt (the resolved one); anyone else's stamped place is raw.
+        actorAt: (i, id) => (id && id === viewpointAt(chat, Math.min(Math.max(i, 0), end)) ? playerAt(i) : positionOf(chat, Math.min(Math.max(i, 0), end), id)?.address || ''),
         clock: i => npcClock(chat, Math.min(Math.max(i, 0), end)),
         timeAt: clockOf,
         pc: pcName(),
@@ -306,7 +309,7 @@ function lorePersonFor(msg, text) {
 function alongScopeOf(chat, id) {
     const start = turnStartOf(chat, id);
     const before = Math.max(0, start - 1);
-    return [before, { from: positionOf(chat, before, PLAYER)?.address || '' }];
+    return [before, { from: vPositionOf(chat, before)?.address || '' }];
 }
 /** Stubs with lore the narrator may ask for: someone is off in them now, or a request this scene already named them. */
 function loreChain(loc) {
@@ -334,10 +337,16 @@ function matchStubLore(place) {
     if (!key) return null;
     return (castPack()?.elsewhere ?? []).find(s => !s.shadowed && s.lore && (normName(s.name) === key || s.id === key.replace(/ /g, '_') || nameIn(place, s.name))) ?? null; // name-ok: a stub place
 }
+// P1b-2: stamps whose effect is toward someone carry that cast id (who), never a default: the character the player
+// controls at that message (V) is written in here when the caller left it out. npc_create's knownBy likewise.
+const WHO_TYPES = new Set(['npc_name', 'npc_rel', 'npc_disposition', 'npc_bond', 'npc_follow', 'npc_along', 'npc_memory']);
 function addNpcStamp(msg, stamp) {
     msg.extra = msg.extra ?? {};
     const swipe = swipeOf(msg);
     const row = { ...stamp, v: NPC_STAMP_V, swipe }; // D3: the only writer, so every v2 stamp carries the marker
+    const chat = ctx().chat ?? [], at = chat.indexOf(msg), v = viewpointAt(chat, at >= 0 ? at : chat.length - 1);
+    if (v && row.id !== v && WHO_TYPES.has(row.type) && !row.who) row.who = v;
+    if (v && row.type === 'npc_create' && !row.knownBy) row.knownBy = v;
     if (!row.identity) {
         const owner = row.owner || `o_${Math.random().toString(36).slice(2, 10)}`;
         row.owner = owner;
@@ -385,7 +394,7 @@ async function learnName(msg, { target, heard = '', source = 'bracket' } = {}) {
     const swipe = swipeOf(msg);
     msg.extra = msg.extra ?? {};
     msg.extra[NPC_KEY] = (msg.extra[NPC_KEY] ?? []).filter(s => !(s?.type === 'npc_name' && s.source === source && (s.swipe ?? 0) === swipe && s.id === person.id));
-    addNpcStamp(msg, { type: 'npc_name', id: person.id, who: PLAYER, source, ...(j.ok ? {} : { override: j.reason }) });
+    addNpcStamp(msg, { type: 'npc_name', id: person.id, source, ...(j.ok ? {} : { override: j.reason }) });
     return { ok: true, reason: j.ok ? j.reason : `player override: ${j.reason}`, id: person.id, name: person.name }; // name-ok: result for the inspector
 }
 /** The source of a name the player's own line used (learnSaidNames). */
@@ -437,7 +446,7 @@ async function setRelOn(msg, arg) {
     const hit = resolveAt(chat, id, name, folded);
     const n = hit.person;
     if (!n) return { ok: false, reason: hit.tie.length ? whichOne(hit.scope, hit.tie) : `No saved person is called ${name}.` };
-    addNpcStamp(msg, { type: 'npc_rel', id: n.id, who: PLAYER, state });
+    addNpcStamp(msg, { type: 'npc_rel', id: n.id, state });
     syncSwipeExtra(msg);
     await ctx().saveChat?.();
     return { ok: true, name: n.name, state }; // name-ok: result for the inspector
@@ -637,7 +646,7 @@ async function askWho(loc, said, present) {
     await ensurePrompts();
     const opts = [...present.map(p => ({ key: handleOf(p.id), label: shownName(p) })), { key: 'nobody', label: P('npc.who_nobody') }];
     const v = viewpointNow(ctx().chat ?? []);
-    const prompt = P('npc.who', { pc: v ? castName(castPack()?.npcs ?? [], v) : P('npc.who_no_pc'), place: displayName(loc), said: String(said ?? '').slice(0, 800), options: optionLines(opts) });
+    const prompt = P('npc.who', { pc: (v ? castRecName(castPack()?.npcs ?? [], v) : '') || P('npc.who_no_pc'), place: displayName(loc), said: String(said ?? '').slice(0, 800), options: optionLines(opts) });
     const hit = await askValid('who', prompt, pickKey(opts));
     return hit?.key && hit.key !== 'nobody' ? present.find(p => handleOf(p.id) === hit.key)?.id ?? null : null;
 }
@@ -680,7 +689,7 @@ async function prepareNpcs(userMsg) {
         for (const p of present) {
             if (attitudeOf(p).value !== 'unknown') continue;
             const value = await askDisposition(p, said);
-            addNpcStamp(userMsg, { type: 'npc_disposition', id: p.id, who: PLAYER, value, reason: value === 'indifferent' ? 'No strong impression.' : '', ...(DRAMATIC_RE.test(said) ? { dramatic: true } : {}) });
+            addNpcStamp(userMsg, { type: 'npc_disposition', id: p.id, value, reason: value === 'indifferent' ? 'No strong impression.' : '', ...(DRAMATIC_RE.test(said) ? { dramatic: true } : {}) });
         }
         present = presentAt(chat, index, pack.npcs, env);
         const rules = focusRules(said, present);
@@ -915,10 +924,10 @@ async function keepRememberNow(c, msg, card, id, edited) {
     const taken = new Set(knownNpcNames(chat));
     const newId = freeId(got.name, taken);
     addNpcStamp(msg, { type: 'npc_create', id: newId, record: rememberRecord(got) });
-    if (got.disposition) addNpcStamp(msg, { type: 'npc_disposition', id: newId, who: PLAYER, value: got.disposition.value, reason: got.disposition.reason ?? '', dramatic: true });
+    if (got.disposition) addNpcStamp(msg, { type: 'npc_disposition', id: newId, value: got.disposition.value, reason: got.disposition.reason ?? '', dramatic: true });
     // No attitude in the answer: the first-meeting rule (unknown becomes indifferent, "just met"), so the next reply does
     // not ask a first-attitude question for someone the player has already met.
-    else addNpcStamp(msg, { type: 'npc_disposition', id: newId, who: PLAYER, value: 'indifferent', reason: 'just met' });
+    else addNpcStamp(msg, { type: 'npc_disposition', id: newId, value: 'indifferent', reason: 'just met' });
     // What they already remember from the story: the same npc_memory note the tracker writes (editable and deletable as one).
     for (const note of (got.memory ?? []).slice(0, Npc.MEMORY_CAP)) addNpcStamp(msg, { type: 'npc_memory', id: newId, note });
     if (pick) {
@@ -949,7 +958,7 @@ async function discardRemember(id) {
 /** Unsaved people the narrator flagged ([ws_flag: npc | Name]) in the scene holding message `id`, most recent first, with counts. */
 export function flaggedInScene(chat, id) {
     if (id < 0 || !chat?.length) return [];
-    const at = i => positionOf(chat, i, PLAYER)?.address || '';
+    const at = i => vPositionOf(chat, i)?.address || '';
     const declined = declinesInScene(chat, id, at);
     return flaggedPeople(chat, sceneStartOf(chat, id, at), id, { known: knownNpcNames(chat), declined: [...declined], threshold: SUGGEST_AFTER });
 }
@@ -1103,10 +1112,10 @@ function toolNpcStamp(args = {}) {
         return { type: 'npc_fact', id, field: 'fact', text: String(args.text) };
     }
     if (action === 'memory') return args.text ? { type: 'npc_memory', id, note: String(args.text) } : null;
-    if (action === 'disposition') return { type: 'npc_disposition', id, who: PLAYER, value: args.value, reason: String(args.reason ?? args.text ?? ''), ...(args.dramatic === true ? { dramatic: true } : {}) };
+    if (action === 'disposition') return { type: 'npc_disposition', id, value: args.value, reason: String(args.reason ?? args.text ?? ''), ...(args.dramatic === true ? { dramatic: true } : {}) };
     if (action === 'leave') return { type: 'npc_leave', id };
     if (action === 'staying') return { type: 'npc_staying', id, elapsed: chatElapsed() };
-    if (action === 'follow') return { type: 'npc_follow', id, who: PLAYER };
+    if (action === 'follow') return { type: 'npc_follow', id };
     if (action === 'stay') return { type: 'npc_stay', id };
     if (action === 'came_along') return { type: 'npc_along', id };
     if (action === 'outfit' && args.item != null) {
