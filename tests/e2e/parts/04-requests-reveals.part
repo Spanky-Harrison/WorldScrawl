@@ -270,16 +270,19 @@
     await page.evaluate(() => { document.getElementById('worldscrawl_save_name').value = 'My Riverton'; });
     await page.evaluate(() => document.getElementById('worldscrawl_save').click()); await settle(2000);
     const mr = (await worldsNow()).find(w => w.name === 'My Riverton');
-    // P1b-2: a saved world has no cast folder (saving copies the map, not the cast), so the E2E protagonist is copied in by hand
-    // for the new chat below (a story needs a pick).
-    { const fs = await import('node:fs'); fs.mkdirSync(`${E2E_TMP}/ws-worlds/${mr.id}/cast`, { recursive: true }); fs.copyFileSync(`${E2E_TMP}/ws-worlds/riverton/cast/pc.json`, `${E2E_TMP}/ws-worlds/${mr.id}/cast/pc.json`); }
+    // P1b-2/P1c: a saved world has no cast folder (saving copies the map, not the cast); the new chat below plays the persona,
+    // whose card "Play as my persona" makes there (footer.mjs playAsPersona, the Start popup's handler).
+    check('P1c: the saved world has no cast folder yet', !(await import('node:fs')).existsSync(`${E2E_TMP}/ws-worlds/${mr?.id}/cast`));
     const room = async a => (await (await stFetch(`/location/${encodeURIComponent(a)}?world=${mr?.id}`)).json()).exits.map(e => e.direction + '>' + e.to);
     check('repro: saved world files have both dug exits', !!mr && (await room('riverton:secret_tunnel/tunnel')).includes('passage>riverton:drowned_rat/common_room') && (await room('riverton:drowned_rat/common_room')).includes('passage>riverton:secret_tunnel/tunnel'), JSON.stringify(mr));
     await page.evaluate(id => { const s = document.getElementById('worldscrawl_world'); s.value = id; s.dispatchEvent(new Event('change')); }, mr?.id);
     check('repro: picker selected the saved world', await page.evaluate(id => SillyTavern.getContext().extensionSettings.worldscrawl.world === id, mr?.id));
     apiUrls.length = 0;
     await page.evaluate(async () => { const s = await import('/script.js'); await s.doNewChat(); });
-    await settle(1500); await playAs();
+    await settle(1500);
+    const pz = await page.evaluate(async () => { const f = await import('/scripts/extensions/third-party/WorldScrawl/footer.mjs'); const r = await f.playAsPersona(); const c = SillyTavern.getContext(); return { ok: r?.ok, ctl: (c.chat[0]?.extra?.worldscrawl_npc ?? []).find(s => s?.type === 'ws_control')?.control, n: c.chat.length }; });
+    { const fs = await import('node:fs'), f = `${E2E_TMP}/ws-worlds/${mr?.id}/cast/pc.json`, made = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : null;
+        check('P1c: Play as my persona on a saved world with no cast folder makes cast/pc.json there and picks it before any message', pz.ok && pz.ctl === 'pc' && pz.n === 1 && made?.id === 'pc' && made?.name === 'User', JSON.stringify({ pz, made })); }
     await settle(4000);
     const nc = await page.evaluate(() => { const ch = SillyTavern.getContext().chat; return { n: ch.length, w: ch[0]?.extra?.worldscrawl_world, loc: ch[0]?.extra?.worldscrawl_location?.pc }; });
     check('repro: new chat stamped with the picked world', nc.w?.id === mr?.id && nc.loc === 'riverton:drowned_rat/common_room', JSON.stringify(nc));

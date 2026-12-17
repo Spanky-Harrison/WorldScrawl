@@ -577,6 +577,22 @@
     await pbConfirm();
     const pb4 = await pbRaw('name:Pia Plain');
     check('P1b R1: unticking Playable and saving writes no playable', pb4 !== null && !('playable' in pb4), JSON.stringify([pb4?.id, pb4?.playable]));
+    // P1c (Ast's P1b-2 RISK): the Cast pane's fields toward V are named after V; with no V (here: WorldScrawl off in the chat, so
+    // the map state has no protagonist) they are hidden, since recordFromForm has no row to write them to.
+    const p1cFields = async () => {
+        await cw.reload(); await cw.waitForSelector('#castToggle', { timeout: 15000 }).catch(() => {});
+        await page.evaluate(async () => (await import('/scripts/extensions/third-party/WorldScrawl/index.js')).broadcastMapState()); await cw.waitForTimeout(1500);
+        await cw.locator('#castToggle').click();
+        await cw.waitForSelector('.castpanel .cast-new', { timeout: 10000 }).catch(() => {});
+        await cw.locator('.cast-new').click(); await cw.waitForTimeout(500);
+        return cw.evaluate(() => Object.fromEntries([...document.querySelectorAll('.castform .cf-row')].map(r => [r.dataset.field, r.querySelector('.pf-label')?.textContent ?? ''])));
+    };
+    const p1cOn = await p1cFields();
+    check('P1c: with a pick the Cast pane names the fields after V ("Starts toward User", "Because", "Bond with User")', /^Starts toward User/.test(p1cOn.disposition ?? '') && /^Because/.test(p1cOn.reason ?? '') && /^Bond with User/.test(p1cOn.playerBond ?? ''), JSON.stringify([p1cOn.disposition, p1cOn.reason, p1cOn.playerBond]));
+    await page.evaluate(() => SillyTavern.getContext().executeSlashCommandsWithOptions('/ws-off')); await settle(1000);
+    const p1cOff = await p1cFields();
+    check('P1c: with no V the Cast pane hides "Starts toward", "Because" and "Bond with" (nothing is silently dropped)', 'name' in p1cOff && !('disposition' in p1cOff) && !('reason' in p1cOff) && !('playerBond' in p1cOff), JSON.stringify(Object.keys(p1cOff)));
+    await page.evaluate(() => SillyTavern.getContext().executeSlashCommandsWithOptions('/ws-on')); await settle(1000);
     await cw.screenshot({ path: '/tmp/ws-e2e-cast.png' });
     await cw.close();
     await page.evaluate(() => { SillyTavern.getContext().extensionSettings.worldscrawl.world = ''; });

@@ -146,12 +146,24 @@
     await settle(3000);
     const g0 = await page.evaluate(() => ({ btn: document.querySelectorAll('#chat .mes[mesid="0"] .worldscrawl_start_button').length, txt: document.querySelector('#chat .mes[mesid="0"] .mes_text').textContent, mes: SillyTavern.getContext().chat[0].mes }));
     check('[ws-start] renders a Start your adventure button, marker hidden, stored text untouched', g0.btn === 1 && !g0.txt.includes('[ws-start]') && g0.txt.includes('Start your adventure') && g0.mes === 'Welcome, traveler. [ws-start]', JSON.stringify(g0));
-    // P1b-2: no pick, no story: Start refuses with a toast and sends nothing; then the E2E protagonist is picked in the greeting.
+    // P1c: with no pick, Start asks "Who are you playing?": the cast (not the persona card pc itself), "Play as my persona (User)",
+    // Cancel; no Director. Cancel, Escape and a click outside send nothing and leave the button.
     const rN = (await reqsOf('all')).length;
+    const whoNow = () => page.evaluate(() => { const b = document.querySelector('.worldscrawl_who'); return b ? { title: b.querySelector('h3')?.textContent, picks: [...b.querySelectorAll('.worldscrawl_who_pick')].map(x => [x.dataset.id, x.textContent]), persona: b.querySelector('.worldscrawl_who_persona')?.textContent, cancel: !!b.querySelector('.worldscrawl_who_cancel'), all: b.textContent } : null; });
     await page.click('#chat .worldscrawl_start_button');
-    await settle(1500);
-    const np = await page.evaluate(() => ({ n: SillyTavern.getContext().chat.length, toast: [...document.querySelectorAll('#toast-container .toast')].map(t => t.textContent).join(' | ') }));
-    check('P1b-2: with no pick the Start button sends nothing and says to pick who you play', np.n === 1 && (await reqsOf('all')).length === rN && /Pick who you play/.test(np.toast), JSON.stringify(np));
+    await settle(800);
+    const w0 = await whoNow();
+    check('P1c: Start with no pick opens "Who are you playing?": the cast characters, Play as my persona (User), Cancel; no Director, no pc row', w0 && w0.title === 'Who are you playing?' && w0.picks.some(([id, t]) => id === 'hesk' && t === 'Hesk') && !w0.picks.some(([id]) => id === 'pc') && w0.persona === 'Play as my persona (User)' && w0.cancel && !/Director/.test(w0.all), JSON.stringify(w0));
+    await page.click('.worldscrawl_who_cancel');
+    await settle(1200);
+    const np = await page.evaluate(() => ({ n: SillyTavern.getContext().chat.length, pick: (SillyTavern.getContext().chat[0].extra?.worldscrawl_npc ?? []).some(s => s?.type === 'ws_control'), pop: document.querySelectorAll('.worldscrawl_who').length, btn: document.querySelectorAll('#chat .worldscrawl_start_button').length }));
+    check('P1c: Cancel sends nothing, picks nobody, closes the popup and leaves the Start button', np.n === 1 && !np.pick && np.pop === 0 && np.btn === 1 && (await reqsOf('all')).length === rN, JSON.stringify(np));
+    await page.click('#chat .worldscrawl_start_button'); await settle(800);
+    await page.keyboard.press('Escape'); await settle(800);
+    await page.click('#chat .worldscrawl_start_button'); await settle(800);
+    await page.mouse.click(5, 5); await settle(1200);
+    const np2 = await page.evaluate(() => ({ n: SillyTavern.getContext().chat.length, pop: document.querySelectorAll('.worldscrawl_who').length, btn: document.querySelectorAll('#chat .worldscrawl_start_button').length }));
+    check('P1c: Escape and a click outside close it the same way: nothing sent', np2.n === 1 && np2.pop === 0 && np2.btn === 1 && (await reqsOf('all')).length === rN, JSON.stringify(np2));
     await page.selectOption('#chat .worldscrawl_play_as_select', 'pc');
     await settle(1500);
     const sp = await page.evaluate(() => SillyTavern.getContext().chat[0].extra?.worldscrawl_location ?? null);
@@ -203,6 +215,41 @@
     await settle(1000);
     const pa2 = await page.evaluate(() => { const c = SillyTavern.getContext(), m = c.chat[0]; return { n: c.chat.length, sid: m.swipe_id, mes: m.mes, stamps: m?.extra?.worldscrawl_npc, sel: document.querySelector('#chat .worldscrawl_play_as_select')?.value, btn: document.querySelectorAll('#chat .worldscrawl_start_button').length }; });
     check('P1a R1: after picking, the greeting still swipes to its alternate, and the pick stays', pa2.n === 1 && pa2.sid === 1 && pa2.mes === 'Welcome back, traveler. [ws-start]' && JSON.stringify(pa2.stamps) === JSON.stringify([{ v: 2, type: 'ws_control', control: 'hesk', swipe: null }]) && pa2.sel === 'hesk' && pa2.btn === 1, JSON.stringify(pa2));
+    // P1c: the popup's two picks, each on a fresh [ws-start] chat. A cast character: picked, then "I look around" is sent.
+    const freshStart = async () => {
+        await page.evaluate(async () => { const c = SillyTavern.getContext(); await c.executeSlashCommandsWithOptions('/newchat'); });
+        await settle(3000);
+        await page.evaluate(async () => { const c = SillyTavern.getContext(); c.chat[0].mes = 'Welcome, traveler. [ws-start]'; if (c.chat[0].swipes) c.chat[0].swipes[c.chat[0].swipe_id ?? 0] = c.chat[0].mes; await c.saveChat(); await c.reloadCurrentChat(); });
+        await settle(3000);
+    };
+    const startTurn = async () => { for (let i = 0; i < 40 && (await page.evaluate(() => SillyTavern.getContext().chat.length)) < 3; i++) await settle(500); await page.waitForFunction(() => !jQuery('#mes_stop').is(':visible'), null, { timeout: 30000 }); await settle(2000); expected = (await reqsNow()).length; };
+    await freshStart();
+    const rC = (await reqsNow()).length;
+    await queue([{ content: 'stay' }, { content: 'You look around the tavern.' }, { content: 'You look around the tavern.' }]);
+    await page.click('#chat .worldscrawl_start_button'); await settle(800);
+    await page.click('.worldscrawl_who_pick[data-id="hesk"]');
+    await startTurn();
+    const cp = await page.evaluate(() => { const c = SillyTavern.getContext(); return { ctl: (c.chat[0].extra?.worldscrawl_npc ?? []).find(s => s?.type === 'ws_control')?.control, u: c.chat[1]?.is_user && c.chat[1].mes, pop: document.querySelectorAll('.worldscrawl_who').length }; });
+    check('P1c: picking a cast character in the popup picks them on the greeting, then sends "I look around"', cp.ctl === 'hesk' && cp.u === 'I look around' && cp.pop === 0 && (await reqsNow()).length > rC, JSON.stringify(cp));
+    // The persona: its cast card is made (here: the scratch Riverton's pc.json is removed first), picked, THEN "I look around".
+    { const fs = await import('node:fs');
+        const pcPath = `${E2E_TMP}/ws-worlds/riverton/cast/pc.json`, pcOrig = JSON.parse(fs.readFileSync(pcPath, 'utf8'));
+        fs.rmSync(pcPath);
+        await page.evaluate(async () => { const b = '/scripts/extensions/third-party/WorldScrawl/', d = await import(b + 'doors.mjs'), k = await import(b + 'clock.mjs'); k.rememberWorlds((await d.api('/worlds')).body); });
+        await freshStart();
+        const rP = (await reqsNow()).length;
+        await queue([{ content: 'stay' }, { content: 'You look around the tavern.' }, { content: 'You look around the tavern.' }]);
+        await page.click('#chat .worldscrawl_start_button'); await settle(800);
+        await page.click('.worldscrawl_who_persona');
+        await startTurn();
+        const made = fs.existsSync(pcPath) ? JSON.parse(fs.readFileSync(pcPath, 'utf8')) : null;
+        const pp = await page.evaluate(() => { const c = SillyTavern.getContext(); return { ctl: (c.chat[0].extra?.worldscrawl_npc ?? []).find(s => s?.type === 'ws_control')?.control, u: c.chat[1]?.is_user && c.chat[1].mes, n: c.chat.filter(m => m.is_user).length }; });
+        check('P1c: Play as my persona makes the playable pc card from the persona (User), picks it, then sends "I look around"', made?.id === 'pc' && made?.name === 'User' && made?.playable === true && pp.ctl === 'pc' && pp.u === 'I look around' && pp.n === 1 && (await reqsNow()).length > rP, JSON.stringify({ made, pp }));
+        // put the scratch protagonist back as it was (through the real save route), so later parts read the same cast
+        await page.evaluate(async orig => { const b = '/scripts/extensions/third-party/WorldScrawl/', d = await import(b + 'doors.mjs'), k = await import(b + 'clock.mjs'); await d.api('/cast/save', { method: 'POST', body: JSON.stringify({ npc: orig, original: 'pc', original_file: 'pc.json' }) }); k.rememberWorlds((await d.api('/worlds')).body); }, pcOrig);
+        await settle(500);
+        check('P1c: the scratch pc card is restored', JSON.stringify(JSON.parse(fs.readFileSync(pcPath, 'utf8'))) === JSON.stringify(pcOrig));
+    }
     await page.evaluate(async () => { const c = SillyTavern.getContext(); await c.executeSlashCommandsWithOptions('/newchat'); });
     await settle(3000);
     await page.evaluate(async () => { const c = SillyTavern.getContext(); c.chat[0].mes = 'Welcome, traveler. [ws-start]'; if (c.chat[0].swipes) c.chat[0].swipes[c.chat[0].swipe_id ?? 0] = c.chat[0].mes; await c.saveChat(); await c.reloadCurrentChat(); });
