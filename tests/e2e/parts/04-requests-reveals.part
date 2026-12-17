@@ -284,7 +284,7 @@
     { const fs = await import('node:fs'), f = `${E2E_TMP}/ws-worlds/${mr?.id}/cast/user.json`, made = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : null;
         check('P1c: Play as my persona on a saved world with no cast folder makes cast/user.json there and picks it before any message', pz.ok && pz.ctl === 'user' && pz.n === 1 && made?.id === 'user' && made?.name === 'User', JSON.stringify({ pz, made })); }
     await settle(4000);
-    const nc = await page.evaluate(() => { const ch = SillyTavern.getContext().chat; return { n: ch.length, w: ch[0]?.extra?.worldscrawl_world, loc: ch[0]?.extra?.worldscrawl_location?.pc }; });
+    const nc = await page.evaluate(() => { const ch = SillyTavern.getContext().chat; return { n: ch.length, w: ch[0]?.extra?.worldscrawl_world, loc: ch[0]?.extra?.worldscrawl_location?.user }; });
     check('repro: new chat stamped with the picked world', nc.w?.id === mr?.id && nc.loc === 'riverton:drowned_rat/common_room', JSON.stringify(nc));
     check('repro: new chat requests use that world', apiUrls.some(u => u.includes(`world=${mr?.id}`)), JSON.stringify(apiUrls.slice(0, 8)));
     check('repro: cache keys include the world id', await page.evaluate(async id => { const m = await import('/scripts/extensions/third-party/WorldScrawl/index.js'); return m.cacheKeys().every(k => k.includes('|')) && m.cacheKeys().some(k => k.startsWith(id + '|')); }, mr?.id));
