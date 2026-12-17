@@ -41,7 +41,7 @@
         await page.waitForFunction(() => !jQuery('#mes_stop').is(':visible'), null, { timeout: 30000 });
         await settle(2000);
     };
-    const stored = () => page.evaluate(() => { const ch = SillyTavern.getContext().chat; for (let i = ch.length - 1; i >= 0; i--) if (ch[i]?.extra?.worldscrawl_location?.pc) return ch[i].extra.worldscrawl_location.pc; return null; });
+    const stored = () => page.evaluate(() => { const ch = SillyTavern.getContext().chat; const v = (ch[0]?.extra?.worldscrawl_npc ?? []).find(s => s?.type === 'ws_control')?.control ?? 'pc'; for (let i = ch.length - 1; i >= 0; i--) if (ch[i]?.extra?.worldscrawl_location?.[v]) return ch[i].extra.worldscrawl_location[v]; return null; }); // P1c R2: keyed by the picked character (the persona card is no longer pc)
 
     await queue([{ tool_calls: [{ name: 'ws_look' }] }, { content: 'You are in the tavern.' }]);
     await send('Where am I?');
