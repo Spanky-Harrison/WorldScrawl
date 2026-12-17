@@ -512,7 +512,15 @@ By default the model never touches the map:
 
 ## For card authors: "Start your adventure"
 
-Put `[ws-start]` anywhere in a character's greeting (or alternate greetings). WorldScrawl shows a **Start your adventure** button there instead of the marker; clicking it sends "I look around" as your first message, so the model only runs when you choose to start. The greeting's stored text isn't changed, and the button disappears once the chat has more than the greeting.
+Put `[ws-start]` anywhere in a character's greeting (or alternate greetings). WorldScrawl shows a **Start your adventure** button there instead of the marker, so the model only runs when you choose to start. The greeting's stored text isn't changed, and the button disappears once the chat has more than the greeting.
+
+Clicking it asks **Who are you playing?**:
+
+- The world's cast characters (those marked `playable: true` first). Picking one makes it the character you play (the same pick as *Play as* under the greeting), then sends "I look around" as your first message.
+- **Play as my persona (<name>)**. WorldScrawl makes a playable cast card for your SillyTavern persona in the chat's world (`cast/pc.json`, id `pc`): the persona's name, its description's first sentence as the gist, and the description sentence by sentence as facts. Then it picks that card and sends "I look around". If the world already has a `pc` card, it is reused and its name, gist and facts are refreshed from the persona; everything else in it (relations, looks, schedule) is kept. A saved world with no cast folder gets one.
+- **Cancel** (or Escape, or a click outside) sends nothing and leaves the button.
+
+If you already picked someone with *Play as*, the button sends "I look around" straight away. Director mode is coming later.
 
 **Debug switches** (per chat, saved in the chat's metadata; checked whenever they are used, so nothing is stamped and turning one off is exactly the state before):
 
