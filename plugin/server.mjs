@@ -380,8 +380,9 @@ export function createServer({ worldDir = null, worldsDir = null, env = process.
             worlds.set(lw.id, fresh);
             return { ok: true, id: wrote.id, file: wrote.file, record: wrote.record, warnings: wrote.warnings ?? [], map_version: fresh.version };
         },
-        // P1c: "Play as my persona" (the Start button's popup): create or refresh the persona's cast card, id pc, from the
-        // SillyTavern persona's name and description. A saved world with no cast folder gets one.
+        // P1c: "Play as my persona" (the Start button's popup): the persona's cast card, whose id is the persona's name slugged,
+        // from the SillyTavern persona's name and description. An existing card with that id is returned untouched, never edited.
+        // A saved world with no cast folder gets one.
         'POST /cast/persona': ({ q, body }) => {
             needBody(body);
             const lw = get_world(q('world'));
