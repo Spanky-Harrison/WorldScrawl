@@ -33,6 +33,25 @@ test('there is no PLAYER actor and no party helpers in actors.mjs; a bare string
     assert.deepEqual(actorHistory(chat, 2, 'pc'), ['inn/yard']);
 });
 
+test('P1b-2: an actor that is not a non-empty string id places nobody and has no history, even when its text matches a key', () => {
+    // Object lookup turns a non-string key into text: ['pc'] becomes "pc", null becomes "null", undefined becomes "undefined".
+    const chat = [{ extra: { worldscrawl_location: { pc: 'inn/yard', null: 'gate', undefined: 'square' } } }, { extra: {} }];
+    assert.deepEqual(positionOf(chat, 1, 'pc'), { address: 'inn/yard', index: 0 });
+    for (const bad of [['pc'], null, undefined, new String('pc'), 0, {}]) {
+        assert.equal(positionOf(chat, 1, bad), null, `positionOf with actor ${JSON.stringify(bad) ?? 'undefined'}`);
+        assert.deepEqual(actorHistory(chat, 2, bad), [], `actorHistory with actor ${JSON.stringify(bad) ?? 'undefined'}`);
+    }
+    assert.deepEqual(actorHistory(chat, 2, 'null'), ['gate']);
+});
+
+test('P1b-2: a stamp entry with an empty key names nobody', () => {
+    assert.deepEqual(readPositions({ '': 'inn/yard', pc: 'inn/taproom' }), { pc: 'inn/taproom' });
+    assert.equal(readPositions({ '': 'inn/yard' }), null);
+    const chat = [{ extra: { worldscrawl_location: { '': 'inn/yard' } } }];
+    assert.deepEqual(positionsAt(chat, 0), {});
+    assert.deepEqual(replayPositions(chat, 0), {});
+});
+
 test('addressOf, partyAddresses, positionStamp, placeStamp and rekeyStamp', () => {
     assert.equal(addressOf({ pc: 'a', guard: 'b' }, 'guard'), 'b');
     assert.equal(addressOf({ pc: 'a' }, 'guard'), null);
