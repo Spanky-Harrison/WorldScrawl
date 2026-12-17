@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { client, copytree, RIVERTON, tmpPath } from './helpers.mjs';
+import { client, copytree, RIVERTON, tmpPath, pickPc } from './helpers.mjs';
 import { hesk, v2 } from './fixtures/hesk.v2.mjs';
 import { makeDoc } from './fakedom.mjs';
 
@@ -215,7 +215,7 @@ test('a card proposed in a chat that came from such a file previews with the imp
     c.chat = [bot([...TEMP()]), wait(5 * 60)];
     assert.equal((await scene.exportNpc('hesk', { update: true, includeEffects: true }))?.ok, true);
     const fresh = [bot([])];
-    c.chat = fresh;
+    c.chat = pickPc(fresh);
     await applyTrackerResult(0, { place: null, wait: null, people: [{ id: 'hesk', action: 'appearance', op: 'set', target: 'appearance.notes', text: 'She has grown stooped and grey.' }] });
     const o = (fresh[0].extra[NPC_KEY] ?? []).find(x => x.type === 'npc_appearance' && x.candidate);
     assert.ok(o?.candidate?.livePreview, JSON.stringify(o?.candidate));

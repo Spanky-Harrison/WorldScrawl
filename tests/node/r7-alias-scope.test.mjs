@@ -8,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { RIVERTON, TAVERN, SQUARE, copytree, tmpPath, write, clientDir, isTrackerCall } from './helpers.mjs';
+import { RIVERTON, TAVERN, SQUARE, copytree, tmpPath, write, clientDir, isTrackerCall, pickPc } from './helpers.mjs';
 import { makeDoc } from './fakedom.mjs';
 
 globalThis.getComputedStyle = () => ({ getPropertyValue: () => '' });
@@ -81,7 +81,7 @@ function boot({ cards = [BRAN(), TOBIN()], here = SQUARE, tracker = { place: nul
     };
     globalThis.toastr = { info() {}, success() {}, warning() {}, error() {} };
     Object.assign(ext.settings(), { flagNpcs: true, flagTags: true, autoKeep: false, autoKeepWaits: true, moveMode: 'buttons' });
-    c.chat = [{ is_user: false, mes: 'The street is busy.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_world: { id: 'riverton', name: 'Riverton' }, worldscrawl_location: here } }];
+    c.chat = pickPc([{ is_user: false, mes: 'The street is busy.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_world: { id: 'riverton', name: 'Riverton' }, worldscrawl_location: { pc: here } } }]);
     return { c, seen };
 }
 const say = (c, text) => { c.chat.push({ is_user: true, mes: text, swipe_id: 0, extra: {} }); return c.chat.length - 1; };
@@ -170,7 +170,7 @@ test('R7.2b the "Which one?" notice never leaks a name the player has not learne
     assert.deepEqual(notices, ['Which one? a guard (Village Square), a guard (River Docks)'], '/ws-find: the same text as a notice');
     for (const t of [...reasons, ...notices, JSON.stringify(c.chat.map(m => m.extra?.[FOUND] ?? []))]) assert.doesNotMatch(t, REAL, t);
     // Bran's name learned: the notice may say it; Tobin's never.
-    c.chat[k].extra[NPC] = [{ type: 'npc_name', v: 2, id: 'guard_a', who: 'player', source: 'bracket', swipe: 0 }];
+    c.chat[k].extra[NPC] = [{ type: 'npc_name', v: 2, id: 'guard_a', who: 'pc', source: 'bracket', swipe: 0 }];
     const after = (await bracket(c, '[find] a guard')).r.note;
     assert.equal(after, 'Which one? Bran (Village Square), a guard (River Docks)');
     assert.doesNotMatch(after, /Tobin/);
@@ -250,7 +250,7 @@ test('R7.9 stable: a tracker "a guard" stamp resolved at message k keeps its gua
     assert.deepEqual(stamps(c.chat[k], 'npc_memory').map(s => s.id), ['guard_a']);
     // Later: the player is on Larkspur Green, next to the other guard, hours later.
     say(c, 'I walk to Larkspur.');
-    reply(c, 'You reach Larkspur Green by evening.', { worldscrawl_location: GREEN });
+    reply(c, 'You reach Larkspur Green by evening.', { worldscrawl_location: { pc: GREEN } });
     const w = say(c, '[wait] 6h'); c.chat[w].extra.worldscrawl_intent_checked = true;
     const wr = await bracketIntent(c.chat[w], parseBracket('[wait] 6h'));
     assert.notEqual(wr.kind, 'bracket_failed', wr.note);

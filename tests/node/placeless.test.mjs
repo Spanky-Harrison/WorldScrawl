@@ -7,13 +7,15 @@ import path from 'node:path';
 import { resolveNear, resolveSchedulePlace } from '../../plugin/shared/npc.mjs';
 import { validateRecord } from '../../plugin/npc.mjs';
 import { NPC_KEY, FOUND_KEY, absentAt, comingsAndGoings, foundEditOk, framesOf, judgeFound, nearPhrase, npcWhy, offMapReport, offmapAbsentLine, presentAt, scheduleAt, whoAt, withinNear } from '../../extension/npc.mjs';
-import { knows } from '../../extension/names.mjs';
+import { knows, configureNames } from '../../extension/names.mjs';
+// P1b-2: knowledge is the controlled character's: the fixture protagonist 'pc'.
+configureNames({ self: () => 'pc' });
 import { liveSchedule } from '../../plugin/ui/castdata.mjs';
 import { loadCast, saveCastNpc } from '../../plugin/cast.mjs';
 import { load_world } from '../../plugin/world.mjs';
 import { permanentSchedule } from '../../plugin/ui/castdata.mjs';
 import { messageActivity } from '../../extension/activity.mjs';
-import { client, RIVERTON, tmpPath } from './helpers.mjs';
+import { client, RIVERTON, tmpPath, pickPc } from './helpers.mjs';
 
 const BAR = 'riverton:drowned_rat/common_room';
 const UP = 'riverton:drowned_rat/upstairs';
@@ -56,7 +58,7 @@ test('a placeless entry keeps the NPC off every room while it is in force', () =
 
 test('absent lines name map, stub, and text nears, and do not place the person', () => {
     const n = hesk();
-    const chat = [msg('hello')];
+    const chat = pickPc([msg('hello')]);
     const mapLine = absentAt(chat, 0, [n], env(BAR, 8));
     assert.deepEqual(mapLine, ['Hesk: asleep, elsewhere (her own room, in The Drowned Rat)']);
     assert.equal(absentAt(chat, 0, [n], env(SQUARE, 8)).length, 0, 'outside the near, and not named in lore, she is not mentioned');
@@ -97,7 +99,7 @@ test('found is accepted only inside a map near, and the where-label stamp covers
         { activity: 'reading', where: 'her own room', near: RAT, from: '10:00', to: '16:00' },
         { place: BAR, activity: 'pouring drinks', from: '16:00', to: '02:00' },
     ]);
-    const chat = [msg('hello')];
+    const chat = pickPc([msg('hello')]);
     // The story's found (the tracker or a flag): the placeless path. The player's [find] treats off the map as nowhere.
     const story = { player: false };
     const atBar = judgeFound(n, { minutes: 18 * 60 }, BAR, env(BAR, 18), story);
@@ -194,8 +196,8 @@ test('Riverton ships Hesk asleep off the map, near the Drowned Rat, and lists Wi
 
 test('[name] records a per-actor name stamp, and the activity log shows the bracket', () => {
     const n = validateRecord({ schema: 2, id: 'hesk', name: 'Hesk', unknownAs: 'the landlady', identity: { gist: 'The landlady.' }, schedule: [{ place: BAR, activity: 'pouring drinks' }] }, { file: 'hesk.json', places: rooms });
-    const stamp = { type: 'npc_name', v: 2, id: 'hesk', who: 'player', source: 'bracket', swipe: 0 };
-    const chat = [msg('I [name] Hesk', { worldscrawl_bracket: { verb: 'name', target: 'Hesk', status: 'ok' }, [NPC_KEY]: [stamp] })];
+    const stamp = { type: 'npc_name', v: 2, id: 'hesk', who: 'pc', source: 'bracket', swipe: 0 };
+    const chat = pickPc([msg('I [name] Hesk', { worldscrawl_bracket: { verb: 'name', target: 'Hesk', status: 'ok' }, [NPC_KEY]: [stamp] })]);
     assert.equal(knows(framesOf(chat, 0, [n])[0].get('hesk')).reason, 'known: name bracket');
     const act = messageActivity(chat[0], 0);
     const bracket = act.find(e => e.kind === 'bracket');
@@ -226,7 +228,7 @@ test('a display-name rewrite does not take her off a stop that is still on the m
         exists, relocate, names: () => 'Uncommon Room (The Uncommon Room)', index: indexFor(exists, relocate),
         playerAt: () => here, clock: () => ({ day: 1, hour, minute: 0, minutes: hour * 60, elapsed: hour * 3600 }),
     });
-    const chat = [msg('A spell renames the taproom.')];
+    const chat = pickPc([msg('A spell renames the taproom.')]);
     const cast = [card];
     // The room is still at its address. A leftover redirect must not skip the bar shift.
     const leftover = { [BAR]: YARD };

@@ -72,7 +72,7 @@ function boot({ boards = true, extra = [] } = {}) {
     c.setExtensionPrompt = (key, text) => { blocks[key] = String(text ?? ''); };
     ext.settings().autoKeepWaits = false;
     c.chat = [
-        { is_user: true, mes: 'I step into the inn.', swipe_id: 0, extra: { worldscrawl_move: { to: TAVERN } } },
+        { is_user: true, mes: 'I step into the inn.', swipe_id: 0, extra: { worldscrawl_npc: [{ v: 2, type: 'ws_control', control: 'pc', swipe: null }], worldscrawl_move: { to: TAVERN } } },
         ai('A pot boils over and smoke pours out.', [SMOKE_P(), ...extra]),
         ...(boards ? [ai('A barrel rolls and smashes the floorboards.', [BOARDS_P()])] : [ai('The smoke hangs in the air.')]),
         user('I wait for the air to clear.', 7200),

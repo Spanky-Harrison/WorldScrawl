@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { RIVERTON, TAVERN, copytree, tmpPath, write, clientDir, isTrackerCall } from './helpers.mjs';
+import { RIVERTON, TAVERN, copytree, tmpPath, write, clientDir, isTrackerCall, pickPc } from './helpers.mjs';
 import { person } from './fixtures/hesk.v2.mjs';
 
 const ext = await import('../../extension/index.js');
@@ -76,7 +76,7 @@ function boot({ tracker = () => '{"place": null, "people": [], "wait": null}', c
         return '';
     };
     Object.assign(ext.settings(), { flagNpcs: true, flagTags: true, autoKeep: false });
-    c.chat = [{ is_user: false, mes: 'Welcome.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_world: { id: 'riverton', name: 'Riverton' }, worldscrawl_location: TAVERN } }];
+    c.chat = pickPc([{ is_user: false, mes: 'Welcome.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_world: { id: 'riverton', name: 'Riverton' }, worldscrawl_location: { pc: TAVERN } } }]);
     return { c, calls, blocks, tools };
 }
 const say = (c, text) => { const m = { is_user: true, mes: text, swipe_id: 0, extra: {} }; c.chat.push(m); return m; };
@@ -89,9 +89,10 @@ const nameItem = (id, name = CANARY) => () => JSON.stringify({ place: null, peop
 
 // ---- The portal itself.
 const P = { id: 'hesk', name: 'Hesk', aliases: ['Hessy'], unknownAs: 'the landlady', relations: {} };
-const named = { ...P, relations: { player: { knows: { state: 'named', at: 1, by: 'name bracket' } } } };
+const named = { ...P, relations: { pc: { knows: { state: 'named', at: 1, by: 'name bracket' } } } };
 
 test('portal: knows and shownName read the rel record; no unknownAs counts as known', () => {
+    SillyTavern.getContext().chat = pickPc([{ is_user: false, mes: 'Evening.', extra: {} }]); // P1b-2: knowledge is the controlled character's ('pc')
     assert.deepEqual(N.knows(P), { known: false, reason: 'not known: shown as "the landlady"' });
     assert.deepEqual(N.knows(named), { known: true, reason: 'known: name bracket' });
     assert.equal(N.knows({ id: 'tam', name: 'Tam' }).known, true);
@@ -127,6 +128,7 @@ test('portal: findPerson takes a handle, id, name, alias or unknownAs; an invent
 });
 
 test('portal: judgeLearn wants a present, unnamed person whose name was spoken in quotes or by the player', () => {
+    SillyTavern.getContext().chat = pickPc([{ is_user: false, mes: 'Evening.', extra: {} }]); // P1b-2: knowledge is the controlled character's ('pc')
     const base = { person: P, present: [P], heard: 'Hesk', said: 'Hello.' };
     assert.equal(N.judgeLearn({ ...base, story: 'She wipes the bar. "Name\'s Hesk," she says.' }).ok, true);
     assert.equal(N.judgeLearn({ ...base, story: '“Hessy, another round!” a docker calls.', heard: 'Hessy' }).ok, true);
@@ -139,6 +141,7 @@ test('portal: judgeLearn wants a present, unnamed person whose name was spoken i
 });
 
 test('portal: maskText masks unknown names and aliases, keeps places and other words, renders tokens', () => {
+    SillyTavern.getContext().chat = pickPc([{ is_user: false, mes: 'Evening.', extra: {} }]); // P1b-2: knowledge is the controlled character's ('pc')
     N.configureNames({ places: () => ["Hesk's Room"] });
     const t = N.maskText("Hesk is asleep. Ask Hesk's cook in Hesk's Room; Heskett and hesk stay. {{npc:hesk}}, {{npc:nobody}}, {{npc!:hesk}}. Hessy!", [P]);
     assert.equal(t, "The landlady is asleep. Ask the landlady's cook in Hesk's Room; Heskett and hesk stay. the landlady, nobody, Hesk. The landlady!");
@@ -187,7 +190,7 @@ test('canary inbound: an alias said in dialogue counts; someone not in the scene
     assert.equal(nameStamps(r.c.chat[id]).length, 1);
     // Upstairs, she is not here: the same dialogue learns nothing.
     r = boot({ tracker: () => nameItem(handle())() });
-    r.c.chat[0].extra.worldscrawl_location = 'riverton:drowned_rat/upstairs';
+    r.c.chat[0].extra.worldscrawl_location = { pc: 'riverton:drowned_rat/upstairs' };
     say(r.c, 'Hello.');
     id = reply(r.c, `"${CANARY} is downstairs," a guest says.`);
     await onReplyForFlags(id);
@@ -211,7 +214,7 @@ test('canary inbound: the narrator\'s name flag follows the same rules', async (
 
 test('canary inbound: the player\'s [name] always lands, and the skipped rule is kept as an override', async () => {
     const { c } = boot();
-    c.chat[0].extra.worldscrawl_location = 'riverton:drowned_rat/upstairs';
+    c.chat[0].extra.worldscrawl_location = { pc: 'riverton:drowned_rat/upstairs' };
     const user = say(c, `I [name] ${CANARY}`);
     const r = await bracketIntent(user, parseBracket(user.mes));
     assert.equal(r.kind, 'name');
@@ -276,7 +279,7 @@ test('canary inbound N1: off the map and not found, the player says the name the
     assert.deepEqual([s?.id, s?.source, s?.override, more.length], ['hesk', 'player line', undefined, 0], JSON.stringify(callNotes(c.chat[id])));
     assert.equal(known(c), true);
     assert.match(stampSummary(s, CANARY), new RegExp(`learned ${CANARY}'s name$`));
-    assert.equal(npcAt(c.chat, id, scene.castPack().npcs, 'hesk').relations.player.knows.by, 'said by the player');
+    assert.equal(npcAt(c.chat, id, scene.castPack().npcs, 'hesk').relations.pc.knows.by, 'said by the player');
     say(c, 'I wait for her.');
     const f = await facts(blocks);
     assert.match(f, new RegExp(`${CANARY}: asleep, elsewhere`), 'the narrator now gets her name, still elsewhere');
@@ -345,7 +348,7 @@ test('canary inbound P1: present, the player says the name the narrator wrote: l
     const [s, ...more] = nameStamps(c.chat[id]);
     assert.deepEqual([s?.id, s?.source, s?.override, more.length], ['hesk', 'player line', undefined, 0], JSON.stringify(callNotes(c.chat[id])));
     assert.equal(known(c), true);
-    assert.equal(npcAt(c.chat, id, scene.castPack().npcs, 'hesk').relations.player.knows.by, 'said by the player');
+    assert.equal(npcAt(c.chat, id, scene.castPack().npcs, 'hesk').relations.pc.knows.by, 'said by the player');
     assert.ok(calls.some(x => isTrackerCall(x)), 'the tracker still ran (and named no one)');
     say(c, 'I order an ale.');
     assert.match(await facts(blocks), new RegExp(`^${CANARY}:`, 'm'), 'the narrator now gets her name (R5 N4: no handle)');

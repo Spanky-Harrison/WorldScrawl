@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { client, copytree, RIVERTON, tmpPath } from './helpers.mjs';
+import { client, copytree, RIVERTON, tmpPath, pickPc } from './helpers.mjs';
 import { createStamp, v2 } from './fixtures/hesk.v2.mjs';
 
 const ext = await import('../../extension/index.js');
@@ -68,8 +68,8 @@ test('a remembered person exports full schedule entries only: no job, no pick, n
 test('the chat\'s memories and attitude are written only with "Include this playthrough"', async () => {
     const { c, file, posts } = world();
     c.chat = [bot([
-        v2({ type: 'npc_memory', id: 'hesk', note: 'Mara paid in silver.', swipe: 0 }),
-        v2({ type: 'npc_disposition', id: 'hesk', value: 'friendly', reason: 'You paid without haggling.', swipe: 0 }),
+        v2({ who: 'pc', type: 'npc_memory', id: 'hesk', note: 'Mara paid in silver.', swipe: 0 }),
+        v2({ who: 'pc', type: 'npc_disposition', id: 'hesk', value: 'friendly', reason: 'You paid without haggling.', swipe: 0 }),
         v2({ type: 'npc_fact', id: 'hesk', field: 'fact', text: 'Keeps a cudgel under the bar.', swipe: 0 }),
     ])];
     const before = file('hesk');
@@ -77,7 +77,7 @@ test('the chat\'s memories and attitude are written only with "Include this play
     assert.equal(plain?.ok, true, plain?.error);
     const f = file('hesk');
     assert.equal(f.historical, undefined, 'no chat memories by default');
-    assert.equal(f.relations?.player?.attitude, before.relations?.player?.attitude, 'the chat attitude stays out by default');
+    assert.equal(f.relations?.pc?.attitude, before.relations?.pc?.attitude, 'the chat attitude stays out by default');
     assert.doesNotMatch(JSON.stringify(f), /Mara paid|without haggling/);
     assert.ok(f.facts.some(x => (x.text ?? x) === 'Keeps a cudgel under the bar.'), 'facts are lasting: always written');
     assert.equal(posts.at(-1).body.npc.historical, undefined);
@@ -85,12 +85,12 @@ test('the chat\'s memories and attitude are written only with "Include this play
     assert.equal(withPlay?.ok, true, withPlay?.error);
     const g = file('hesk');
     assert.deepEqual(g.historical, ['Mara paid in silver.']);
-    assert.deepEqual(g.relations.player, { ...(before.relations?.player ?? {}), attitude: 'friendly', reason: 'You paid without haggling.' });
+    assert.deepEqual(g.relations.pc, { ...(before.relations?.pc ?? {}), attitude: 'friendly', reason: 'You paid without haggling.' });
 });
 
 test('unconfirmed paths from Remember are written as unconfirmed (never "invented")', async () => {
     const { c, file } = world();
-    c.chat = [bot([createStamp('tamsin', { name: 'Tamsin', gist: 'a quiet fiddler', body: 'Thin, with ink-stained fingers.', unconfirmed: ['appearance.notes'] }, { swipe: 0 })])];
+    c.chat = pickPc([bot([createStamp('tamsin', { name: 'Tamsin', gist: 'a quiet fiddler', body: 'Thin, with ink-stained fingers.', unconfirmed: ['appearance.notes'] }, { swipe: 0 })])]);
     const r = await scene.exportNpc('tamsin');
     assert.equal(r?.ok, true, r?.error);
     const f = file(r.id);

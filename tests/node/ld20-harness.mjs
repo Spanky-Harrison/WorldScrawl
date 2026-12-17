@@ -51,7 +51,7 @@ export function boot(answer = () => '{}', { id, effects = [] } = {}) {
     const calls = [];
     c.generateRaw = async args => { const prompt = String(args?.prompt ?? ''); calls.push({ prompt, sys: String(args?.systemPrompt ?? '') }); return answer(prompt, args); };
     Object.assign(ext.settings(), { flagNpcs: true, flagTags: true });
-    c.chat = [{ mes: 'The landlady is at the bar.', is_user: false, swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_mid: 'm0' } }];
+    c.chat = [{ mes: 'The landlady is at the bar.', is_user: false, swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_npc: [{ v: 2, type: 'ws_control', control: 'pc', swipe: null }],  worldscrawl_mid: 'm0' } }];
     return { c, calls, prompts: () => calls.map(x => x.prompt) };
 }
 let mids = 0;
@@ -158,7 +158,7 @@ export function inn(model = traitModel(T), { place = null, effects = [] } = {}) 
     h.c.setExtensionPrompt = (key, text) => { blocks[key] = String(text ?? ''); };
     Object.assign(ext.settings(), { autoKeepWaits: false });
     h.c.chat = [
-        { is_user: true, mes: 'I step into the inn.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_intent_checked: true, worldscrawl_move: { to: TAVERN } } },
+        { is_user: true, mes: 'I step into the inn.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_npc: [{ v: 2, type: 'ws_control', control: 'pc', swipe: null }],  worldscrawl_intent_checked: true, worldscrawl_move: { to: TAVERN } } },
         { is_user: false, mes: 'Hesk is behind the bar.', swipe_id: 0, swipes: ['Hesk is behind the bar.'], swipe_info: [{ extra: {} }], extra: { worldscrawl_mid: 'inn1', [NPC_KEY]: [{ swipe: 0, type: 'npc_appear', v: 2, id: 'hesk', at: TAVERN }], ...(place ? { worldscrawl_patches: [place] } : {}) } },
     ];
     return { ...h, blocks };

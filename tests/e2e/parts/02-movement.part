@@ -106,6 +106,7 @@
     // Survives a reload (rebuilt from stored data).
     await page.reload(); await page.waitForSelector('#send_textarea', { timeout: 60000 }); await settle(3000);
     await page.evaluate(async () => { await SillyTavern.getContext().selectCharacterById(0); });
+    await settle(1500); await playAs();
     await settle(3000);
     nb = await noticeBtns();
     check('game message buttons survive reload', nb.length >= 2 && nb[nb.length - 1].length === 3, JSON.stringify(nb));
@@ -154,6 +155,7 @@
     check('seen-but-not-visited place offered (docks)', /Which option: [^?]*River Docks/.test(JSON.stringify(all[all.length - 2].messages)));
     // New chat: the temple is not discovered yet, so it isn't offered and the trip is refused.
     await page.evaluate(() => SillyTavern.getContext().executeSlashCommandsWithOptions('/newchat'));
+    await settle(1500); await playAs();
     await settle(3000);
     await queue([{ content: 'elsewhere' }]);
     await send('go to the temple', 1);

@@ -6,6 +6,7 @@
         const pickedWorld = await page.evaluate(() => SillyTavern.getContext().extensionSettings.worldscrawl.world);
         await page.evaluate(() => { const s = document.getElementById('worldscrawl_world'); s.value = 'riverton'; s.dispatchEvent(new Event('change')); });
         await page.evaluate(async () => { const s = await import('/script.js'); await s.doNewChat(); });
+        await settle(1500); await playAs();
         await settle(4000);
         const STORE = 'riverton:general_store/shop';
         await page.evaluate(async store => {
@@ -13,7 +14,7 @@
             c.extensionSettings.worldscrawl.autoKeepWaits = true;
             c.chat.push({ name: c.name1, is_user: true, mes: 'I step into the store.', send_date: now, swipe_id: 0, extra: { worldscrawl_intent_checked: true } },
                 { name: c.name2, is_user: false, mes: 'Shelves of flour and lamp oil.', send_date: now, swipe_id: 0, swipes: ['Shelves of flour and lamp oil.'], swipe_info: [{ extra: {} }],
-                    extra: { worldscrawl_mid: `m${now}`, worldscrawl_location: store } });
+                    extra: { worldscrawl_mid: `m${now}`, worldscrawl_location: { pc: store } } });
             await c.saveChat(); await c.reloadCurrentChat();
         }, STORE);
         await settle(3000);

@@ -18,7 +18,7 @@ function inn({ pick = 'mara', extra = [] } = {}) {
     const h = H.inn();
     const cast = worldCasts.get('riverton');
     cast.npcs.push(MARA(), ...extra); // Mara keeps Hesk's schedule: as an NPC she would be at the bar too
-    if (pick) (h.c.chat[0].extra[NPC_KEY] ??= []).push(ctl.controlStamp(pick));
+    if (pick) h.c.chat[0].extra[NPC_KEY] = [...(h.c.chat[0].extra[NPC_KEY] ?? []).filter(s => s?.type !== 'ws_control'), ctl.controlStamp(pick)]; // P1b-2: the harness picks 'pc'; this replaces it
     return h;
 }
 
@@ -66,7 +66,7 @@ test('R1: V\'s feeling toward a present, fully concealed person V has not seen c
 
 test('R1: V\'s feeling toward a concealed person V knows and saw conceal herself (seen through) stays in the protagonist block', async () => {
     const h = inn();
-    h.c.chat[0].extra.worldscrawl_location = 'riverton:drowned_rat/common_room'; // so the walk can tell she was in the player's scene
+    h.c.chat[0].extra.worldscrawl_location = { mara: 'riverton:drowned_rat/common_room' }; // P1b-2: keyed by V // so the walk can tell she was in the player's scene
     h.c.chatMetadata.worldscrawl_reveal_names = true; // V knows her name
     const i = reply(h.c, 'Hesk pulls on a black full veil robe.'); await H.kept(h.c, i, addG('black full veil robe'));
     const k = reply(h.c, 'She ties a blindfold over her eyes.'); await H.kept(h.c, k, addG('blindfold'));

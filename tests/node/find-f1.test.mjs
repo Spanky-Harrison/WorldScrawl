@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { RIVERTON, TAVERN, copytree, tmpPath, write, clientDir, isTrackerCall } from './helpers.mjs';
+import { RIVERTON, TAVERN, copytree, tmpPath, write, clientDir, isTrackerCall, pickPc } from './helpers.mjs';
 import { NOWHERE } from '../../plugin/shared/npc.mjs';
 
 const ext = await import('../../extension/index.js');
@@ -22,7 +22,7 @@ const { NPC_KEY, FOUND_KEY, clockAtMinutes, framesOf, npcWhy, presentAt, schedul
 const PROMPTS = JSON.parse(fs.readFileSync(new URL('../../plugin/prompts/default.json', import.meta.url), 'utf8'));
 const BAR = TAVERN, RAT = 'riverton:drowned_rat', UP = `${RAT}/upstairs`, SQ = 'riverton:streets/square', STORE = 'riverton:general_store/shop';
 const H = (h, m = 0) => h * 60 + m;
-const card = (id, name, schedule) => ({ schema: 2, id, name, identity: { gist: `${name}, a local.` }, relations: { player: { attitude: 'indifferent' } }, schedule });
+const card = (id, name, schedule) => ({ schema: 2, id, name, identity: { gist: `${name}, a local.` }, relations: { pc: { attitude: 'indifferent' } }, schedule });
 
 // Rolls are seeded (person, entry, block start), so on the Riverton start date each of these lands where its test needs it;
 // every test asserts that precondition first, so a changed seed fails loudly instead of testing the wrong case.
@@ -78,12 +78,12 @@ function boot({ time = '10:00', here = BAR } = {}) {
     c.registerFunctionTool = () => {}; c.unregisterFunctionTool = () => {};
     c.generateRaw = async args => { calls.push(String(args?.prompt ?? '')); return isTrackerCall(args) ? '{"place": null, "people": [], "wait": null}' : ''; };
     Object.assign(ext.settings(), { flagNpcs: true, flagTags: true, autoKeep: false });
-    c.chat = [{ is_user: false, mes: 'A quiet morning.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_world: { id: 'riverton', name: 'Riverton' }, worldscrawl_location: here } }];
+    c.chat = pickPc([{ is_user: false, mes: 'A quiet morning.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_world: { id: 'riverton', name: 'Riverton' }, worldscrawl_location: { pc: here } } }]);
     return { c, blocks, calls };
 }
 const say = (c, text, extra = {}) => { const m = { is_user: true, mes: text, swipe_id: 0, extra }; c.chat.push(m); return m; };
 const reply = (c, text) => { const m = { is_user: false, mes: text, swipe_id: 0, swipes: [text], swipe_info: [{ extra: {} }], extra: {} }; c.chat.push(m); return m; };
-const envOf = c => scene.npcEnv(c.chat, { address: c.chat.findLast(m => m.extra?.worldscrawl_location)?.extra.worldscrawl_location ?? BAR });
+const envOf = c => scene.npcEnv(c.chat, { address: c.chat.findLast(m => m.extra?.worldscrawl_location?.pc)?.extra.worldscrawl_location.pc ?? BAR });
 const cast = () => scene.castPack().npcs;
 const folded = (c, id) => framesOf(c.chat, c.chat.length - 1, cast(), envOf(c).clock).at(-1).get(id);
 const day0 = c => envOf(c).clock(0).day;
@@ -192,7 +192,7 @@ test('a room the block lists directly: she comes here, guaranteed, until the blo
     await waitFor(c, '[wait] 1h'); // 11:00: still the same block
     assert.equal(placeNow(c, 'vera'), BAR);
     // The player leaves: she stays in the common room for the rest of the block.
-    say(c, 'I step out to the square.', { worldscrawl_location: SQ }); reply(c, 'The square.');
+    say(c, 'I step out to the square.', { worldscrawl_location: { pc: SQ } }); reply(c, 'The square.');
     assert.equal(placeNow(c, 'vera'), BAR);
     assert.ok(!presentIds(c).includes('vera'));
     await waitFor(c, '[wait] 1h30m'); // 12:30: the block is over
@@ -267,7 +267,7 @@ test('not one of the block\'s options: can\'t be found; a second [find] from a l
     const v = await find(c, 'Vera');
     assert.equal(v.d.moved, true);
     reply(c, 'Vera comes in.');
-    const sq = await find(c, 'Vera', { worldscrawl_location: SQ });
+    const sq = await find(c, 'Vera', { worldscrawl_location: { pc: SQ } });
     assert.equal(sq.d.here, undefined);
     assert.equal(sq.d.moved, true, sq.d.reason);
     assert.equal(placeNow(c, 'vera'), SQ);

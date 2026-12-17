@@ -2,8 +2,9 @@
     await page.evaluate(() => { const i = document.getElementById('worldscrawl_url'); i.dispatchEvent(new Event('input')); }); // clears the cache
     apiCalls.length = 0;
     await page.evaluate(() => SillyTavern.getContext().executeSlashCommandsWithOptions('/newchat'));
+    await settle(1500); await playAs();
     await settle(3000);
-    check('greeting stamped with start location', await page.evaluate(() => SillyTavern.getContext().chat[0]?.extra?.worldscrawl_location === 'riverton:drowned_rat/common_room'));
+    check('greeting stamped with start location', await page.evaluate(() => SillyTavern.getContext().chat[0]?.extra?.worldscrawl_location?.pc === 'riverton:drowned_rat/common_room'));
     await queue([{ content: 'stay' }, { content: 'You sip your ale.' }]);
     await send('I sip my ale', 2);
     check('fresh chat + first turn: only /start (no neighbour fetches)', JSON.stringify(apiCalls.filter(u => u !== '/worlds')) === '["/start"]', JSON.stringify(apiCalls));
@@ -38,6 +39,7 @@
     apiCalls.length = 0;
     await page.reload(); await page.waitForSelector('#send_textarea', { timeout: 60000 }); await settle(3000);
     await page.evaluate(async () => { await SillyTavern.getContext().selectCharacterById(0); });
+    await settle(1500); await playAs();
     await settle(4000);
     check('reload: at most one /rooms batch, no per-room /location', apiCalls.filter(u => u === '/rooms').length <= 1 && !apiCalls.some(u => u.startsWith('/location/')) && (await stored()) === 'riverton:streets/square', JSON.stringify(apiCalls));
     check('reload: footer rebuilt', await page.evaluate(() => [...document.querySelectorAll('#chat .worldscrawl_exits')].length > 0));
@@ -90,23 +92,23 @@
     check('typed: "I go into the tunnel" moves normally, no new opening offered', (await stored()) === 'riverton:secret_tunnel/tunnel' && !JSON.stringify((await (await fetch(`${FAKE}/__requests`)).json()).at(-2)).includes('new opening'), String(await stored()));
     await page.evaluate(async n => { const c = SillyTavern.getContext(); c.chat.splice(n); await c.saveChat(); await c.eventSource.emit(c.eventTypes.MESSAGE_DELETED, n); }, lenB);
     // Stood in the catacombs (location stamp) without passing the door: fast travel refuses the unrevealed exit.
-    await page.evaluate(async () => { const c = SillyTavern.getContext(); c.chat.push({ name: 'User', is_user: true, mes: 'x', extra: { worldscrawl_location: 'riverton:temple/catacombs', worldscrawl_intent_checked: true } },
-        { name: 'User', is_user: true, mes: 'y', extra: { worldscrawl_location: 'riverton:streets/square', worldscrawl_intent_checked: true } }); await c.saveChat(); });
+    await page.evaluate(async () => { const c = SillyTavern.getContext(); c.chat.push({ name: 'User', is_user: true, mes: 'x', extra: { worldscrawl_location: { pc: 'riverton:temple/catacombs' }, worldscrawl_intent_checked: true } },
+        { name: 'User', is_user: true, mes: 'y', extra: { worldscrawl_location: { pc: 'riverton:streets/square' }, worldscrawl_intent_checked: true } }); await c.saveChat(); });
     await wsGo('Temple Catacombs');
     check('obscured: fast travel never routes through an unrevealed door', (await lastMes()).startsWith("You don't know a way to Temple Catacombs") && (await stored()) === 'riverton:streets/square', await lastMes());
     // Walking the OTHER side (catacombs -> temple, a normal exit) reveals the temple's grate too; then travel uses it.
-    await page.evaluate(async () => { const c = SillyTavern.getContext(); c.chat.push({ name: 'User', is_user: true, mes: 'z', extra: { worldscrawl_location: 'riverton:temple/nave', worldscrawl_intent_checked: true,
-        worldscrawl_move: { direction: 'up', from: 'riverton:temple/catacombs', to: 'riverton:temple/nave' } } }, { name: 'User', is_user: true, mes: 'w', extra: { worldscrawl_location: 'riverton:streets/square', worldscrawl_intent_checked: true } }); await c.saveChat(); });
+    await page.evaluate(async () => { const c = SillyTavern.getContext(); c.chat.push({ name: 'User', is_user: true, mes: 'z', extra: { worldscrawl_location: { pc: 'riverton:temple/nave' }, worldscrawl_intent_checked: true,
+        worldscrawl_move: { direction: 'up', from: 'riverton:temple/catacombs', to: 'riverton:temple/nave' } } }, { name: 'User', is_user: true, mes: 'w', extra: { worldscrawl_location: { pc: 'riverton:streets/square' }, worldscrawl_intent_checked: true } }); await c.saveChat(); });
     apiCalls.length = 0;
     await go('Temple Catacombs');
     check('obscured: return side reveals it; fast travel through revealed door', (await stored()) === 'riverton:temple/catacombs' && apiCalls.includes('/travel'), JSON.stringify(apiCalls));
     check('obscured: travel stamp records steps', await page.evaluate(() => { const ch = SillyTavern.getContext().chat; return JSON.stringify(ch[ch.length - 2].extra.worldscrawl_move?.steps ?? ch.findLast(m => m.extra?.worldscrawl_move?.steps)?.extra.worldscrawl_move.steps); }) === '["north","grate"]');
     // (A) Tunnel visited, grate revealed: from the nave "the secret tunnel" ends in the Secret Tunnel, even if the model picks the grate.
-    await page.evaluate(async () => { const c = SillyTavern.getContext(); c.chat.push({ name: 'User', is_user: true, mes: 't', extra: { worldscrawl_location: 'riverton:secret_tunnel/tunnel', worldscrawl_intent_checked: true } },
-        { name: 'User', is_user: true, mes: 'n', extra: { worldscrawl_location: 'riverton:temple/nave', worldscrawl_intent_checked: true } }); await c.saveChat(); });
+    await page.evaluate(async () => { const c = SillyTavern.getContext(); c.chat.push({ name: 'User', is_user: true, mes: 't', extra: { worldscrawl_location: { pc: 'riverton:secret_tunnel/tunnel' }, worldscrawl_intent_checked: true } },
+        { name: 'User', is_user: true, mes: 'n', extra: { worldscrawl_location: { pc: 'riverton:temple/nave' }, worldscrawl_intent_checked: true } }); await c.saveChat(); });
     await typedTo('I go to the secret tunnel', 'Secret Tunnel');
     check('typed: nave -> Secret Tunnel through the revealed grate', (await stored()) === 'riverton:secret_tunnel/tunnel', String(await stored()));
-    await page.evaluate(async () => { const c = SillyTavern.getContext(); c.chat.push({ name: 'User', is_user: true, mes: 'n', extra: { worldscrawl_location: 'riverton:temple/nave', worldscrawl_intent_checked: true } }); await c.saveChat(); });
+    await page.evaluate(async () => { const c = SillyTavern.getContext(); c.chat.push({ name: 'User', is_user: true, mes: 'n', extra: { worldscrawl_location: { pc: 'riverton:temple/nave' }, worldscrawl_intent_checked: true } }); await c.saveChat(); });
     await typedTo('I go to the secret tunnel', 'grate');
     check('typed: model picks the grate for a named known place beyond it -> still the Secret Tunnel', (await stored()) === 'riverton:secret_tunnel/tunnel', String(await stored()));
     // Worlds: list, chat world stamp, dig/remove changes on system messages, save + rebase, delete-back revert, missing room.
@@ -139,7 +141,7 @@
     await settle(1000);
     const back = await M(m => ({ w: m.chatWorld()?.id, ch: m.chatChanges().map(c => c.type) }));
     check('deleting back past the rebase reverts to the previous world and its changes', back.w === 'riverton' && JSON.stringify(back.ch) === '["add_exit"]' && (await wsExits()).includes('east (') && (await wsExits()).includes('south ('), JSON.stringify(back) + (await wsExits()));
-    await page.evaluate(async () => { const c = SillyTavern.getContext(); c.chat.push({ name: 'User', is_user: true, mes: 'v', extra: { worldscrawl_location: 'atlantis:nowhere/void', worldscrawl_intent_checked: true } }); await c.saveChat(); });
+    await page.evaluate(async () => { const c = SillyTavern.getContext(); c.chat.push({ name: 'User', is_user: true, mes: 'v', extra: { worldscrawl_location: { pc: 'atlantis:nowhere/void' }, worldscrawl_intent_checked: true } }); await c.saveChat(); });
     const exMissing = await wsExits();
     check('missing room: walks back to the last room in the move history, with a system notice', (await lastMes()).includes('no longer exists in this world') && (await stored()) === 'riverton:streets/square' && exMissing.startsWith('Exits: in'), exMissing + ' | ' + (await lastMes()));
     await page.evaluate(() => document.getElementById('worldscrawl_who').dispatchEvent(new Event('input'))); // refresh the facts prompt
@@ -148,7 +150,7 @@
         // Swiping the greeting keeps/restamps the start location.
     await page.evaluate(async () => { const c = SillyTavern.getContext(); delete c.chat[0].extra.worldscrawl_location; for (let i = 1; i < c.chat.length; i++) if (c.chat[i].extra) delete c.chat[i].extra.worldscrawl_location; await c.eventSource.emit(c.eventTypes.MESSAGE_SWIPED, 0); });
     await settle(1000);
-    check('greeting restamped after swipe', await page.evaluate(() => SillyTavern.getContext().chat[0]?.extra?.worldscrawl_location === 'riverton:drowned_rat/common_room'));
+    check('greeting restamped after swipe', await page.evaluate(() => SillyTavern.getContext().chat[0]?.extra?.worldscrawl_location?.pc === 'riverton:drowned_rat/common_room'));
     // Save "with knowledge", then a new chat on that world starts from the saved knowledge (seed + later stamps).
     await page.evaluate(() => SillyTavern.getContext().executeSlashCommandsWithOptions('/ws-save-world switch=false Know World --knowledge'));
     await settle(1500);
@@ -158,7 +160,7 @@
         c.chat.splice(1); for (const x of [c.chat[0], ...(c.chat[0].swipe_info ?? [])]) if (x?.extra) { delete x.extra.worldscrawl_location; delete x.extra.worldscrawl_world; }
         c.extensionSettings.worldscrawl.world = 'know-world'; await m.ensureStartStamp(); c.extensionSettings.worldscrawl.world = ''; });
     const seeded = await page.evaluate(() => SillyTavern.getContext().chat[0].extra);
-    check('new chat on a knowledge world: seeded on message 0 with start at the saved location', seeded.worldscrawl_world?.id === 'know-world' && seeded.worldscrawl_world.seed?.doors?.length >= 1 && seeded.worldscrawl_location === 'riverton:drowned_rat/common_room', JSON.stringify(seeded).slice(0, 300));
+    check('new chat on a knowledge world: seeded on message 0 with start at the saved location', seeded.worldscrawl_world?.id === 'know-world' && seeded.worldscrawl_world.seed?.doors?.length >= 1 && seeded.worldscrawl_location?.pc === 'riverton:drowned_rat/common_room', JSON.stringify(seeded).slice(0, 300));
     await go('Temple Catacombs');
     check('seeded knowledge: fast travel through seeded places and seeded revealed door', (await stored()) === 'riverton:temple/catacombs', String(await stored()));
     // Enabled toggle: off = no prompts, no footers, no intent/server calls, no stamps; on = rebuilt from stamps.
@@ -193,12 +195,13 @@
     check('off: chat load stamps nothing', await page.evaluate(() => { const e = SillyTavern.getContext().chat[0].extra ?? {}; return !e.worldscrawl_location && !e.worldscrawl_world; }));
     await toggle(true); await settle(2000);
     check('on in a chat started while off: world + start stamped on the greeting', await page.evaluate(() => { const ch = SillyTavern.getContext().chat; const e = ch[0].extra ?? {};
-        return e.worldscrawl_world?.id === 'riverton' && e.worldscrawl_location === 'riverton:drowned_rat/common_room' && !ch[1].extra?.worldscrawl_location; }));
+        return e.worldscrawl_world?.id === 'riverton' && e.worldscrawl_location?.pc === 'riverton:drowned_rat/common_room' && !ch[1].extra?.worldscrawl_location; }));
     // Per chat: switching between an on chat and an off chat (metadata), defaults for old and new chats, /ws-on and /ws-off.
     const sw = async (md, strip = false) => { await page.evaluate(async ([md, strip]) => { const c = SillyTavern.getContext();
         if (md === undefined) delete c.chatMetadata.worldscrawl_enabled; else c.chatMetadata.worldscrawl_enabled = md;
         if (strip) { c.chat.splice(1); for (const x of [c.chat[0], ...(c.chat[0].swipe_info ?? [])]) if (x?.extra) for (const k of Object.keys(x.extra)) if (k.startsWith('worldscrawl')) delete x.extra[k]; }
-        await c.eventSource.emit(c.eventTypes.CHAT_CHANGED); }, [md, strip]); await settle(1500); };
+        await c.eventSource.emit(c.eventTypes.CHAT_CHANGED); }, [md, strip]); await settle(1500);
+        if (strip && await M(m => m.isOn())) await playAs(); };  // P1b-2: a stripped chat has no pick; an on chat gets the E2E protagonist
     const st = () => page.evaluate(() => [document.getElementById('worldscrawl_enabled').checked, !!SillyTavern.getContext().extensionPrompts?.worldscrawl_facts?.value, document.querySelectorAll('#chat .worldscrawl_exits').length > 0]);
     await sw(false);
     check('switch to an off chat: unchecked, no world state, no footers', JSON.stringify(await st()) === '[false,false,false]', JSON.stringify(await st()));
@@ -214,13 +217,13 @@
     await sw(undefined, true);
     check('new chat (no stamps) follows the global default: off', (await M(m => m.isOn())) === false && JSON.stringify(await st()) === '[false,false,false]' && await page.evaluate(() => !SillyTavern.getContext().chat[0].extra?.worldscrawl_location));
     check('/ws-on works while off', (await page.evaluate(async () => (await SillyTavern.getContext().executeSlashCommandsWithOptions('/ws-on')).pipe)) === 'WorldScrawl is on in this chat.' && (await M(m => m.isOn())) === true);
-    await settle(1500);
-    check('/ws-on stamped the fresh chat', await page.evaluate(() => SillyTavern.getContext().chat[0].extra?.worldscrawl_location === 'riverton:drowned_rat/common_room'));
+    await settle(1500); await playAs();  // P1b-2: the start is stamped when the pick is made
+    check('/ws-on stamped the fresh chat', await page.evaluate(() => SillyTavern.getContext().chat[0].extra?.worldscrawl_location?.pc === 'riverton:drowned_rat/common_room'));
     check('wand text follows /ws-on', (await wand()) === 'Disable WorldScrawl for this chat');
     check('/ws-off', (await page.evaluate(async () => (await SillyTavern.getContext().executeSlashCommandsWithOptions('/ws-off')).pipe)) === 'WorldScrawl is off in this chat.' && (await M(m => m.isOn())) === false && (await wand()) === 'Enable WorldScrawl for this chat');
     await page.evaluate(() => { const b = document.getElementById('worldscrawl_enable_new'); b.checked = true; b.dispatchEvent(new Event('change')); });
     await sw(undefined, true);
-    check('new chat follows the global default: on', (await M(m => m.isOn())) === true && (await st())[0] === true && await page.evaluate(() => SillyTavern.getContext().chat[0].extra?.worldscrawl_location === 'riverton:drowned_rat/common_room'));
+    check('new chat follows the global default: on', (await M(m => m.isOn())) === true && (await st())[0] === true && await page.evaluate(() => SillyTavern.getContext().chat[0].extra?.worldscrawl_location?.pc === 'riverton:drowned_rat/common_room'));
     // Readable world names: blank save = exactly the placeholder; typed name clash refused; slug clash gets -2.
     const worldsNow = async () => (await (await stFetch('/worlds')).json()).worlds;
     await page.evaluate(() => { const b = document.getElementById('worldscrawl_save_switch'); b.checked = false; document.getElementById('worldscrawl_save_name').value = ''; });
@@ -258,7 +261,7 @@
     await page.evaluate(() => document.getElementById('worldscrawl_save').click()); await settle(2000);
     const w1 = await M(m => m.chatWorld());
     check('repro: blank save with switch on rebases the chat', w1?.rebase && /^riverton-/.test(w1.id), JSON.stringify(w1));
-    const pushLoc = a => page.evaluate(async a => { const c = SillyTavern.getContext(); c.chat.push({ name: 'User', is_user: true, mes: 'at ' + a, extra: { worldscrawl_location: a, worldscrawl_intent_checked: true } }); await c.saveChat(); }, a);
+    const pushLoc = a => page.evaluate(async a => { const c = SillyTavern.getContext(); c.chat.push({ name: 'User', is_user: true, mes: 'at ' + a, extra: { worldscrawl_location: { pc: a }, worldscrawl_intent_checked: true } }); await c.saveChat(); }, a);
     await pushLoc('riverton:secret_tunnel/tunnel');
     await page.evaluate(() => SillyTavern.getContext().executeSlashCommandsWithOptions('/ws-dig oneway=true passage riverton:drowned_rat/common_room')); await settle(1000);
     await pushLoc('riverton:drowned_rat/common_room');
@@ -267,14 +270,18 @@
     await page.evaluate(() => { document.getElementById('worldscrawl_save_name').value = 'My Riverton'; });
     await page.evaluate(() => document.getElementById('worldscrawl_save').click()); await settle(2000);
     const mr = (await worldsNow()).find(w => w.name === 'My Riverton');
+    // P1b-2: a saved world has no cast folder (saving copies the map, not the cast), so the E2E protagonist is copied in by hand
+    // for the new chat below (a story needs a pick).
+    { const fs = await import('node:fs'); fs.mkdirSync(`${E2E_TMP}/ws-worlds/${mr.id}/cast`, { recursive: true }); fs.copyFileSync(`${E2E_TMP}/ws-worlds/riverton/cast/pc.json`, `${E2E_TMP}/ws-worlds/${mr.id}/cast/pc.json`); }
     const room = async a => (await (await stFetch(`/location/${encodeURIComponent(a)}?world=${mr?.id}`)).json()).exits.map(e => e.direction + '>' + e.to);
     check('repro: saved world files have both dug exits', !!mr && (await room('riverton:secret_tunnel/tunnel')).includes('passage>riverton:drowned_rat/common_room') && (await room('riverton:drowned_rat/common_room')).includes('passage>riverton:secret_tunnel/tunnel'), JSON.stringify(mr));
     await page.evaluate(id => { const s = document.getElementById('worldscrawl_world'); s.value = id; s.dispatchEvent(new Event('change')); }, mr?.id);
     check('repro: picker selected the saved world', await page.evaluate(id => SillyTavern.getContext().extensionSettings.worldscrawl.world === id, mr?.id));
     apiUrls.length = 0;
     await page.evaluate(async () => { const s = await import('/script.js'); await s.doNewChat(); });
+    await settle(1500); await playAs();
     await settle(4000);
-    const nc = await page.evaluate(() => { const ch = SillyTavern.getContext().chat; return { n: ch.length, w: ch[0]?.extra?.worldscrawl_world, loc: ch[0]?.extra?.worldscrawl_location }; });
+    const nc = await page.evaluate(() => { const ch = SillyTavern.getContext().chat; return { n: ch.length, w: ch[0]?.extra?.worldscrawl_world, loc: ch[0]?.extra?.worldscrawl_location?.pc }; });
     check('repro: new chat stamped with the picked world', nc.w?.id === mr?.id && nc.loc === 'riverton:drowned_rat/common_room', JSON.stringify(nc));
     check('repro: new chat requests use that world', apiUrls.some(u => u.includes(`world=${mr?.id}`)), JSON.stringify(apiUrls.slice(0, 8)));
     check('repro: cache keys include the world id', await page.evaluate(async id => { const m = await import('/scripts/extensions/third-party/WorldScrawl/index.js'); return m.cacheKeys().every(k => k.includes('|')) && m.cacheKeys().some(k => k.startsWith(id + '|')); }, mr?.id));

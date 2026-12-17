@@ -6,7 +6,7 @@ import * as cal from '../../plugin/shared/calendar.mjs';
 import { checkCalendar, dateAt, parseWait, sumTravel, untilSeconds, SLEEP_DEFAULT } from '../../plugin/shared/calendar.mjs';
 import { activeChanges, expiredBetween } from '../../plugin/shared/patches.mjs';
 import { WAIT_TAG, waitArgs, parseWaitTag } from '../../extension/words.mjs';
-import { extSource } from './helpers.mjs';
+import { extSource, pickPc } from './helpers.mjs';
 import fs from 'node:fs';
 
 // ---- from wait.test.mjs
@@ -77,7 +77,7 @@ test('until on a custom calendar with a 20-hour day', () => {
 });
 
 test('wait stamps add to the clock with travel; deleting the message undoes them; rebase cut-off applies', () => {
-    const chat = [{ extra: {} }, { extra: { worldscrawl_move: { seconds: 60 } } }, { extra: { worldscrawl_wait: { seconds: 8 * H, sleep: true } } }, { extra: { worldscrawl_wait: { seconds: 2 * H } } }];
+    const chat = pickPc([{ extra: { } }, { extra: { worldscrawl_move: { seconds: 60 } } }, { extra: { worldscrawl_wait: { seconds: 8 * H, sleep: true } } }, { extra: { worldscrawl_wait: { seconds: 2 * H } } }]);
     assert.equal(sumTravel(chat), 60 + 10 * H);
     assert.equal(sumTravel(chat.filter((_, i) => i !== 2)), 60 + 2 * H);
     assert.equal(sumTravel(chat, 2), 2 * H);
@@ -158,7 +158,7 @@ test('editing an already-kept wait rechecks the expiries it now crosses or no lo
 });
 
 test('editKeptWait refuses a message with no kept wait', async () => {
-    globalThis.SillyTavern.getContext().chat = [{ extra: {} }];
+    globalThis.SillyTavern.getContext().chat = [{ extra: { worldscrawl_npc: [{ v: 2, type: 'ws_control', control: 'pc', swipe: null }], } }];
     assert.match((await editKeptWait(0, '2h')).error, /no kept wait/);
 });
 }

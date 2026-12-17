@@ -6,6 +6,16 @@ import { expiryNarratorNote, trackerExpiryLines } from '../../../extension/npcex
 import { npcSlices, offmapAbsentLine, sayLine } from '../../../extension/npc.mjs';
 import { trackerLeftBehind } from '../../../extension/tracker.mjs';
 import { durationWords } from '../../../extension/words.mjs';
+
+/** P1b-2: render with the story's controlled character set to the fixture protagonist 'pc' (the engine's self is V, read from
+ *  the chat's pick), then put the chat back. */
+function asPc(f) {
+    const c = globalThis.SillyTavern?.getContext?.();
+    if (!c) return f();
+    const keep = c.chat;
+    c.chat = [{ is_user: false, mes: '', extra: { worldscrawl_npc: [{ v: 2, type: 'ws_control', control: 'pc', swipe: null }] } }];
+    try { return f(); } finally { c.chat = keep; }
+}
 const exitA = { direction: 'north', to: 'r:inn/hall', to_name: 'Hall', to_display_name: 'Hall', to_summary: 'A long hall.', description: 'An oak door.' };
 const exitB = { direction: 'trapdoor', to: 'r:inn/cellar', to_name: 'Cellar', hidden: true, obscured: true };
 const loc = { address: 'r:inn/common', name: 'Common Room', display_name: 'Common Room', description: 'A smoky room.', exits: [exitA, exitB], views: [],
@@ -110,14 +120,14 @@ export const cases = ({ ext, patches, placeform }) => ({
     'narration.glimpses': glimpseLines({ exits: [{ direction: 'up', view: 'open', to: 'a', to_name: 'Attic', to_summary: 'Dusty.' }, { direction: 'gate', view: 'open', sight: 'clear', to: 'b', to_name: 'Yard', to_summary: 'Muddy.' }] }).join('\n'),
     'narration.door_word': ['north', 'out', 'gate', 'trapdoor'].map(doorWord).join(' | '),
     'narration.durations': [45, 60, 2700, 3600, 5400, 9000, 8100, 95400].map(durationWords).join(' | '),
-    'narration.relocated_gone': relocationNote([{ is_system: true, mes: '', extra: { worldscrawl_notice_kind: 'missing', worldscrawl_notice_expired: true, worldscrawl_location: 'r:inn/common' } }], loc, 'Ana and Hesk'),
-    'narration.relocated_missing': relocationNote([{ is_system: true, mes: '', extra: { worldscrawl_notice_kind: 'missing', worldscrawl_location: 'r:inn/common' } }], loc, 'You'),
+    'narration.relocated_gone': relocationNote([{ is_system: true, mes: '', extra: { worldscrawl_npc: [{ v: 2, type: 'ws_control', control: 'pc', swipe: null }], worldscrawl_notice_kind: 'missing', worldscrawl_notice_expired: true, worldscrawl_location: { pc: 'r:inn/common' } } }], loc, 'Ana and Hesk'),
+    'narration.relocated_missing': relocationNote([{ is_system: true, mes: '', extra: { worldscrawl_npc: [{ v: 2, type: 'ws_control', control: 'pc', swipe: null }], worldscrawl_notice_kind: 'missing', worldscrawl_location: { pc: 'r:inn/common' } } }], loc, 'You'),
     'narration.aftermath_gone': aftermathLine({ kind: 'gone', gone: 'r:inn/stall', gone_name: 'Pop-up Stall', place_name: 'Market Lane', why: 'a temporary change ended' }),
     'narration.aftermath_lost_exits': aftermathLine({ kind: 'lost_exits', lost: ['north', 'gate'], place_name: 'Common Room (The Inn)', why: 'a temporary change ended' }),
     'narration.person_wore_off': expiryNarratorNote([{ shown: 'the landlady', what: 'turned into a gnoll', looks: 'copper braids', body: 'Tall, raw-boned', outfit: "Widow's black." }], 'Ana and Hesk'),
     'narration.npc_elsewhere': offmapAbsentLine({ id: 'hesk', name: 'Hesk', unknownAs: 'the landlady' }, { activity: 'asleep', where: 'her own room', near: { kind: 'map', name: 'The Drowned Rat' } }),
     'narration.npc_overdue': [{ id: 'narration.npc_due', vars: { name: 'Hesk', place: 'the forge', activity: 'work' } }, { id: 'narration.npc_late', vars: { name: 'Hesk', late: durationWords(3600), activity: 'work' } }, { id: 'narration.npc_moved_on', vars: { name: 'Tam' } }].map(sayLine).join('\n'),
-    'narration.people': (({ npcs_present, npc_focus }) => `${npcs_present}\n---\n${npc_focus}`)(npcSlices([{ id: 'hesk', name: 'Hesk', unknownAs: 'the landlady', gist: 'The landlady.', looks: 'copper braids', activity: 'pouring drinks', body: 'Tall, raw-boned.', outfit: "Widow's black.", manner: 'Brisk.', speech: 'Low.', memory: ['Joe lied about the keys.'], facts: ['keeps the keys'], secrets: [{ id: 's1', text: 'owes money' }], relations: { player: { attitude: 'wary', reason: 'a broken mug' }, Bo: { bond: 'her cousin' } },  }, { id: 'tam', name: 'Tam', gist: 'A carter.', activity: 'x', activityKind: 'with_player' }], { id: 'hesk', depth: 'deep' }, { pc: 'Ana' })),
+    'narration.people': asPc(() => (({ npcs_present, npc_focus }) => `${npcs_present}\n---\n${npc_focus}`)(npcSlices([{ id: 'hesk', name: 'Hesk', unknownAs: 'the landlady', gist: 'The landlady.', looks: 'copper braids', activity: 'pouring drinks', body: 'Tall, raw-boned.', outfit: "Widow's black.", manner: 'Brisk.', speech: 'Low.', memory: ['Joe lied about the keys.'], facts: ['keeps the keys'], secrets: [{ id: 's1', text: 'owes money' }], relations: { pc: { attitude: 'wary', reason: 'a broken mug' }, Bo: { bond: 'her cousin' } },  }, { id: 'tam', name: 'Tam', gist: 'A carter.', activity: 'x', activityKind: 'with', activityWith: 'pc' }], { id: 'hesk', depth: 'deep' }, { pc: 'Ana' }))),
     'npc.tracker.left_behind': trackerLeftBehind([{ id: 'hesk', name: 'the landlady', unknownAs: 'the landlady', nameKnown: false, looks: 'copper braids', from: 'Common Room' }]),
     'npc.tracker.expired': trackerExpiryLines([{ id: 'hesk', handle: 'pq29k', shown: 'the landlady', what: 'turned into a gnoll' }]),
 });

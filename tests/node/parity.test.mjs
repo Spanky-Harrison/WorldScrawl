@@ -1,5 +1,6 @@
 // Production-path tests for the v4 appearance replay. They call decideNpc, fillCandidate,
 // recompose, and framesOf — the same functions the chat card and the map channel call.
+import { pickPc } from './helpers.mjs';
 import './ststub.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -15,7 +16,7 @@ const clock = i => ({ elapsed: i * 3600 });
 function chatWith(stamps, { elapsedAt = 0 } = {}) {
     const msg = { mes: 'x', is_user: false, swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_npc: [] } };
     messageKey(msg);
-    const chat = [msg];
+    const chat = pickPc([msg]);
     for (const s of stamps) msg.extra.worldscrawl_npc.push(s);
     return { chat, msg, elapsedAt };
 }
@@ -127,25 +128,25 @@ test('discard during fill leaves the committed owner, and an expired candidate c
 
 test('player undo of the only name stamp drops named; a second memory keeps met; appearance expiry does not', () => {
     const chat = [{ mes: 'b', swipe_id: 0, extra: { worldscrawl_mid: 'x', worldscrawl_npc: [
-        { type: 'npc_name', v: 2, id: 'hesk', who: 'player', swipe: 0, owner: 'n1', identity: { owner: 'n1', message: 'x', swipe: 0, npc: 'hesk', domain: 'npc_name', chat: 'c' }, decisionRev: 1 },
-        { type: 'npc_memory', v: 2, id: 'hesk', note: 'she promised a room', swipe: 0, owner: 'mem1', identity: { owner: 'mem1', message: 'x', swipe: 0, npc: 'hesk', domain: 'npc_memory', chat: 'c' }, decisionRev: 1 },
-        { type: 'npc_memory', v: 2, id: 'hesk', note: 'she laughed', swipe: 0, owner: 'mem2', identity: { owner: 'mem2', message: 'x', swipe: 0, npc: 'hesk', domain: 'npc_memory', chat: 'c' }, decisionRev: 1 },
+        { type: 'npc_name', v: 2, id: 'hesk', who: 'pc', swipe: 0, owner: 'n1', identity: { owner: 'n1', message: 'x', swipe: 0, npc: 'hesk', domain: 'npc_name', chat: 'c' }, decisionRev: 1 },
+        { type: 'npc_memory', v: 2, id: 'hesk', who: 'pc', note: 'she promised a room', swipe: 0, owner: 'mem1', identity: { owner: 'mem1', message: 'x', swipe: 0, npc: 'hesk', domain: 'npc_memory', chat: 'c' }, decisionRev: 1 },
+        { type: 'npc_memory', v: 2, id: 'hesk', who: 'pc', note: 'she laughed', swipe: 0, owner: 'mem2', identity: { owner: 'mem2', message: 'x', swipe: 0, npc: 'hesk', domain: 'npc_memory', chat: 'c' }, decisionRev: 1 },
     ] } }];
     const named = npcAt(chat, 0, cast, 'hesk');
-    assert.equal(named.relations.player.knows.state, 'named');
+    assert.equal(named.relations.pc.knows.state, 'named');
     decideNpc(chat, chat[0].extra.worldscrawl_npc[0].identity, 1, 'undo', {});
     const met = npcAt(chat, 0, cast, 'hesk');
-    assert.equal(met.relations.player.knows.state, 'met');
+    assert.equal(met.relations.pc.knows.state, 'met');
     decideNpc(chat, chat[0].extra.worldscrawl_npc[0].identity, chat[0].extra.worldscrawl_npc[0].decisionRev, 'undo', {});
     const still = npcAt(chat, 0, cast, 'hesk');
-    assert.equal(still.relations.player.knows.state, 'met');
+    assert.equal(still.relations.pc.knows.state, 'met');
     chat[0].extra.worldscrawl_npc.push({ type: 'npc_appearance', v: 2, id: 'hesk', owner: 'app', swipe: 0, start: 0, lasts: 60, contentId: 'capp', candidate: null, identity: { owner: 'app', message: 'x', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, decisionRev: 1, committed: { kind: 'appearance', op: 'set', target: 'appearance.notes', text: 'a towering woman', intent: 'taller' } });
     const during = npcAt(chat, 0, cast, 'hesk', () => ({ elapsed: 0 }));
     assert.equal(during.body, 'a towering woman');
-    assert.equal(during.relations.player.knows.state, 'met');
+    assert.equal(during.relations.pc.knows.state, 'met');
     const expired = npcAt(chat, 0, cast, 'hesk', () => ({ elapsed: 3600 }));
     assert.equal(expired.body, 'sturdy');
-    assert.equal(expired.relations.player.knows.state, 'met');
+    assert.equal(expired.relations.pc.knows.state, 'met');
 });
 
 test('recompose of an uncached full-scope rewrite calls the model once and does not add an owner', async () => {
@@ -180,7 +181,7 @@ test('framesOf replay is stable when the in-memory person is dropped', () => {
     owner.committed = { kind: 'appearance', op: 'set', target: 'appearance.notes', text: 'a towering woman', intent: 'taller' };
     owner.contentId = 'c_tall';
     owner.candidate = null;
-    const chat = [{ mes: 'x', swipe_id: 0, extra: { worldscrawl_npc: [owner] } }];
+    const chat = pickPc([{ mes: 'x', swipe_id: 0, extra: { worldscrawl_npc: [owner] } }]);
     const first = framesOf(chat, 0, cast, () => ({ elapsed: 0 })).at(-1).get('hesk');
     const second = framesOf(chat, 0, cast, () => ({ elapsed: 0 })).at(-1).get('hesk');
     assert.equal(second.body, first.body);

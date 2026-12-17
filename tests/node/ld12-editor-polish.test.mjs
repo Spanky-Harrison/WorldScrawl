@@ -13,7 +13,7 @@ import { stampCard } from '../../plugin/ui/castdata.mjs';
 import { paperDoll } from '../../plugin/ui/paperdoll.mjs';
 import { pickList } from '../../plugin/ui/picker.mjs';
 import { personReview, engineComposed, SCOPE_NOT_JUDGED } from '../../plugin/shared/cards.mjs';
-import { RIVERTON, clientDir, copytree, tmpPath } from './helpers.mjs';
+import { RIVERTON, clientDir, copytree, tmpPath, pickPc } from './helpers.mjs';
 import { hesk } from './fixtures/hesk.v2.mjs';
 import { makeDoc } from './fakedom.mjs';
 
@@ -41,7 +41,7 @@ function boot(reply = () => JSON.stringify(GNOLL)) {
     const calls = [];
     c.generateRaw = async args => { calls.push(String(args.prompt ?? '')); return reply(args); };
     Object.assign(ext.settings(), { flagNpcs: true, flagTags: true });
-    c.chat = [{ mes: 'The landlady is at the bar.', is_user: false, swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_mid: 'm0' } }];
+    c.chat = pickPc([{ mes: 'The landlady is at the bar.', is_user: false, swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_mid: 'm0' } }]);
     return { c, calls };
 }
 const track = (...people) => applyTrackerResult(0, { place: null, wait: null, people });

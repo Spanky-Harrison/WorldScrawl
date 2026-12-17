@@ -8,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { RIVERTON, TAVERN, clientDir, isTrackerCall } from './helpers.mjs';
+import { RIVERTON, TAVERN, clientDir, isTrackerCall, pickPc } from './helpers.mjs';
 import { makeDoc } from './fakedom.mjs';
 import { createStamp } from './fixtures/hesk.v2.mjs';
 
@@ -76,9 +76,9 @@ function boot({ tracker = GOOD, retry = undefined, count = undefined, autoKeep =
     const s = ext.settings();
     delete s.trackerRetry; delete s.trackerRetryCount;
     Object.assign(s, { flagNpcs: true, flagTags: true, autoKeep, autoKeepWaits: true, moveMode: 'buttons' }, retry ? { trackerRetry: retry } : {}, count ? { trackerRetryCount: count } : {});
-    const first = { is_user: false, mes: 'Evening in the common room. The landlady pours ale.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_world: { id: 'riverton', name: 'Riverton' }, worldscrawl_location: TAVERN } };
-    if (two) first.extra[NPC] = [createStamp('corwin', { name: 'Corwin', gist: 'a ferryman with a tarred coat' }), { type: 'npc_follow', v: 2, id: 'corwin' }];
-    c.chat = [first];
+    const first = { is_user: false, mes: 'Evening in the common room. The landlady pours ale.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_world: { id: 'riverton', name: 'Riverton' }, worldscrawl_location: { pc: TAVERN } } };
+    if (two) first.extra[NPC] = [createStamp('corwin', { name: 'Corwin', gist: 'a ferryman with a tarred coat' }), { type: 'npc_follow', v: 2, id: 'corwin', who: 'pc' }];
+    c.chat = pickPc([first]);
     return { c, calls: () => seen.length, marks, seen, blocks };
 }
 const say = (c, text) => { c.chat.push({ is_user: true, mes: text, swipe_id: 0, extra: { worldscrawl_intent_checked: true } }); return c.chat.length - 1; };
@@ -130,7 +130,7 @@ test('came along: the landlady walks out behind the player; the tracker says cam
     assert.deepEqual(btns(card), ['Turn off', 'Undo']);
     say(c, 'I look around the square.');
     await scene.applyFacts();
-    assert.match(blocks[ext.FACTS_KEY], /^The landlady: .*Now: with the player\./m, blocks[ext.FACTS_KEY]);
+    assert.match(blocks[ext.FACTS_KEY], /^The landlady: .*Now: with You\./m, blocks[ext.FACTS_KEY]);
     assert.ok(at(c, SQ).includes('hesk') && !at(c, TAVERN).includes('hesk'));
 });
 
@@ -158,7 +158,7 @@ test('no move: she waves from the doorway; the tracker reports nobody; she stays
 test('guards: came_along for someone never in the last scene is dropped; for someone already here, skipped; for a candidate the reply never names, dropped', async () => {
     {
         const { c } = boot({ tracker: () => ({ place: null, people: [{ id: 'mara', action: 'came_along' }], wait: null }) });
-        c.chat[0].extra[NPC] = [createStamp('mara', { name: 'Mara', gist: 'a fishwife' })];
+        c.chat[0].extra[NPC] = [{ v: 2, type: 'ws_control', control: 'pc', swipe: null }, createStamp('mara', { name: 'Mara', gist: 'a fishwife' })];
         const id = await moveTurn(c, 'out', 'Mara comes along behind you.');
         assert.deepEqual(stamps(c.chat[id], 'npc_along'), []);
         assert.ok(notes(c.chat[id]).some(x => x.kind === 'came_along' && x.status === 'skipped' && x.reason === 'came_along dropped: Mara was not with the player before the move'), JSON.stringify(notes(c.chat[id])));
@@ -322,7 +322,7 @@ const CELLAR = 'riverton:drowned_rat/cellar';
 const heskRow = c => NPCM.presentAt(c.chat, c.chat.length - 1, scene.castPack().npcs, env(c)).find(p => p.id === 'hesk');
 async function alongFromCellar(time = '15:30') {
     const b = boot({ time, tracker: k => (k === 0 ? along() : GOOD) });
-    b.c.chat[0].extra.worldscrawl_location = CELLAR;
+    b.c.chat[0].extra.worldscrawl_location = { pc: CELLAR };
     b.c.chat[0].mes = 'The cellar. The landlady is checking the casks.';
     const id = await moveTurn(b.c, 'trapdoor', 'The landlady climbs up through the trapdoor after you, still counting casks.');
     assert.equal(stamps(b.c.chat[id], 'npc_along').length, 1, JSON.stringify(notes(b.c.chat[id])));
@@ -334,7 +334,7 @@ test('5C B1: came along at 15:30, past her 16:00 entry: the people block says sh
     say(c, 'I look around the yard.');
     let row = heskRow(c);
     assert.equal(row?.alongDue ?? null, null, 'before 16:00 the hold is active: no line');
-    assert.equal(row?.activity, 'with the player');
+    assert.equal(row?.activity, 'with You');
     c.chat.pop();
     assert.equal(await ext.waitCommand('1h40m'), '');
     say(c, 'I look around the yard.');
@@ -342,10 +342,10 @@ test('5C B1: came along at 15:30, past her 16:00 entry: the people block says sh
     assert.ok(row, 'still in the scene');
     assert.deepEqual(row.alongDue, { where: 'Common Room', activity: 'pouring drinks' });
     assert.equal(row.overdue, '');
-    assert.equal(row.activity, 'with the player');
+    assert.equal(row.activity, 'with You');
     await scene.applyFacts();
     const block = blocks[ext.FACTS_KEY];
-    assert.match(block, /Now: with the player\. The landlady came along with .+ and has stayed; at this hour they would usually be at Common Room \(pouring drinks\)\./, block);
+    assert.match(block, /Now: with You\. The landlady came along with .+ and has stayed; at this hour they would usually be at Common Room \(pouring drinks\)\./, block);
     assert.doesNotMatch(block, /is (an|\d+) hours? late for|should be at /);
 });
 
@@ -363,7 +363,7 @@ test('5C B1: came along at 01:30, past her 02:00 offmap entry: the along line na
 
 test('5C B1: a plain stay hold (not came along) keeps the "late" wording', async () => {
     const { c } = boot({ time: '15:30' });
-    c.chat[0].extra.worldscrawl_location = CELLAR;
+    c.chat[0].extra.worldscrawl_location = { pc: CELLAR };
     c.chat[0].mes = 'The cellar. The landlady is checking the casks.';
     say(c, 'I wait.');
     const r = reply(c, 'The landlady says she will stay down here with you.');
@@ -383,8 +383,8 @@ const heskSchedule = might => [
 ];
 async function alongIntoMight(might) {
     const b = boot({ time: '15:30', tracker: k => (k === 0 ? along() : GOOD) });
-    b.c.chat[0].extra[NPC] = [{ type: 'npc_schedule', v: 2, id: 'hesk', schedule: heskSchedule(might) }];
-    b.c.chat[0].extra.worldscrawl_location = CELLAR;
+    b.c.chat[0].extra[NPC] = [{ v: 2, type: 'ws_control', control: 'pc', swipe: null }, { type: 'npc_schedule', v: 2, id: 'hesk', schedule: heskSchedule(might) }];
+    b.c.chat[0].extra.worldscrawl_location = { pc: CELLAR };
     b.c.chat[0].mes = 'The cellar. The landlady is checking the casks.';
     const id = await moveTurn(b.c, 'trapdoor', 'The landlady climbs up through the trapdoor after you, still counting casks.');
     assert.equal(stamps(b.c.chat[id], 'npc_along').length, 1, JSON.stringify(notes(b.c.chat[id])));
@@ -397,24 +397,24 @@ test('5C B1 (Ast r1): came along, next entry a might entry: the first option tha
     const { c, blocks } = await alongIntoMight(['riverton:no_such_place', 'riverton:drowned_rat/common_room', 'riverton:streets/square']);
     const row = heskRow(c);
     assert.ok(row, 'still in the scene');
-    assert.equal(row.activity, 'with the player');
+    assert.equal(row.activity, 'with You');
     assert.equal(row.overdue, '');
     assert.deepEqual(row.alongDue, { where: 'Common Room', activity: 'seeing to the inn' });
     await scene.applyFacts();
     const block = blocks[ext.FACTS_KEY];
-    assert.match(block, /Now: with the player\. The landlady came along with .+ and has stayed; at this hour they would usually be at Common Room \(seeing to the inn\)\./, block);
+    assert.match(block, /Now: with You\. The landlady came along with .+ and has stayed; at this hour they would usually be at Common Room \(seeing to the inn\)\./, block);
     assert.doesNotMatch(block, NOT_HERE);
 });
 test('5C B1 (Ast r1): came along, next entry a might entry where no option resolves: still with the player, and the along line is left out', async () => {
     const { c, blocks } = await alongIntoMight(['riverton:no_such_place', 'nowhere(50)']);
     const row = heskRow(c);
     assert.ok(row, 'still in the scene');
-    assert.equal(row.activity, 'with the player');
+    assert.equal(row.activity, 'with You');
     assert.equal(row.overdue, '');
     assert.equal(row.alongDue, null);
     await scene.applyFacts();
     const block = blocks[ext.FACTS_KEY];
-    assert.match(block, /Now: with the player\./, block);
+    assert.match(block, /Now: with You\./, block);
     assert.doesNotMatch(block, /came along with/);
     assert.doesNotMatch(block, NOT_HERE);
 });

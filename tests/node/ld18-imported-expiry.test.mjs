@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { client, copytree, RIVERTON, SQUARE, TAVERN, tmpPath, isTrackerCall } from './helpers.mjs';
+import { client, copytree, RIVERTON, SQUARE, TAVERN, tmpPath, isTrackerCall, pickPc } from './helpers.mjs';
 import { hesk, v2 } from './fixtures/hesk.v2.mjs';
 import { makeDoc } from './fakedom.mjs';
 const { composeAppearance } = await import('../../extension/npceffects.mjs');
@@ -86,12 +86,12 @@ const btns = root => root.querySelectorAll('.worldscrawl_card_btn').map(b => b.t
 const byText = (root, t) => root.querySelectorAll('.worldscrawl_card_btn').find(b => b.textContent === t);
 const keysOf = c => notices(c).flatMap(x => x.m.extra.worldscrawl_notice_people.map(p => p.key));
 /** A story message that already has Hesk in play (a follow stamp), so an imported expiry can be announced. */
-const seen = (stamps = []) => bot([{ swipe: 0, v: 2, type: 'npc_follow', id: 'hesk' }, ...stamps]);
+const seen = (stamps = []) => bot([{ swipe: 0, v: 2, who: 'pc', type: 'npc_follow', id: 'hesk' }, ...stamps]);
 
 
 /** The file a source chat exports with Include active effects: Hesk in the rain, 25 minutes in (35 left on three, 65 on the mark). */
 async function exportedFile(w) {
-    w.c.chat = [bot(TEMP()), wait(25 * MIN)];
+    w.c.chat = pickPc([bot(TEMP()), wait(25 * MIN)]);
     const r = await scene.exportNpc('hesk', { update: true, includeEffects: true });
     assert.equal(r?.ok, true, r?.error);
     w.refresh();
@@ -102,7 +102,7 @@ test('A. a fresh chat from an exported file: the effects end with one notice eac
     const w = world(), { c } = w;
     const f = await exportedFile(w);
     assert.deepEqual(f.activeEffects.map(e => e.remaining), [35, 35, 35, 65]);
-    c.chat = [seen(), userWait(30)];
+    c.chat = pickPc([seen(), userWait(30)]);
     await narrate();
     assert.equal(notices(c).length, 0, '30 minutes: nothing has ended yet');
     c.chat.push(userWait(10));
@@ -144,12 +144,12 @@ test('B. the window: an end before the last story reply is old news; one on the 
     const w = world(), { c, blocks } = w;
     await exportedFile(w);
     // ended while the story was already being told: nothing new
-    c.chat = [seen(), userWait(40), reply('She dries off by the fire.'), user('I look at her.')];
+    c.chat = pickPc([seen(), userWait(40), reply('She dries off by the fire.'), user('I look at her.')]);
     await narrate();
     assert.equal(notices(c).length, 0, 'the narrator already spoke after it ended');
     assert.deepEqual(scene.freshPersonExpiries(c.chat, c.chat.length - 1), []);
     // ended on the wait just asked
-    c.chat = [seen(), reply('Rain.'), userWait(40)];
+    c.chat = pickPc([seen(), reply('Rain.'), userWait(40)]);
     const fresh = scene.freshPersonExpiries(c.chat, c.chat.length - 1);
     assert.deepEqual(fresh.map(x => x.key), ['imp:hesk:0', 'imp:hesk:1', 'imp:hesk:2']);
     assert.equal(fresh[0].shown, 'the landlady', 'named the way the player knows her');
@@ -179,7 +179,7 @@ test('C. a temporary full rewrite that came with the file ends with the notice a
     const fileBase = appearanceBaseOf(w.file('hesk'));
     const resultKey = composeAppearance(fileBase, [{ op: 'full', target: 'appearance', intent: 'turned into a gnoll', start: 0, lasts: 20 }], { elapsed: 0 }).runs[0].key;
     w.write('hesk', withEffects([{ op: 'full', target: 'appearance', remaining: 20, intent: 'turned into a gnoll', result: gnoll, resultKey }]));
-    c.chat = [seen(), userWait(10)];
+    c.chat = pickPc([seen(), userWait(10)]);
     const before = npcAt(c.chat, 1, w.castRows(), 'hesk', i => scene.npcClock(c.chat, i));
     assert.equal(before.appearance.gist, gnoll.appearance.gist);
     await narrate();
@@ -199,7 +199,7 @@ test('D. a failed rebuild after an imported effect ends: the notice shows the fa
     w.write('hesk', withEffects([{ op: 'set', target: 'appearance.notes', text: 'a gnoll frame', remaining: 60, intent: 'turned into a gnoll' }]));
     // a lasting full rewrite with no cache sits under it: the end of the effect needs the model once
     const scar = owner('full', 'appearance', '', { intent: 'a scar across her cheek' });
-    c.chat = [bot([scar]), userWait(120)];
+    c.chat = pickPc([bot([scar]), userWait(120)]);
     model.fail = true;
     await narrate();
     const [notice] = notices(c);
@@ -233,7 +233,7 @@ test('E. an unmet person\'s imported effects lapse quietly: no notice, no narrat
     const w = world(), { c, blocks } = w;
     w.write('hesk', withEffects([{ op: 'set', target: 'appearance.features.hair', text: 'wet', remaining: 5, intent: 'caught in the rain' }]));
     // The player is on the square, off-screen from Hesk, and has never met her.
-    c.chat = [user('I stand in the square.', { worldscrawl_move: { to: SQUARE } }), bot([]), userWait(10)];
+    c.chat = pickPc([user('I stand in the square.', { worldscrawl_move: { to: SQUARE } }), bot([]), userWait(10)]);
     assert.equal(c.chat[0].extra.worldscrawl_npc_baseline, undefined, 'nothing has replayed her yet');
     assert.equal(await scene.postExpiryNotices(), null, 'no notice: she has not been in play');
     assert.equal(c.chat[0].extra.worldscrawl_npc_baseline, undefined, 'an unmet person is not pinned just to look for expiries');
@@ -265,7 +265,7 @@ test('F. one native and several imported effects: distinct keys, ordered by end;
         { op: 'add', target: 'appearance.marks+', text: { id: 'hand', text: 'a red handprint', at: 'cheek' }, remaining: 90 },
     ]));
     const native = owner('set', 'appearance.features.build', 'hunched', { lasts: 25, intent: 'a hunch' });
-    c.chat = [bot([native]), userWait(40)];
+    c.chat = pickPc([bot([native]), userWait(40)]);
     await narrate();
     const [one] = notices(c);
     assert.deepEqual(one.m.extra.worldscrawl_notice_people.map(p => p.key), ['imp:hesk:1', `own:${native.owner}`, 'imp:hesk:0'], 'in the order they ended');
@@ -284,7 +284,7 @@ test('G. an imported effect that ends while she stays in the scene: one "fades" 
         { op: 'set', target: 'appearance.features.hair', text: 'wet', remaining: 10, intent: 'caught in the rain' },
         { op: 'set', target: 'appearance.features.eyes', text: 'red', remaining: 60, intent: 'a red glare' },
     ]));
-    c.chat = [bot([{ swipe: 0, v: 2, type: 'npc_follow', id: 'hesk' }]), user('I step into the inn.', { worldscrawl_move: { to: TAVERN } }), reply('Hesk looks up from the bar.'), userWait(15)];
+    c.chat = pickPc([bot([{ swipe: 0, v: 2, who: 'pc', type: 'npc_follow', id: 'hesk' }]), user('I step into the inn.', { worldscrawl_move: { to: TAVERN } }), reply('Hesk looks up from the bar.'), userWait(15)]);
     const cast = w.castRows(), clock = i => scene.npcClock(c.chat, i);
     const a = npcAt(c.chat, 2, cast, 'hesk', clock), b = npcAt(c.chat, 3, cast, 'hesk', clock);
     assert.deepEqual(a.liveOps.map(o => o.owner), ['imp:hesk:0', 'imp:hesk:1'], 'each imported effect has its own owner');
@@ -299,7 +299,7 @@ test('G. an imported effect that ends while she stays in the scene: one "fades" 
 test('H. Edit on an imported expiry notice writes a normal lasting change on the notice; deleting the notice removes it; the effect does not come back', async () => {
     const w = world(), { c } = w;
     w.write('hesk', withEffects([{ op: 'set', target: 'appearance.features.hair', text: 'wet', remaining: 5, intent: 'caught in the rain' }]));
-    c.chat = [seen(), userWait(10)];
+    c.chat = pickPc([seen(), userWait(10)]);
     await narrate();
     const [notice] = notices(c);
     assert.ok(notice);
@@ -318,7 +318,7 @@ test('I. an export after the effect ended carries no activeEffects; the file\'s 
     const f = await exportedFile(w);
     assert.equal(f.activeEffects.length, 4);
     w.write('hesk', f);
-    c.chat = [bot([]), userWait(70)];
+    c.chat = pickPc([bot([]), userWait(70)]);
     await narrate();
     const r = await scene.exportNpc('hesk', { update: true, includeEffects: true });
     assert.equal(r?.ok, true, r?.error);
@@ -327,7 +327,7 @@ test('I. an export after the effect ended carries no activeEffects; the file\'s 
 });
 
 test('unit: personExpiriesBetween windows, keys and labels for imported owners; effectWhat never prints an object', () => {
-    const chat = [bot([])];
+    const chat = pickPc([bot([])]);
     chat[0].extra.worldscrawl_npc_baseline = { hesk: { effects: [
         { op: 'set', target: 'appearance.features.hair', text: 'wet', remaining: 10, intent: 'rain' },
         { op: 'add', target: 'outfit.worn+', text: { id: 's', garment: 'wet shawl' }, remaining: 20 },
@@ -349,7 +349,7 @@ test('a long chat with an unmet NPC caps framesOf calls across later turns (memo
     const w = world(), { c } = w;
     w.write('hesk', withEffects([{ op: 'set', target: 'appearance.features.hair', text: 'wet', remaining: 5000, intent: 'caught in the rain' }]));
     const N = 300, MORE = 10;
-    c.chat = [user('I stand in the square.', { worldscrawl_move: { to: SQUARE } })];
+    c.chat = pickPc([user('I stand in the square.', { worldscrawl_move: { to: SQUARE } })]);
     for (let i = 1; i < N; i++) c.chat.push(i % 2 ? user('I wait here.') : reply('The square is quiet.'));
     assert.equal(c.chat.length, N);
     const look = () => scene.personExpiriesIn(c.chat, 0, 1e9, 'you');
@@ -370,10 +370,10 @@ test('a long chat with an unmet NPC caps framesOf calls across later turns (memo
 test('the in-play memo rewinds when an earlier message is edited: a new stamp is seen, a deleted stamp is not kept', async () => {
     const w = world(), { c } = w;
     w.write('hesk', withEffects([{ op: 'set', target: 'appearance.features.hair', text: 'wet', remaining: 5, intent: 'caught in the rain' }]));
-    c.chat = [user('I stand in the square.', { worldscrawl_move: { to: SQUARE } }), bot([]), userWait(10)];
+    c.chat = pickPc([user('I stand in the square.', { worldscrawl_move: { to: SQUARE } }), bot([]), userWait(10)]);
     assert.equal(await scene.postExpiryNotices(), null, 'unmet: nothing announced');
     // edit the empty story message: she has been with the player since the start (clock 0, before the effect ended)
-    c.chat[1].extra[NPC_KEY] = [{ swipe: 0, v: 2, type: 'npc_follow', id: 'hesk' }];
+    c.chat[1].extra[NPC_KEY] = [{ swipe: 0, v: 2, who: 'pc', type: 'npc_follow', id: 'hesk' }];
     const posted = await scene.postExpiryNotices();
     assert.ok(posted, 'the memo rewound and saw the new stamp');
     assert.deepEqual(posted.extra.worldscrawl_notice_people.map(p => p.key), ['imp:hesk:0']);
@@ -384,7 +384,7 @@ test('the in-play memo rewinds when an earlier message is edited: a new stamp is
 });
 
 const LOC = 'worldscrawl_location';
-const at = (mes, address, extra = {}) => user(mes, { worldscrawl_move: { to: address }, [LOC]: address, ...extra });
+const at = (mes, address, extra = {}) => user(mes, { worldscrawl_move: { to: address }, [LOC]: { pc: address }, ...extra });
 const heskHere = (c, w, i) => {
     const rec = scene.castPack()?.npcs?.find(n => n.id === 'hesk') ?? w.castRows().find(n => n.id === 'hesk');
     const env = { ...scene.npcEnv(c.chat, null), pin: false };
@@ -416,11 +416,11 @@ async function noExpiryTold(c, blocks, label) {
 function meetByPresence(w) {
     w.write('hesk', withEffects([{ op: 'set', target: 'appearance.features.hair', text: 'wet', remaining: 600, intent: 'caught in the rain' }]));
     const { c } = w;
-    c.chat = [
+    c.chat = pickPc([
         at('I stand in the square.', SQUARE),
         userWait(8 * 60), // 16:00, still on the square: she is pouring drinks at the inn
         at('I go into the inn.', TAVERN),
-    ];
+    ]);
     return c.chat.length - 1; // k
 }
 
@@ -430,7 +430,7 @@ test('swiping away the presence-only meeting: the imported effect ends with no n
     assert.equal(heskHere(c, w, k), true, 'she is in the scene at k (no person stamp)');
     assert.equal((c.chat[k].extra[NPC_KEY] ?? []).length, 0, 'no person stamp on k');
     assert.deepEqual(scene.personExpiriesIn(c.chat, 0, scene.npcClock(c.chat, k).elapsed, 'you'), [], 'memo fills; nothing has ended yet (8h of 10h)');
-    swipeAway(c.chat[k], 'I stay in the square.', { worldscrawl_move: { to: SQUARE }, [LOC]: SQUARE });
+    swipeAway(c.chat[k], 'I stay in the square.', { worldscrawl_move: { to: SQUARE }, [LOC]: { pc: SQUARE } });
     assert.equal(heskHere(c, w, k), false, 'after the swipe she is no longer in the scene at k');
     c.chat.push(userWait(3 * 60)); // 11h: the effect has ended
     await noExpiryTold(c, blocks, 'swipe');
@@ -453,7 +453,7 @@ test('the in-play memo does not leak into a new chat spliced into the same array
     c.chatId = chatId;
     c.getCurrentChatId = () => chatId;
     // At 16:00 in the tavern on message 0: she is in the scene (no person stamp).
-    c.chat = [at('Evening in the common room.', TAVERN, { worldscrawl_wait: { seconds: 8 * 3600 } })];
+    c.chat = pickPc([at('Evening in the common room.', TAVERN, { worldscrawl_wait: { seconds: 8 * 3600 } })]);
     assert.equal(heskHere(c, w, 0), true, 'present at msg 0 in chat A');
     assert.deepEqual(scene.personExpiriesIn(c.chat, 0, scene.npcClock(c.chat, 0).elapsed, 'you'), [], 'memo fills in chat A');
     // SillyTavern reuses the same array: splice in a new chat where she is unmet.
@@ -471,7 +471,7 @@ test('the in-play memo does not leak into a new chat when the messages sign the 
     c.chatId = chatId;
     c.getCurrentChatId = () => chatId;
     const evening = at('Evening in the common room.', TAVERN, { worldscrawl_wait: { seconds: 8 * 3600 } });
-    c.chat = [evening];
+    c.chat = pickPc([evening]);
     assert.equal(heskHere(c, w, 0), true, 'present at msg 0 in chat A');
     assert.deepEqual(scene.personExpiriesIn(c.chat, 0, scene.npcClock(c.chat, 0).elapsed, 'you'), [], 'memo fills in chat A');
     // Same message signature in chat B, but her schedule no longer puts her here (cast-pack

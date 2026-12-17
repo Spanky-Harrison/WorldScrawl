@@ -2,7 +2,7 @@ import './ststub.mjs';
 import './useprompts.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { client, RIVERTON, YARD } from './helpers.mjs';
+import { client, RIVERTON, YARD, pickPc } from './helpers.mjs';
 
 // ---- from digcourtyard.test.mjs
 {
@@ -52,7 +52,7 @@ test('a failed break-through is told plainly to the narrator after the player\'s
     assert.doesNotMatch(after[0], /flag/, 'no engine bookkeeping in the narrator line');
 });
 test('after a failed break-through the reply cannot add a room or passage', () => {
-    const chat = [{ is_user: true, mes: SAID, extra: { worldscrawl_dig_failed: true } }, { is_user: false, mes: 'The window gives way...' }];
+    const chat = pickPc([{ is_user: true, mes: SAID, extra: { worldscrawl_dig_failed: true } }, { is_user: false, mes: 'The window gives way...' }]);
     assert.equal(ext.digFailedBefore(chat, 1), true);
     assert.equal(ext.digFailedBefore([{ is_user: true, mes: 'hi', extra: {} }, { mes: 'x' }], 1), false);
 });

@@ -61,7 +61,7 @@ function boot(reply = 'The stool splinters the floorboards near the bar.') {
     c.saveChat = async () => {}; c.saveSettingsDebounced = () => {}; c.updateMessageBlock = () => {}; c.setExtensionPrompt = () => {};
     ext.settings().flagTags = true; ext.settings().autoKeep = false;
     c.chat = [
-        { is_user: true, mes: 'I kick the stool over.', swipe_id: 0, extra: { worldscrawl_move: { to: TAVERN } } },
+        { is_user: true, mes: 'I kick the stool over.', swipe_id: 0, extra: { worldscrawl_npc: [{ v: 2, type: 'ws_control', control: 'pc', swipe: null }], worldscrawl_move: { to: TAVERN } } },
         { is_user: false, mes: reply, swipe_id: 0, swipe_info: [{ extra: {} }], extra: {} },
     ];
     return c;
@@ -79,7 +79,7 @@ const OLD_WHAT = /The player or narrator noted/;
 /** The flag card's status line for message 1, as drawn. */
 function cardText() {
     const doc = makeDoc([0, 1]); globalThis.document = doc; renderPatchCards();
-    return doc.querySelector('.worldscrawl_patchcard')?.textContent ?? '';
+    return doc.querySelectorAll('.worldscrawl_patchcard').map(e => e.textContent).find(t => !/Playing as /.test(t)) ?? ''; // P1b-2: not the pick's card
 }
 
 test('C1 + C2: the scope question has no filled-in area example and the scope system prompt says a person is not a place', async () => {
@@ -209,7 +209,7 @@ test('C6: the narrator\'s aftermath line ("Do not describe it.") is not sent to 
     await flush(60);
     const c = SillyTavern.getContext();
     assert.ok(c.chat.some(m => m?.extra?.worldscrawl_patches?.length), 'the change was kept');
-    c.chat.push({ is_user: true, mes: 'I set a candle on the bar.', swipe_id: 0, extra: {} }, { is_user: false, mes: 'Smoke fills the room.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_location: TAVERN } }); // the narrated reply carries where the party is
+    c.chat.push({ is_user: true, mes: 'I set a candle on the bar.', swipe_id: 0, extra: {} }, { is_user: false, mes: 'Smoke fills the room.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_location: { pc: TAVERN } } }); // the narrated reply carries where the party is
     const id = c.chat.length - 1;
     aftermathAsked = 0;
     calls = model(ANSWERS);

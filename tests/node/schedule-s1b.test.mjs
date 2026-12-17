@@ -7,11 +7,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { RIVERTON, TAVERN, copytree, tmpPath, write, clientDir, isTrackerCall } from './helpers.mjs';
+import { RIVERTON, TAVERN, copytree, tmpPath, write, clientDir, isTrackerCall, pickPc } from './helpers.mjs';
 import { validateRecord } from '../../plugin/npc.mjs';
 import { loadCast, saveCastNpc, tidyRecord } from '../../plugin/cast.mjs';
 import { NOWHERE, areaPick, blockStartOf, exportRecord, hashRoll, hashScore, mightKey, mightTable, parseMightOption, pickFromTable, readMightEntry, wanderChain } from '../../plugin/shared/npc.mjs';
 import { castRows, filterRows, formFromRecord, formProblems, mightText, recordFromForm, whyRows } from '../../plugin/ui/castdata.mjs';
+(await import('../../plugin/ui/castdata.mjs')).setSelf('pc'); // P1b-2: the Cast pane's "you" is the fixture protagonist
 
 const ext = await import('../../extension/index.js');
 const NPC = await import('../../extension/npc.mjs');
@@ -31,10 +32,10 @@ const H = (h, m = 0) => h * 60 + m;
 
 // Tam: a wandering block 09:00-12:00 that, on the Riverton start date, goes square 09:00, away 09:30, the common room
 // 10:00-10:30 (a short segment), then the square 10:30-11:30 (fixed by the seed: the person, the entry, the segment start).
-const TAM = { schema: 2, id: 'tam', name: 'Tam', identity: { gist: 'An old net-mender with tar on his hands.' }, relations: { player: { attitude: 'indifferent' } },
+const TAM = { schema: 2, id: 'tam', name: 'Tam', identity: { gist: 'An old net-mender with tar on his hands.' }, relations: { pc: { attitude: 'indifferent' } },
     schedule: [{ might: [`${BAR}(30)`, `${SQ}(30)`, 'nowhere'], activity: 'mending nets', from: '09:00', to: '12:00', wandering: true }] };
 // Bryn: a normal block 09:00-12:00, always the common room; the rest of the day nowhere.
-const BRYN = { schema: 2, id: 'bryn', name: 'Bryn', identity: { gist: 'A ferryman waiting for the tide.' }, relations: { player: { attitude: 'indifferent' } },
+const BRYN = { schema: 2, id: 'bryn', name: 'Bryn', identity: { gist: 'A ferryman waiting for the tide.' }, relations: { pc: { attitude: 'indifferent' } },
     schedule: [{ might: [BAR], activity: 'waiting for the tide', from: '09:00', to: '12:00' }] };
 
 const servers = new Map();
@@ -73,12 +74,12 @@ function boot({ time = '09:00', cards = [TAM, BRYN] } = {}) {
     c.registerFunctionTool = () => {}; c.unregisterFunctionTool = () => {};
     c.generateRaw = async args => { calls.push(String(args?.prompt ?? '')); return isTrackerCall(args) ? '{"place": null, "people": [], "wait": null}' : ''; };
     Object.assign(ext.settings(), { flagNpcs: true, flagTags: true, autoKeep: false });
-    c.chat = [{ is_user: false, mes: 'The common room is quiet.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_world: { id: 'riverton', name: 'Riverton' }, worldscrawl_location: BAR } }];
+    c.chat = pickPc([{ is_user: false, mes: 'The common room is quiet.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_world: { id: 'riverton', name: 'Riverton' }, worldscrawl_location: { pc: BAR } } }]);
     return { c, blocks, calls, server, dir };
 }
 const say = (c, text, extra = {}) => { const m = { is_user: true, mes: text, swipe_id: 0, extra }; c.chat.push(m); return m; };
 const reply = (c, text, extra = {}) => { const m = { is_user: false, mes: text, swipe_id: 0, swipes: [text], swipe_info: [{ extra: {} }], extra }; c.chat.push(m); return m; };
-const envOf = c => scene.npcEnv(c.chat, { address: c.chat.findLast?.(m => m.extra?.worldscrawl_location)?.extra.worldscrawl_location ?? BAR });
+const envOf = c => scene.npcEnv(c.chat, { address: c.chat.findLast?.(m => m.extra?.worldscrawl_location?.pc)?.extra.worldscrawl_location.pc ?? BAR });
 const cast = () => scene.castPack().npcs;
 const person = id => cast().find(n => n.id === id);
 const day0 = c => envOf(c).clock(0).day;
@@ -305,7 +306,7 @@ test('Remember in a room made in play (the Storage Nook): the schedule and stay 
     c.chat[0].extra.worldscrawl_patches = [NOOK_PATCH];
     await ext.refreshLivePlaces();
     fakeModel(c, PIP);
-    reply(c, 'In the storage nook, a potgirl named Pip hides behind the jars.', { worldscrawl_location: NOOK });
+    reply(c, 'In the storage nook, a potgirl named Pip hides behind the jars.', { worldscrawl_location: { pc: NOOK } });
     await scene.offerRemember(c.chat[1], 'Pip');
     await scene.keepRemember(1);
     const m = c.chat[1];

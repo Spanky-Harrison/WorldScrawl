@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { RIVERTON, TAVERN, copytree, tmpPath, write, clientDir } from './helpers.mjs';
+import { RIVERTON, TAVERN, copytree, tmpPath, write, clientDir, pickPc } from './helpers.mjs';
 import { validateRecord } from '../../plugin/npc.mjs';
 import { FAVORITES_MAX, PATTERNS, PICK_PATTERNS, SCHEDULE_FIELDS, expandPattern, metSpotBlock, spotsCover, passingThrough, pickFromValues, pickSummary, pickValues, readSchedulePick, spotShares } from '../../plugin/shared/npc.mjs';
 import { makeDoc } from './fakedom.mjs';
@@ -65,12 +65,12 @@ function boot({ time = '10:00', cards = [] } = {}) {
     c.setExtensionPrompt = (key, text) => { blocks[key] = String(text ?? ''); };
     c.registerFunctionTool = () => {}; c.unregisterFunctionTool = () => {};
     Object.assign(ext.settings(), { flagNpcs: true, flagTags: true, autoKeep: false });
-    c.chat = [{ is_user: false, mes: 'The common room is quiet.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_world: { id: 'riverton', name: 'Riverton' }, worldscrawl_location: BAR } }];
+    c.chat = pickPc([{ is_user: false, mes: 'The common room is quiet.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_world: { id: 'riverton', name: 'Riverton' }, worldscrawl_location: { pc: BAR } } }]);
     return { c, blocks, server };
 }
 const say = (c, text) => { const m = { is_user: true, mes: text, swipe_id: 0, extra: {} }; c.chat.push(m); return m; };
 const reply = (c, text, extra = {}) => { const m = { is_user: false, mes: text, swipe_id: 0, swipes: [text], swipe_info: [{ extra: {} }], extra }; c.chat.push(m); return m; };
-const envOf = c => scene.npcEnv(c.chat, { address: c.chat.findLast?.(m => m.extra?.worldscrawl_location)?.extra.worldscrawl_location ?? BAR });
+const envOf = c => scene.npcEnv(c.chat, { address: c.chat.findLast?.(m => m.extra?.worldscrawl_location?.pc)?.extra.worldscrawl_location.pc ?? BAR });
 const cast = () => scene.castPack().npcs;
 const day0 = c => envOf(c).clock(0).day;
 const stampsOf = (m, type) => (m.extra?.[NPC_KEY] ?? []).filter(s => s.type === type);

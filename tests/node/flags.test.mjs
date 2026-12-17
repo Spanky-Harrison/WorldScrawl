@@ -1,5 +1,5 @@
 import './ststub.mjs';
-import { extSource } from './helpers.mjs';
+import { extSource, pickPc } from './helpers.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -22,7 +22,7 @@ ext.setPrompts(def);
 const src = extSource();
 
 test('replyAfter: the narrator reply right after a player message, skipping engine notices', () => {
-    const chat = [{ is_user: true }, { is_system: true }, { is_user: false }, { is_user: true }];
+    const chat = pickPc([{ is_user: true }, { is_system: true }, { is_user: false }, { is_user: true }]);
     assert.equal(ext.replyAfter(chat, 0), 2);
     assert.equal(ext.replyAfter(chat, 3), -1, 'no reply yet');
     assert.equal(ext.replyAfter([{ is_user: true }, { is_user: true }, { is_user: false }], 0), -1, 'another player message first');
@@ -269,7 +269,7 @@ test('a no-op appearance is warned and not rebuilt; a soaked arrival still appli
     const reply = async (mes, item) => {
         rebuilds = 0;
         const msg = { mes, is_user: false, swipe_id: 0, extra: {} };
-        c.chat = [msg];
+        c.chat = pickPc([msg]);
         await ext.applyTrackerResult(0, ext.readTrackerAnswer({ place: null, people: [{ id: 'hesk', action: 'appearance', ...item }], wait: null }));
         return msg;
     };
@@ -350,12 +350,12 @@ test('tracker payloads use the person apply, including the no-op appearance reje
         const apply = async (answer) => {
             rebuilds = 0;
             const msg = { mes: 'Hesk is here.', is_user: false, swipe_id: 0, extra: {} };
-            c.chat = [msg];
+            c.chat = pickPc([msg]);
             await ext.applyTrackerResult(0, ext.readTrackerAnswer(answer));
             return msg;
         };
         const looks = await apply({ people: [{ id: 'hesk', action: 'appearance', intent: 'looks' }] });
-        assert.equal(looks.extra?.worldscrawl_npc, undefined);
+        assert.deepEqual((looks.extra?.worldscrawl_npc ?? []).filter(s => s?.type !== 'ws_control'), []); // P1b-2: only the pick
         assert.match(JSON.stringify(looks.extra?.worldscrawl_npcwarn ?? []), /appearance did not change/);
         assert.equal(looks.extra.worldscrawl_npcwarn[0].source, 'tracker');
         assert.equal(rebuilds, 0);
@@ -396,12 +396,12 @@ test('flag gates block tracker proposals; a pasted ws_flag tag still applies and
         s.flagNpcs = false;
         s.flagTags = false;
         const gated = { mes: 'Hesk walks in soaked.', is_user: false, swipe_id: 0, extra: {} };
-        c.chat = [gated];
+        c.chat = pickPc([gated]);
         await ext.applyTrackerResult(0, ext.readTrackerAnswer({ place: { changed: true, note: 'the roof fell in' }, people: [{ id: 'hesk', action: 'appearance', intent: 'soaked from the rain', fields: 'outfit' }] }));
-        assert.equal(gated.extra.worldscrawl_npc, undefined);
+        assert.deepEqual((gated.extra.worldscrawl_npc ?? []).filter(s => s?.type !== 'ws_control'), []);
         assert.equal(gated.extra.worldscrawl_flag, undefined);
         const pasted = { mes: 'Soaked. [ws_npc: appearance | hesk | soaked from the rain | outfit] [ws_flag: place | the roof fell in]', is_user: false, swipe_id: 0, extra: {} };
-        c.chat = [pasted];
+        c.chat = pickPc([pasted]);
         await ext.onReplyForFlags(0);
         assert.equal((pasted.extra.worldscrawl_npc ?? []).some(x => x.type === 'npc_appearance'), false, '5C B7: the reply ws_npc tag never applies');
         assert.doesNotMatch(pasted.mes, /ws_npc/, 'and is removed from the reply');
@@ -419,7 +419,7 @@ test('flag gates block tracker proposals; a pasted ws_flag tag still applies and
                 worldscrawl_waitcard: { source: 'tracker', label: 'waited 45m', swipe: 0, seconds: 2700 },
             },
         };
-        c.chat = [swipe];
+        c.chat = pickPc([swipe]);
         await ext.onStorySwipe(0);
         const left = swipe.extra.worldscrawl_npc ?? [];
         assert.equal(left.some(x => x.source === 'tracker'), false);
@@ -534,7 +534,7 @@ test('the tracker scrap is one pass over the live place and every field a person
         appearance: { gist: 'copper braids', notes: 'Tall.' }, outfit: { note: 'An apron.' },
         facts: ['one', 'two', 'three', 'four', 'five', 'six', 'seven'],
         historical: ['Joe lied about the coin.'],
-        relations: { player: { attitude: 'friendly', reason: 'they paid' } },
+        relations: { pc: { attitude: 'friendly', reason: 'they paid' } },
         schedule: [{ place: BAR, activity: 'pouring drinks' }],
     }, { file: 'hesk.json', places: new Set([BAR]) });
     rememberWorlds({ default: 'riverton', worlds: [{ id: 'riverton', name: 'Riverton', cast: [card], places: [BAR], subs: [], regions: ['riverton'], elsewhere: [] }] });
@@ -578,7 +578,7 @@ test('appearance rebuild settles complete, bad, and late answers without a parti
         let calls = 0;
         c.generateRaw = async () => { calls++; return typeof reply === 'function' ? reply() : reply; };
         const msg = stamp();
-        c.chat = [msg];
+        c.chat = pickPc([msg]);
         await scene.ensureAppearanceRebuilds(0, { ids: ['hesk'], timeout });
         return { calls, msg, play: npcAt(c.chat, 0, [], 'hesk') };
     };
@@ -603,7 +603,7 @@ test('appearance rebuild settles complete, bad, and late answers without a parti
     let late = '';
     c.generateRaw = () => new Promise(resolve => { late = () => resolve(good); });
     const hung = stamp();
-    c.chat = [hung];
+    c.chat = pickPc([hung]);
     await scene.ensureAppearanceRebuilds(0, { ids: ['hesk'], timeout: 30 });
     late();
     await new Promise(r => setTimeout(r, 20));
@@ -612,7 +612,7 @@ test('appearance rebuild settles complete, bad, and late answers without a parti
     let calls = 0;
     c.generateRaw = async () => { calls++; return good; };
     const dup = stamp();
-    c.chat = [dup];
+    c.chat = pickPc([dup]);
     const first = scene.retryAppearance(0, 'hesk', 'magically young');
     const second = await scene.retryAppearance(0, 'hesk', 'magically young');
     await first;
@@ -635,7 +635,7 @@ test('a failed full rewrite does not cache a partial appearance', async () => {
         createStamp('hesk', { name: 'Hesk', gist: 'landlady', looks: 'copper braids', body: 'sturdy', outfit: 'wool' }, { swipe: 0 }),
         { swipe: 0, type: 'npc_appearance', v: 2, id: 'hesk', intent: 'centaur', op: 'full', target: 'appearance', owner: 'oc', start: 0, lasts: null, contentId: 'cc', candidate: null, identity: { owner: 'oc', message: 'm', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, committed: { kind: 'appearance', op: 'full', target: 'appearance', intent: 'centaur' } },
     ] } };
-    c.chat = [msg];
+    c.chat = pickPc([msg]);
     await scene.ensureAppearanceRebuilds(0, { ids: ['hesk'], timeout: 200 });
     const play = npcAt(c.chat, 0, [], 'hesk');
     assert.equal(play.appearanceHow, 'pending');
@@ -670,7 +670,7 @@ test('a committed set with explicit text needs no model; Looks is assembled', as
         createStamp('hesk', { name: 'Hesk', gist: 'landlady', looks: 'copper braids', body: 'sturdy', outfit: 'wool' }, { swipe: 0 }),
         { swipe: 0, type: 'npc_appearance', v: 2, id: 'hesk', intent: 'taller', op: 'set', target: 'appearance.notes', text: 'a towering woman', owner: 'ot', start: 0, lasts: null, contentId: 'ct', candidate: null, identity: { owner: 'ot', message: 'm', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, committed: { kind: 'appearance', op: 'set', target: 'appearance.notes', text: 'a towering woman', intent: 'taller' } },
     ] } };
-    c.chat = [msg];
+    c.chat = pickPc([msg]);
     c.generateRaw = async (args) => { prompts.push(args.prompt); return 'I cannot rewrite that.'; };
     await scene.ensureAppearanceRebuilds(0, { ids: ['hesk'], timeout: 200 });
     assert.equal(prompts.length, 0, 'deleted: Looks is no longer a model summary');
@@ -693,15 +693,15 @@ test('expiry of a temporary set is engine-composed; no model call', async () => 
     c.chatMetadata = { worldscrawl_enabled: true };
     c.saveChat = async () => {};
     document.querySelectorAll = () => [];
-    const chat = [
+    const chat = pickPc([
         { mes: 'Both forms.', is_user: false, swipe_id: 0, swipe_info: [{ extra: {} }], extra: { [NPC_KEY]: [
             createStamp('hesk', { name: 'Hesk', gist: 'x', looks: 'copper braids', body: 'sturdy', outfit: 'wool' }, { swipe: 0 }),
             { swipe: 0, type: 'npc_appearance', v: 2, id: 'hesk', intent: 'gnoll', op: 'set', target: 'appearance.notes', text: 'a gnoll frame', owner: 'og', start: 0, lasts: 120, contentId: 'cg', candidate: null, identity: { owner: 'og', message: 'm', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, committed: { kind: 'appearance', op: 'set', target: 'appearance.notes', text: 'a gnoll frame', intent: 'gnoll' } },
             { swipe: 0, type: 'npc_appearance', v: 2, id: 'hesk', intent: 'centaur', op: 'set', target: 'appearance.notes', text: 'a centaur barrel', owner: 'oce', start: 0, lasts: 60, contentId: 'cce', candidate: null, identity: { owner: 'oce', message: 'm', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, committed: { kind: 'appearance', op: 'set', target: 'appearance.notes', text: 'a centaur barrel', intent: 'centaur' } },
         ] } },
         { mes: 'An hour later.', is_user: false, swipe_id: 0, extra: { worldscrawl_wait: { seconds: 3600 } } },
-    ];
-    c.chat = chat;
+    ]);
+    c.chat = pickPc(chat);
     const prompts = [];
     c.generateRaw = async (args) => { prompts.push(args.prompt); return '{"appearance":{"gist":"should not be used"}}'; };
     await scene.ensureAppearanceRebuilds(1, { ids: ['hesk'], timeout: 200 });
@@ -724,7 +724,7 @@ test('undo of a set with text is engine-only; Looks follows the remaining ops', 
         createStamp('hesk', { name: 'Hesk', gist: 'x', looks: 'copper braids', body: 'sturdy', outfit: 'wool' }, { swipe: 0 }),
         { swipe: 0, type: 'npc_appearance', v: 2, id: 'hesk', intent: 'taller', op: 'set', target: 'appearance.notes', text: 'a towering woman', owner: 'ot2', start: 0, lasts: null, contentId: 'ct2', candidate: null, identity: { owner: 'ot2', message: 'm', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, committed: { kind: 'appearance', op: 'set', target: 'appearance.notes', text: 'a towering woman', intent: 'taller' } },
     ] } };
-    c.chat = [msg];
+    c.chat = pickPc([msg]);
     const calls = [];
     c.generateRaw = async (args) => { calls.push(args.prompt); return '{"appearance":{"gist":"should not be used"}}'; };
     await scene.ensureAppearanceRebuilds(0, { ids: ['hesk'], timeout: 200 });
@@ -754,7 +754,7 @@ test('a player body edit proposes a baseline replacement and does not rewrite th
     const msg = { mes: 'Edit.', is_user: false, swipe_id: 0, swipe_info: [{ extra: {} }], extra: { [NPC_KEY]: [
         createStamp('hesk', { name: 'Hesk', gist: 'x', looks: 'copper braids', body: 'sturdy', outfit: 'wool' }, { swipe: 0 }),
     ] } };
-    c.chat = [msg];
+    c.chat = pickPc([msg]);
     const prompts = [];
     c.generateRaw = async (args) => { prompts.push(args.prompt); return '{"looks":"broader, copper braids"}'; };
     const res = await scene.npcChatEdit({ chatId: 'c1', msg: 0, swipe: 0, id: 'hesk', stamps: [{ type: 'npc_baseline', v: 2, field: 'body', text: 'broader shoulders' }] });

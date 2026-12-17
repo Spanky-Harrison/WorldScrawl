@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { RIVERTON, TAVERN, clientDir, isTrackerCall } from './helpers.mjs';
+import { RIVERTON, TAVERN, clientDir, isTrackerCall, pickPc } from './helpers.mjs';
 import { makeDoc } from './fakedom.mjs';
 import { HESK_DRESSED, worldsWith } from './fixtures/hesk.v2.mjs';
 
@@ -84,7 +84,7 @@ function boot({ time = '17:00', tracker = { place: null, people: [], wait: null 
     };
     globalThis.toastr = { info: t => rec.toasts.push(t), success: t => rec.toasts.push(t), warning: t => rec.toasts.push(t), error: t => rec.toasts.push(t) };
     Object.assign(ext.settings(), { flagNpcs: true, flagTags: true, autoKeep: false, autoKeepWaits, moveMode: 'buttons' });
-    c.chat = [{ is_user: false, mes: 'Evening in the common room. The landlady pours ale.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_world: { id: 'riverton', name: 'Riverton' }, worldscrawl_location: TAVERN } }];
+    c.chat = pickPc([{ is_user: false, mes: 'Evening in the common room. The landlady pours ale.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_world: { id: 'riverton', name: 'Riverton' }, worldscrawl_location: { pc: TAVERN } } }]);
     return { c, rec };
 }
 const say = (c, text) => { c.chat.push({ is_user: true, mes: text, swipe_id: 0, extra: {} }); return c.chat.length - 1; };
@@ -194,7 +194,7 @@ test('Approve: 12 memory lines write 8 npc_memory stamps after npc_create on the
     assert.ok(stamps.indexOf(mems[0]) > stamps.indexOf(made));
     const folded = framesOf(c.chat, c.chat.length - 1, scene.castPack().npcs).at(-1).get(made.id);
     assert.ok(folded.memory.length <= MEMORY_CAP && folded.memory.length === 8, JSON.stringify(folded.memory));
-    assert.equal(folded.relations?.player?.knows?.state, 'named', 'the memory replay does not lower the relation Remember writes');
+    assert.equal(folded.relations?.pc?.knows?.state, 'named', 'the memory replay does not lower the relation Remember writes');
     const play = scene.mapNpcs(c.chat, await (await import('../../extension/doors.mjs')).currentLocation());
     assert.ok(JSON.stringify(play).includes('Saw the player do thing 1.'));
     // Deleting the message removes them.

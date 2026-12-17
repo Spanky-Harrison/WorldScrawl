@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { clientDir, RIVERTON, TAVERN, SQUARE } from './helpers.mjs';
+import { clientDir, RIVERTON, TAVERN, SQUARE, pickPc } from './helpers.mjs';
 import { makeDoc } from './fakedom.mjs';
 
 const ET = { GENERATION_STARTED: 'generation_started', GENERATION_ENDED: 'generation_ended', GENERATION_STOPPED: 'generation_stopped', MESSAGE_RECEIVED: 'message_received',
@@ -133,17 +133,18 @@ function fresh({ narrate = true, group = false, delay = 300 } = {}) {
     c.chat = [
         user('I duck into the pop-up stall.'),
         { ...reply('The fair is in town; Hesk, a gnoll for the hour, hands you a mug.', group ? 'bo.png' : null),
-            extra: { worldscrawl_mid: `m${id}`, worldscrawl_location: BOOTH, worldscrawl_patches: [{ type: 'patch', id: `fair${id}`, note: 'the fair comes to town', at: 0, swipe: 0, ops: FAIR, summary: ['Pop-up Stall', 'Common Room: smoke'] }],
+            extra: { worldscrawl_mid: `m${id}`, worldscrawl_location: { pc: BOOTH }, worldscrawl_patches: [{ type: 'patch', id: `fair${id}`, note: 'the fair comes to town', at: 0, swipe: 0, ops: FAIR, summary: ['Pop-up Stall', 'Common Room: smoke'] }],
                 [NPC_KEY]: [{ swipe: 0, type: 'npc_create', v: 2, id: 'hesk', name: 'Hesk', line: 'landlady', looks: 'copper braids', body: 'sturdy', outfit: 'wool' }, gnoll] } },
     ];
     c.chat[0].extra.worldscrawl_move = { to: BOOTH };
+    pickPc(c.chat);
     globalThis.document = makeDoc(c.chat.map((_, i) => i));
     return c;
 }
 const kinds = c => c.chat.map(m => m.is_user ? (m.is_system ? 'hidden' : 'player') : m.extra?.worldscrawl_notice ? m.extra.worldscrawl_notice_kind : 'reply');
 const count = (c, k) => kinds(c).filter(x => x === k).length;
 const failedNotes = c => c.chat.flatMap((m, i) => callNotes(m).filter(n => n.kind === 'narrator' && n.status === 'failed').map(n => `#${i}: ${n.reason}`));
-const loc = m => m?.extra?.worldscrawl_location;
+const loc = m => m?.extra?.worldscrawl_location?.pc;
 
 const WAYS = {
     '/ws-wait': () => ext.waitCommand('2 hours'),

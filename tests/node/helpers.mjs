@@ -76,3 +76,17 @@ export const useLiveCalls = fn => { liveCallsOf = fn; };
 /** Which model call this generateRaw is: the gen kind label of the call that is running (work.mjs withCall, the newest
  *  one started; gen calls generateRaw in the same tick), else the tracker's system prompt (also as a marker), else ''. */
 export const callKind = args => liveCallsOf?.().at(-1)?.kind ?? (isTrackerCall(args) || String(args?.systemPrompt ?? '').includes(MARK('npc.tracker_system')) ? 'tracker' : '');
+
+/** P1b-2: a story needs a pick (ws_control). The fixture protagonist: an uncarded cast id ('pc'), so prompts keep the persona
+ *  name ({pc}, whoMoves) as before; positions are keyed by it ({ pc: address }). On the chat's first message (a greeting or a
+ *  user line both carry it). */
+export const PC = 'pc';
+export const pickStamp = (id = PC) => ({ v: 2, type: 'ws_control', control: id, swipe: null });
+export function pickPc(chat, id = PC) {
+    const m = chat?.[0];
+    if (!m) return chat;
+    m.extra = m.extra ?? {};
+    const list = (m.extra.worldscrawl_npc ?? []).filter(s => s?.type !== 'ws_control');
+    m.extra.worldscrawl_npc = [...list, pickStamp(id)]; // last, so a test's own stamp indexes stay as written
+    return chat;
+}

@@ -1,5 +1,6 @@
     // ---- New map: notes, two "Upstairs Rooms", routing via Market Lane.
     await page.evaluate(() => SillyTavern.getContext().executeSlashCommandsWithOptions('/newchat'));
+    await settle(1500); await playAs();
     await settle(3000);
     const tour = ['out', 'west', 'inn', 'up', 'down', 'out', 'east', 'in'];
     await queue(tour.map(t => ({ content: 'tour ' + t })));
@@ -11,7 +12,7 @@
     await queue([{ content: 'Hesk eyes you.' }]);
     await send('[lore] The Drowned Rat', 1);
     narr = JSON.stringify((await lastReq()).messages);
-    const npcLine = await page.evaluate(async mod => { const m = await import(mod), c = SillyTavern.getContext(), id = c.chat.length - 1; return { line: [...document.querySelectorAll('#chat .mes')].at(-1)?.querySelector('.worldscrawl_npcs_here')?.textContent ?? null, names: m.namedNpcsAt(c.chat, id, c.chat[id].extra?.worldscrawl_location) }; }, '/scripts/extensions/third-party/WorldScrawl/index.js');
+    const npcLine = await page.evaluate(async mod => { const m = await import(mod), c = SillyTavern.getContext(), id = c.chat.length - 1; return { line: [...document.querySelectorAll('#chat .mes')].at(-1)?.querySelector('.worldscrawl_npcs_here')?.textContent ?? null, names: m.namedNpcsAt(c.chat, id, c.chat[id].extra?.worldscrawl_location?.pc) }; }, '/scripts/extensions/third-party/WorldScrawl/index.js');
     check('footer: Named NPCs present lists the carded NPCs here (Hesk in the tavern), display only', npcLine.names.length > 0 && npcLine.line === 'Named NPCs present: ' + npcLine.names.join(', ') && !narr.includes('Named NPCs present'), JSON.stringify(npcLine));
     const loreLine = narr.match(/Riverton's oldest tavern[^\\]*/)?.[0] ?? ''; // the lore line alone: the chat may say Hesk elsewhere
     check('lore: [lore] feeds the tavern lore as background knowledge, {{npc:hesk}} as the name the player knows (the landlady, not Hesk)', narr.includes('Background knowledge (lore)') && /landlady, the landlady/.test(loreLine) && !loreLine.includes('Hesk') && !narr.includes('{{npc:') && !narr.includes('Riverton is a small'), loreLine || narr.slice(0, 400));
@@ -48,6 +49,7 @@
     check('only latest which-message clickable', await page.evaluate(() => { const f = [...document.querySelectorAll('#chat .mes')].filter(e => /Which one do you mean/.test(e.textContent)); return f.length === 2 && f[0].querySelectorAll('.worldscrawl_candidate').length === 0; }));
     await page.reload(); await page.waitForSelector('#send_textarea', { timeout: 60000 }); await settle(3000);
     await page.evaluate(async () => { await SillyTavern.getContext().selectCharacterById(0); });
+    await settle(1500); await playAs();
     await settle(3000);
     ln = await lastNotice();
     check('which-message buttons survive reload', JSON.stringify(ln.btns) === both, JSON.stringify(ln));
@@ -85,6 +87,7 @@
 
     // ---- Area names and generic room names (Knarfy's reports).
     await page.evaluate(() => SillyTavern.getContext().executeSlashCommandsWithOptions('/newchat'));
+    await settle(1500); await playAs();
     await settle(3000);
     const go = async (...dirs) => { await queue(dirs.map(d => ({ content: 'went ' + d }))); for (const d of dirs) { expected += 1; await page.evaluate(d => SillyTavern.getContext().executeSlashCommandsWithOptions('/ws-go ' + d), d); await waitReqs(); } };
     await go('out', 'north');
@@ -181,6 +184,7 @@
 
     // Leaving from rooms with no exit out: route through visited rooms to the nearest way out.
     await page.evaluate(() => SillyTavern.getContext().executeSlashCommandsWithOptions('/newchat'));
+    await settle(1500); await playAs();
     await settle(3000);
     await go('up');
     await queue([{ content: 'elsewhere' }, { content: 'Out you go.' }]);

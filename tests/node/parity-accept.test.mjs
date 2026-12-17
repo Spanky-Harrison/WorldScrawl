@@ -4,7 +4,7 @@ import './ststub.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { isTrackerCall } from './helpers.mjs';
+import { isTrackerCall, pickPc } from './helpers.mjs';
 
 await import('../../extension/index.js');
 const scene = await import('../../extension/scene.mjs');
@@ -99,7 +99,7 @@ test('a second proposal shows the replay without that candidate, not the pinned 
     const first = commit(appearance({ intent: 'taller', fields: 'body', layer: { body: 'a towering woman' } }));
     const next = appearance({ intent: 'scarred', fields: 'body', layer: { body: 'a scarred towering woman' }, lasts: 60 });
     const chat = [msg([first, next])];
-    c.chat = chat;
+    c.chat = pickPc(chat);
     c.generateRaw = async (args) => { prompts.push(String(args.prompt)); return '{"body":"a scarred towering woman","outfit":"wool"}'; };
     const filled = await scene.fillCandidate(chat, next.identity, { baseline: { body: 'sturdy', outfit: 'wool' }, name: 'Hesk', elapsed: 0 });
     assert.equal(filled.ok, true, filled.error);
@@ -184,11 +184,11 @@ test('automatic rows have Turn off and Undo and no appearance approval', async (
     const { c } = boot();
     c.chat = [msg([])];
     for (const s of [
-        { type: 'npc_memory', v: 2, id: 'hesk', note: 'she promised a room' },
-        { type: 'npc_follow', v: 2, id: 'hesk', who: 'player' },
-        { type: 'npc_disposition', v: 2, id: 'hesk', who: 'player', value: 'friendly', reason: 'a kind word' },
-        { type: 'npc_name', v: 2, id: 'hesk', who: 'player' },
-        { type: 'npc_rel', v: 2, id: 'hesk', who: 'player', state: 'met' },
+        { who: 'pc', type: 'npc_memory', v: 2, id: 'hesk', note: 'she promised a room' },
+        { type: 'npc_follow', v: 2, id: 'hesk', who: 'pc' },
+        { type: 'npc_disposition', v: 2, id: 'hesk', who: 'pc', value: 'friendly', reason: 'a kind word' },
+        { type: 'npc_name', v: 2, id: 'hesk', who: 'pc' },
+        { type: 'npc_rel', v: 2, id: 'hesk', who: 'pc', state: 'met' },
         { type: 'npc_schedule', v: 2, id: 'hesk', schedule: [{ activity: 'tending bar' }] },
         { type: 'npc_fact', v: 2, id: 'hesk', field: 'fact', text: 'owes a favor' },
     ]) scene.addNpcStamp(c.chat[0], s);
@@ -1570,7 +1570,7 @@ const guiCard = (panel, re) => panel.el.querySelectorAll('.cast-card').find(d =>
 test('GUI Changes: a memory card, collapsed; Edit → Approve edited → Turn off → Turn on → Undo run the chat card handler', async () => {
     const { c } = boot();
     c.chat = [msg([])];
-    scene.addNpcStamp(c.chat[0], { type: 'npc_memory', v: 2, id: 'hesk', note: 'she promised a room' });
+    scene.addNpcStamp(c.chat[0], { who: 'pc', type: 'npc_memory', v: 2, id: 'hesk', note: 'she promised a room' });
     const s = c.chat[0].extra[NPC_KEY][0];
     const { panel } = guiPanel(c);
     await panel.refresh();
@@ -1611,7 +1611,7 @@ test('GUI Changes: a memory card, collapsed; Edit → Approve edited → Turn of
 test('GUI Changes stale: a card drawn before the note changed in the chat writes nothing', async () => {
     const { c } = boot();
     c.chat = [msg([])];
-    scene.addNpcStamp(c.chat[0], { type: 'npc_memory', v: 2, id: 'hesk', note: 'she promised a room' });
+    scene.addNpcStamp(c.chat[0], { who: 'pc', type: 'npc_memory', v: 2, id: 'hesk', note: 'she promised a room' });
     const s = c.chat[0].extra[NPC_KEY][0];
     const { panel } = guiPanel(c);
     await panel.refresh();

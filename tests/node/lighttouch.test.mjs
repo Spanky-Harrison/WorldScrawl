@@ -2,6 +2,7 @@
 // M2: a set/add with explicit text (including a leftover fields+intent, whose intent becomes text) is engine-composed
 // with no model call. The only model paths are an uncached full-scope rewrite, and a set on appearance.notes with
 // no explicit text (notes-only light-edit, with the keep check).
+import { pickPc } from './helpers.mjs';
 import './ststub.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -51,7 +52,7 @@ function boot(answer = () => JSON.stringify({ notes: TIED })) {
         return answer(prompt, system);
     };
     Object.assign(ext.settings(), { flagNpcs: true, flagTags: true });
-    c.chat = [{ mes: 'The landlady comes in from the courtyard.', is_user: false, swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_mid: 'm4' } }];
+    c.chat = pickPc([{ mes: 'The landlady comes in from the courtyard.', is_user: false, swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_mid: 'm4' } }]);
     return { c, calls };
 }
 const ownerOn = (c, i = 0) => (c.chat[i].extra[NPC_KEY] ?? []).filter(s => s.type === 'npc_appearance').at(-1);

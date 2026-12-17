@@ -1,5 +1,6 @@
 // R3 prompt wording under M2: light-edit is notes-only; full rewrite is a whole appearance JSON;
 // Looks is assembled (no looks_summary side call); the narrator people block still says Wearing.
+import { pickPc } from './helpers.mjs';
 import './ststub.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -39,7 +40,7 @@ function boot(answer = () => JSON.stringify({ notes: TIED })) {
         return answer(prompt, system);
     };
     Object.assign(ext.settings(), { flagNpcs: true, flagTags: true });
-    c.chat = [{ mes: 'The landlady comes in from the courtyard.', is_user: false, swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_mid: 'm1' } }];
+    c.chat = pickPc([{ mes: 'The landlady comes in from the courtyard.', is_user: false, swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_mid: 'm1' } }]);
     return { c, calls };
 }
 const ownerOn = (c, i = 0) => (c.chat[i].extra[NPC_KEY] ?? []).filter(s => s.type === 'npc_appearance').at(-1);

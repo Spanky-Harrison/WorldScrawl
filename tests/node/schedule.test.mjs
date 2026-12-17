@@ -7,11 +7,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { RIVERTON, TAVERN, copytree, tmpPath, write, clientDir, isTrackerCall } from './helpers.mjs';
+import { RIVERTON, TAVERN, copytree, tmpPath, write, clientDir, isTrackerCall, pickPc } from './helpers.mjs';
 import { validateRecord } from '../../plugin/npc.mjs';
 import { loadCast, saveCastNpc, tidyRecord } from '../../plugin/cast.mjs';
 import { NOWHERE, areaPick, blockStartOf, exportRecord, hashRoll, hashScore, mightKey, mightTable, parseMightOption, pickFromTable, readMightEntry, wanderChain } from '../../plugin/shared/npc.mjs';
 import { castRows, filterRows, formFromRecord, formProblems, mightText, recordFromForm, whyRows } from '../../plugin/ui/castdata.mjs';
+(await import('../../plugin/ui/castdata.mjs')).setSelf('pc'); // P1b-2: the Cast pane's "you" is the fixture protagonist
 
 const ext = await import('../../extension/index.js');
 const NPC = await import('../../extension/npc.mjs');
@@ -31,10 +32,10 @@ const H = (h, m = 0) => h * 60 + m;
 
 // Tam: a wandering block 09:00-12:00 that, on the Riverton start date, goes square 09:00, away 09:30, the common room
 // 10:00-10:30 (a short segment), then the square 10:30-11:30 (fixed by the seed: the person, the entry, the segment start).
-const TAM = { schema: 2, id: 'tam', name: 'Tam', identity: { gist: 'An old net-mender with tar on his hands.' }, relations: { player: { attitude: 'indifferent' } },
+const TAM = { schema: 2, id: 'tam', name: 'Tam', identity: { gist: 'An old net-mender with tar on his hands.' }, relations: { pc: { attitude: 'indifferent' } },
     schedule: [{ might: [`${BAR}(30)`, `${SQ}(30)`, 'nowhere'], activity: 'mending nets', from: '09:00', to: '12:00', wandering: true }] };
 // Bryn: a normal block 09:00-12:00, always the common room; the rest of the day nowhere.
-const BRYN = { schema: 2, id: 'bryn', name: 'Bryn', identity: { gist: 'A ferryman waiting for the tide.' }, relations: { player: { attitude: 'indifferent' } },
+const BRYN = { schema: 2, id: 'bryn', name: 'Bryn', identity: { gist: 'A ferryman waiting for the tide.' }, relations: { pc: { attitude: 'indifferent' } },
     schedule: [{ might: [BAR], activity: 'waiting for the tide', from: '09:00', to: '12:00' }] };
 
 const servers = new Map();
@@ -72,12 +73,12 @@ function boot({ time = '09:00', cards = [TAM, BRYN] } = {}) {
     c.registerFunctionTool = () => {}; c.unregisterFunctionTool = () => {};
     c.generateRaw = async args => { calls.push(String(args?.prompt ?? '')); return isTrackerCall(args) ? '{"place": null, "people": [], "wait": null}' : ''; };
     Object.assign(ext.settings(), { flagNpcs: true, flagTags: true, autoKeep: false });
-    c.chat = [{ is_user: false, mes: 'The common room is quiet.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_world: { id: 'riverton', name: 'Riverton' }, worldscrawl_location: BAR } }];
+    c.chat = pickPc([{ is_user: false, mes: 'The common room is quiet.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_world: { id: 'riverton', name: 'Riverton' }, worldscrawl_location: { pc: BAR } } }]);
     return { c, blocks, calls, server, dir };
 }
 const say = (c, text, extra = {}) => { const m = { is_user: true, mes: text, swipe_id: 0, extra }; c.chat.push(m); return m; };
 const reply = (c, text, extra = {}) => { const m = { is_user: false, mes: text, swipe_id: 0, swipes: [text], swipe_info: [{ extra: {} }], extra }; c.chat.push(m); return m; };
-const envOf = c => scene.npcEnv(c.chat, { address: c.chat.findLast?.(m => m.extra?.worldscrawl_location)?.extra.worldscrawl_location ?? BAR });
+const envOf = c => scene.npcEnv(c.chat, { address: c.chat.findLast?.(m => m.extra?.worldscrawl_location?.pc)?.extra.worldscrawl_location.pc ?? BAR });
 const cast = () => scene.castPack().npcs;
 const person = id => cast().find(n => n.id === id);
 const day0 = c => envOf(c).clock(0).day;
@@ -223,7 +224,7 @@ test('area pick: the highest score wins; a lower new room leaves it, a higher on
     const moved = scheduleAt(n, { day: 2, minutes: H(14) }, env);
     assert.notEqual(moved.address, sch.address, 'the winner gone: re-picked');
     const stamped = { ...n, appearances: [{ place: sch.address, blockStart: bs, at: 0 }] };
-    const chat = [{ is_user: false, mes: 'x', extra: {} }];
+    const chat = pickPc([{ is_user: false, mes: 'x', extra: { } }]);
     const frozen = NPC.npcWhy(stamped, 0, { ...env, exists: a => places.has(a), index: { ...index, rooms: places } });
     assert.equal(frozen.place, sch.address, 'once they appeared, the stamp holds the room');
     assert.ok(chat);
@@ -274,11 +275,11 @@ test('wandering: the stamp holds them in the scene when the chain moves on, no m
     const b = boot({ time: '10:10' });
     const m2 = say(b.c, 'I order a drink.');
     await scene.prepareNpcs(m2);
-    reply(b.c, 'He nods.', { worldscrawl_location: SQ });
+    reply(b.c, 'He nods.', { worldscrawl_location: { pc: SQ } });
     reply(b.c, 'The square.', { worldscrawl_wait: { seconds: 30 * 60 } });
-    reply(b.c, 'Back inside.', { worldscrawl_location: BAR });
+    reply(b.c, 'Back inside.', { worldscrawl_location: { pc: BAR } });
     assert.deepEqual(presentIds(b.c).filter(id => id === 'tam'), [], 'back at 10:40: his chain has him on the square');
-    const there = say(b.c, 'Anyone about?', { worldscrawl_location: SQ });
+    const there = say(b.c, 'Anyone about?', { worldscrawl_location: { pc: SQ } });
     await scene.prepareNpcs(there);
     assert.ok(appears(there).some(s => s.id === 'tam' && s.place === SQ && s.segStart === day0(b.c) * 1440 + H(10, 30)), 'out on the square he turns up');
 });
@@ -503,7 +504,7 @@ test('editor: might rows are editable Might be at rows and a save through the fo
 
 // ---- Options that are not on the map yet (a room made in play later): kept, away until the live map has them.
 const NOOK = 'riverton:drowned_rat/storage_nook';
-const WREN = { schema: 2, id: 'wren', name: 'Wren', identity: { gist: 'A potboy who hides from work.' }, relations: { player: { attitude: 'indifferent' } },
+const WREN = { schema: 2, id: 'wren', name: 'Wren', identity: { gist: 'A potboy who hides from work.' }, relations: { pc: { attitude: 'indifferent' } },
     schedule: [{ might: [NOOK], activity: 'hiding from work', from: '09:00', to: '12:00' }] };
 const MIXED = { schema: 2, id: 'pell', name: 'Pell', identity: { gist: 'A cooper.' }, schedule: [{ might: [`${NOOK}(50)`, BAR], activity: 'fixing casks', from: '09:00', to: '12:00' }] };
 const NOOK_PATCH = { type: 'patch', id: 'p_nook', swipe: 0, relocate: {}, summary: ['A storage nook off the common room'],
@@ -536,7 +537,7 @@ test('not on the map yet: an all-unknown entry loads as a waiting block (not bro
     const s1 = scheduleAt(person('wren'), env.clock(c.chat.length - 1), env);
     assert.deepEqual([s1.address, s1.roll], [NOOK, s0.roll], 'same seeded roll, now placed');
     assert.equal(whoAt(c.chat, c.chat.length - 1, cast(), env, NOOK).find(x => x.id === 'wren')?.here, true);
-    reply(c, 'You push open a narrow door.', { worldscrawl_location: NOOK });
+    reply(c, 'You push open a narrow door.', { worldscrawl_location: { pc: NOOK } });
     const there = say(c, 'Anyone hiding in here?');
     await scene.prepareNpcs(there);
     assert.ok(appears(there).some(s => s.id === 'wren' && s.place === NOOK), 'he turns up in the new room');

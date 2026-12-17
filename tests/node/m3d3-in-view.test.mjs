@@ -16,12 +16,12 @@ const { positionOf } = await import('../../extension/actors.mjs');
 
 const SQUARE = 'riverton:streets/square';
 const reply = (c, mes) => { c.chat.push({ is_user: false, mes, swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_mid: 'r' + c.chat.length } }); return c.chat.length - 1; };
-const user = (c, mes, where) => { c.chat.push({ is_user: true, mes, swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_mid: 'u' + c.chat.length, ...(where ? { worldscrawl_location: where } : {}) } }); return c.chat.length - 1; };
-const posOf = c => k => positionOf(c.chat, Math.min(k, c.chat.length - 1))?.address ?? '';
+const user = (c, mes, where) => { c.chat.push({ is_user: true, mes, swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_mid: 'u' + c.chat.length, ...(where ? { worldscrawl_location: { pc: where } } : {}) } }); return c.chat.length - 1; };
+const posOf = c => k => positionOf(c.chat, Math.min(k, c.chat.length - 1), 'pc')?.address ?? '';
 const env = c => ({ exists: a => !!a, relocate: {}, names: a => a, clock: k => H.scene.npcClock(c.chat, k), playerAt: posOf(c) });
 const play = c => H.npcMod.npcPlayState(c.chat, [H.rec()], env(c)).find(n => n.id === 'hesk');
 const knownP = p => ({ ...p, known: { known: true } });
-const inn = () => { const h = H.inn(); h.c.chat[0].extra.worldscrawl_location = TAVERN; return h; };
+const inn = () => { const h = H.inn(); h.c.chat[0].extra.worldscrawl_location = { pc: TAVERN }; return h; };
 const add = (item) => ({ action: 'outfit', op: 'add', item });
 const remove = (item) => ({ action: 'outfit', op: 'remove', item });
 /** A turn in the inn (or wherever the player is): Hesk's clothing changes, each a real card kept. */
@@ -32,7 +32,7 @@ const ROBE = { id: 'robe', garment: 'full_veil_robe', color: 'black' };
 const BLIND = { id: 'blind', garment: 'blindfold', color: 'black' };
 const GLOVES = { id: 'gl', garment: 'fingerless_gloves', color: 'brown' };
 /** The tracker only lists people who are with the player, so an off-screen change is staged: kept in the inn, then the player is moved to the square at that message. */
-const away = (c, i) => { c.chat[i].extra.worldscrawl_location = SQUARE; };
+const away = (c, i) => { c.chat[i].extra.worldscrawl_location = { pc: SQUARE }; };
 const fig = (c, p, o = {}) => figureOf(p, { chat: c.chat, env: env(c), cast: [H.rec()], ...o });
 const shown = (c, known = true) => { const p = play(c); return N.shownName(known ? knownP(p) : p); };
 
@@ -239,7 +239,7 @@ test('a clothing change on message 0 over a baseline that was already shrouded s
     // and over a baseline that was not: it brings her to full on message 0, in view
     const h = inn();
     const i = await turn(h, 'Hesk veils herself, robe and blindfold.', add('black full veil robe'), add('blindfold'));
-    h.c.chat[0].extra.worldscrawl_npc = [...(h.c.chat[0].extra.worldscrawl_npc ?? []), ...h.c.chat[i].extra.worldscrawl_npc]; h.c.chat[i].extra.worldscrawl_npc = [];
+    h.c.chat[0].extra.worldscrawl_npc = [{ v: 2, type: 'ws_control', control: 'pc', swipe: null }, ...(h.c.chat[0].extra.worldscrawl_npc ?? []), ...h.c.chat[i].extra.worldscrawl_npc]; h.c.chat[i].extra.worldscrawl_npc = [];
     assert.equal(play(h.c).why.concealment.level, 'full');
     assert.equal(fig(h.c, play(h.c)).inView, true);
 });

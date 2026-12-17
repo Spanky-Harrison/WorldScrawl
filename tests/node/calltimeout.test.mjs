@@ -76,8 +76,8 @@ function boot({ tracker = GOOD, retry = undefined, count = undefined, autoKeep =
     const s = ext.settings();
     delete s.trackerRetry; delete s.trackerRetryCount; delete s.callTimeoutSeconds;
     Object.assign(s, { flagNpcs: true, flagTags: true, autoKeep, autoKeepWaits: true, moveMode: 'buttons' }, retry ? { trackerRetry: retry } : {}, count ? { trackerRetryCount: count } : {});
-    const first = { is_user: false, mes: 'Evening in the common room. The landlady pours ale.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_world: { id: 'riverton', name: 'Riverton' }, worldscrawl_location: TAVERN } };
-    if (two) first.extra[NPC] = [createStamp('corwin', { name: 'Corwin', gist: 'a ferryman with a tarred coat' }), { type: 'npc_follow', id: 'corwin', v: 2 }];
+    const first = { is_user: false, mes: 'Evening in the common room. The landlady pours ale.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_world: { id: 'riverton', name: 'Riverton' }, worldscrawl_location: { pc: TAVERN } } };
+    if (two) first.extra[NPC] = [createStamp('corwin', { name: 'Corwin', gist: 'a ferryman with a tarred coat' }), { who: 'pc', type: 'npc_follow', id: 'corwin', v: 2 }];
     c.chat = [first];
     return { c, calls: () => seen.length, marks };
 }

@@ -5,7 +5,7 @@ import './ststub.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { clientDir, RIVERTON, TAVERN } from './helpers.mjs';
+import { clientDir, RIVERTON, TAVERN, pickPc } from './helpers.mjs';
 import { loadCast, worldPlaces } from '../../plugin/cast.mjs';
 import { load_world } from '../../plugin/world.mjs';
 import { presentAt, scheduleAt, whoAt } from '../../extension/npc.mjs';
@@ -77,7 +77,7 @@ test('a rename patch keeps Hesk pouring at 18:00; a failed refresh does not inve
         });
         await ext.loadCalendar();
         const chat = chatWith(patch('rename'));
-        ctx().chat = chat;
+        ctx().chat = pickPc(chat);
         ctx().chatMetadata = { worldscrawl_enabled: true };
         mode = 'live';
         const on = await look();
