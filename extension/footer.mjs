@@ -10,7 +10,6 @@ import { mapCtx, patchSig, relocateFrom } from './patches.mjs';
 import { applyFacts, castPack, npcEnv } from './scene.mjs';
 import { canPick, noPickReason, pickControl, pickable, viewpointAt, viewpointNow } from './control.mjs';
 import { ensureStartStamp } from './expiry.mjs';
-const PERSONA_ID = 'pc'; // P1c: the persona's cast card id (plugin/cast.mjs PERSONA_ID)
 import { renderPatchCards } from './waits.mjs';
 
 // ---- Exits footer: display-only (DOM), never written into message.mes, so the model never sees it.
@@ -253,8 +252,8 @@ export async function pickPlayAs(id) {
     return r;
 }
 /** The Start button (P1c): with a pick already made (the Play-as select), send "I look around"; with none, ask "Who are you
- *  playing?" first. Picking a cast character picks it, then sends; picking the persona creates or refreshes its cast card
- *  (id pc), picks it, then sends. Closing the popup sends nothing and leaves the button. */
+ *  playing?" first. Picking a cast character picks it, then sends; picking the persona makes its cast card (id from the persona's
+ *  name) if the world has none, or uses the existing one untouched, picks it, then sends. Closing the popup sends nothing and leaves the button. */
 export async function startAdventure() {
     if ((ctx().chat?.length ?? 0) > 1) return renderStartButton();
     if (!viewpointNow(ctx().chat ?? [])) {
@@ -275,11 +274,11 @@ export function personaNow() {
     const c = ctx();
     return { name: String(c.name1 ?? '').trim(), description: String(c.powerUserSettings?.persona_description ?? '') };
 }
-/** "Play as my persona": create or refresh the persona's cast card in this chat's world (POST /cast/persona), reload the cast,
- *  then pick it like any cast character. */
+/** "Play as my persona": find or make the persona's cast card in this chat's world (POST /cast/persona; an existing card is left
+ *  as it is), reload the cast, then pick it like any cast character. A blank persona name is "User", as the popup button says. */
 export async function playAsPersona() {
     const p = personaNow();
-    const r = await api('/cast/persona', { method: 'POST', body: JSON.stringify(p) }).catch(e => ({ ok: false, body: { detail: e.message } }));
+    const r = await api('/cast/persona', { method: 'POST', body: JSON.stringify({ ...p, name: p.name || 'User' }) }).catch(e => ({ ok: false, body: { detail: e.message } }));
     if (!r?.ok) { const d = r?.body?.detail; globalThis.toastr?.error?.(`WorldScrawl could not make your persona's cast card: ${typeof d === 'string' ? d : d?.error ?? r?.status ?? 'no answer'}`); return { ok: false }; }
     rememberWorlds((await api('/worlds').catch(() => null))?.body);
     return pickPlayAs(r.body.id);
@@ -304,8 +303,8 @@ export function askWhoToPlay() {
         const finish = v => { if (done) return; done = true; document.removeEventListener('keydown', onKey, true); back.remove(); resolve(v); };
         const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); finish(null); } };
         const btn = (cls, text, v) => { const b = document.createElement('div'); b.className = `menu_button ${cls}`; b.textContent = text; b.style.cssText = 'width:auto;text-align:left;padding:6px 10px;'; b.addEventListener('click', () => finish(v)); box.appendChild(b); return b; };
-        for (const p of pickable(castPack()?.npcs ?? []).filter(p => p.id !== PERSONA_ID)) btn('worldscrawl_who_pick', p.name, { id: p.id }).dataset.id = p.id;
-        const pn = personaNow().name || 'User';
+        for (const p of pickable(castPack()?.npcs ?? [])) btn('worldscrawl_who_pick', p.name, { id: p.id }).dataset.id = p.id;
+        const pn = personaNow().name || 'User'; // playAsPersona uses the same 'User' fallback
         btn('worldscrawl_who_persona', `Play as my persona (${pn})`, { persona: true });
         btn('worldscrawl_who_cancel', 'Cancel', null).style.opacity = '0.75';
         back.addEventListener('click', e => { if (e.target === back) finish(null); });
