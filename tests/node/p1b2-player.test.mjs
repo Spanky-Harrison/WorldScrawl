@@ -212,3 +212,32 @@ test('the Cast pane reads and writes "you" as the controlled character\'s row (s
     assert.equal(CD.selfOf(), null, 'an empty id is no one');
     CD.setSelf('pc');
 });
+
+// ---- Survivors from the mutant run.
+test('P1b-2: vPositionOf follows the viewpoint at that message, not the one at the greeting', () => {
+    const c = boot([greeting({ [NPC_KEY]: [pickStamp('hesk')], worldscrawl_location: { hesk: TAVERN, mara: SQUARE } }),
+        { is_user: true, mes: 'hello', swipe_id: 0, extra: { [NPC_KEY]: [pickStamp('mara')] } },
+        { is_user: false, mes: 'Later.', swipe_id: 0, extra: {} }]);
+    assert.equal(ctl.viewpointAt(c.chat, 0), 'hesk');
+    assert.equal(ctl.viewpointAt(c.chat, 1), 'mara', 'a later control stamp changes V from there on');
+    assert.equal(ctl.vPositionOf(c.chat, 0)?.address, TAVERN);
+    assert.equal(ctl.vPositionOf(c.chat, 1)?.address, SQUARE,
+ "V's place after the change is the new V's");
+});
+
+test("P1b-2: actorAt(i, V) is V's resolved place (playerAt), including the room the caller gives when V has no stamp", () => {
+    const c = boot([greeting({ [NPC_KEY]: [pickStamp('mara')], worldscrawl_location: { hesk: SQUARE } })]);
+    const env = scene.npcEnv(c.chat, { address: TAVERN });
+    assert.equal(env.playerAt(0), TAVERN);
+    assert.equal(env.actorAt(0, 'mara'), env.playerAt(0), "V unstamped: V's place is the given room");
+    assert.equal(env.actorAt(0, 'hesk'), SQUARE, "someone else's stamped place is their own");
+});
+
+test("P1b-2: a chat edit about V themself gets no who (a row is never toward its own subject)", async () => {
+    const c = boot([greeting({ [NPC_KEY]: [pickStamp('mara')], worldscrawl_location: { mara: TAVERN } })]);
+    const r = await scene.npcChatEdit({ chatId: c.chatId, msg: 0, swipe: 0, id: 'mara', stamps: [{ type: 'npc_disposition', value: 'friendly', reason: 'rested', dramatic: true }] });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    const d = c.chat[0].extra[NPC_KEY].find(s => s.type === 'npc_disposition' && s.id === 'mara');
+    assert.ok(d, 'the edit was stamped');
+    assert.equal(d.who, undefined, 'no who on V\'s own row: ' + JSON.stringify(d));
+});
