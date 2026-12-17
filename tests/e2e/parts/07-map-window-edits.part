@@ -6,6 +6,7 @@
     await ui.waitForTimeout(2500);
     check('map window: friendly message when the chat has WorldScrawl off', /Open a chat with WorldScrawl on/.test(await ui.locator('#windows').innerText()));
     await page.evaluate(() => SillyTavern.getContext().executeSlashCommandsWithOptions('/ws-on'));
+    await settle(1500); await playAs(); // P1b-2: this chat (06's no-pick line) has no pick yet
     try { await ui.waitForSelector('.node.here', { timeout: 15000 }); } catch {}
     const m1 = await ui.evaluate(() => ({ here: document.querySelector('.node.here')?.dataset.id, ids: [...document.querySelectorAll('.node')].map(n => n.dataset.id), side: document.querySelector('.side')?.innerText ?? '', btn: document.querySelector('[data-window="map"]')?.className }));
     check('map window receives the broadcast and highlights the current room', m1.here === 'riverton:drowned_rat/common_room' && /Common Room/.test(m1.side) && /active/.test(m1.btn), JSON.stringify(m1).slice(0, 400));
