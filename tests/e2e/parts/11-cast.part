@@ -51,7 +51,7 @@
     await cw.evaluate(() => wsCast.selectId('hesk', 'state'));
     await cw.waitForTimeout(200);
     const whyTxt = await cw.locator('.cast-why').innerText().catch(() => '');
-    check('State shows game time, why, schedule and disposition', /Game time/.test(whyTxt) && /Why/.test(whyTxt) && /Schedule/.test(whyTxt) && /Toward the player/.test(whyTxt), whyTxt);
+    check('State shows game time, why, schedule and disposition', /Game time/.test(whyTxt) && /Why/.test(whyTxt) && /Schedule/.test(whyTxt) && /Toward you/.test(whyTxt), whyTxt);
     // LD-7 M4d: the Narrator preview tab asks the open chat over the real map channel; it shows four views and a token estimate, and stamps nothing.
     const prevBefore = await page.evaluate(() => JSON.stringify(SillyTavern.getContext().chat));
     await cw.evaluate(() => wsCast.selectId('hesk', 'preview'));
