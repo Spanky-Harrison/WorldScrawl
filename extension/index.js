@@ -2,9 +2,8 @@
 // where each actor is; the model only interprets what the player meant (one multiple-choice question)
 // and narrates. Optional, off by default: the old ws_look/ws_move tools.
 // Positions are stamped on chat messages (message.extra.worldscrawl_location) so that deleting or swiping
-// a message rolls them back. A string stamp is the player's position (old chats, and still what we write
-// when only the player moved). A per-actor stamp is {actorId: address}. There is no stored party: the party
-// is the player (id "player") plus whoever is following them, and nobody follows yet.
+// a message rolls them back. A stamp is {actorId: address}, keyed by cast ids. There is no stored party: the party
+// is the character the player controls (V, the Play-as pick, a cast id) plus whoever is following them.
 import { LOOK_RE, MOVE_RE, lookOnly, durationWords, WAIT_TAG, waitArgs, parseWaitTag, waitReason, normalizeWsTags, unreadTags, impossibleWaitIn } from './words.mjs';
 import { messageActivity } from './activity.mjs';
 import { timeLabel } from './timelabels.mjs';

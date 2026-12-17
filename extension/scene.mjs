@@ -157,7 +157,7 @@ export async function refreshLivePlaces() {
         const base = baseCastPack(); if (!base) { livePlaces = null; return; }
         const key = liveKey();
         if (!patchSig()) { livePlaces = null; return; }
-        if (livePlaces?.key === key) return;
+        if (livePlaces?.key === key && livePlaces.base === base) return; // P1c: a reloaded cast (a new persona card) is a new base
         // api() returns {ok, status, body}. The place list is body.places. Reading the wrapper
         // itself yields an empty set and every schedule stop looks gone while a patch is on.
         const r = await api(`/cast/places?world=${encodeURIComponent(activeWorld || defaultWorldId)}`, { method: 'POST', body: JSON.stringify(mapCtx()) });
@@ -170,7 +170,7 @@ export async function refreshLivePlaces() {
             return;
         }
         const labels = w.place_labels && typeof w.place_labels === 'object' && !Array.isArray(w.place_labels) ? w.place_labels : {};
-        livePlaces = { key, pack: { ...base, places: new Set(places), subs: new Set(Array.isArray(w.subs) ? w.subs : []), regions: new Set(Array.isArray(w.regions) ? w.regions : []), elsewhere: Array.isArray(w.elsewhere) ? w.elsewhere : base.elsewhere, names: Array.isArray(w.place_names) ? w.place_names : base.names, labels: { ...base.labels, ...labels }, privates: new Set(Array.isArray(w.private_places) ? w.private_places : []) } };
+        livePlaces = { key, base, pack: { ...base, places: new Set(places), subs: new Set(Array.isArray(w.subs) ? w.subs : []), regions: new Set(Array.isArray(w.regions) ? w.regions : []), elsewhere: Array.isArray(w.elsewhere) ? w.elsewhere : base.elsewhere, names: Array.isArray(w.place_names) ? w.place_names : base.names, labels: { ...base.labels, ...labels }, privates: new Set(Array.isArray(w.private_places) ? w.private_places : []) } };
     } catch (e) { console.warn('[WorldScrawl] live places', e.message); }
 }
 /** {pc}: the controlled character's real name (P1), else the SillyTavern persona name (the director stub). */
@@ -180,7 +180,7 @@ function pcName() {
 }
 function castPack() {
     const base = baseCastPack();
-    return base && livePlaces && livePlaces.key === liveKey() ? livePlaces.pack : base;
+    return base && livePlaces && livePlaces.key === liveKey() && livePlaces.base === base ? livePlaces.pack : base; // P1c: never a stale cast
 }
 // M3a: the garment catalog and the anatomy come with the world's cast pack (the server's /worlds answer).
 configureOutfit(() => { const p = castPack(); return p ? { catalog: p.catalog ?? null, anatomy: p.anatomy ?? null, silhouette: p.silhouette ?? null } : null; });

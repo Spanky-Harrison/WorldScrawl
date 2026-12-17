@@ -2,7 +2,7 @@
 // and skipped. The world still loads.
 import fs from 'node:fs';
 import path from 'node:path';
-import { NPC_ID, NPC_TOKEN, exportRecord, freeId, nameIn, npcTokenIds } from './shared/npc.mjs';
+import { CAPS, NPC_ID, NPC_TOKEN, exportRecord, freeId, nameIn, npcTokenIds } from './shared/npc.mjs';
 import { nearIndexFrom, validateRecord } from './npc.mjs';
 import { loadCatalog } from './catalog.mjs';
 import { isDir, isFile, isObj, loadJson } from './world.mjs';
@@ -235,6 +235,38 @@ export function saveCastNpc(root, raw, { original = null, originalFile = null, p
     fs.writeFileSync(file, JSON.stringify(record, null, 2) + '\n');
     if (oldFile && oldFile !== file) fs.rmSync(oldFile);
     return { id: record.id, file: path.basename(file), record, warnings: [...warnings] };
+}
+
+// P1c: the player's persona as a cast card. One fixed id per world: 'pc' (the shipped Riverton cast already has relation
+// rows keyed "pc"). Created on the first "Play as my persona", refreshed (name and description) on every later one.
+export const PERSONA_ID = 'pc';
+const clip = (t, n) => (t.length <= n ? t : t.slice(0, n - 1).trimEnd() + '…');
+/** The persona card's record: the old file record (or null) with the persona's name and description written in. Everything else
+ *  in an old file (relations, appearance, schedule) is kept. The description's first sentence is the gist; the description,
+ *  sentence by sentence, is the facts. An empty description keeps the old gist and facts. {{user}} becomes the name. */
+export function personaRecord(old, { name, description } = {}) {
+    const nm = String(name ?? '').replace(/\s+/g, ' ').trim();
+    if (!nm) throw new Error('the persona has no name');
+    const desc = String(description ?? '').replace(/\{\{user\}\}/gi, nm).replace(/\s+/g, ' ').trim();
+    const base = isObj(old) ? old : {};
+    const out = { ...base, schema: 2, id: PERSONA_ID, name: clip(nm, 80), playable: true };
+    const identity = isObj(base.identity) ? { ...base.identity } : {};
+    if (desc) {
+        const sentences = desc.match(/[^.!?]+[.!?]*/g).map(x => x.trim()).filter(Boolean);
+        identity.gist = clip(sentences[0], CAPS.gist);
+        out.facts = sentences.slice(0, CAPS.facts).map(x => clip(x, CAPS.fact));
+    }
+    if (typeof identity.gist !== 'string' || !identity.gist.trim()) identity.gist = 'the player\'s own character';
+    out.identity = identity;
+    return out;
+}
+/** P1c: create or refresh the persona card (cast/pc.json) in this world. Saved worlds with no cast folder get one. */
+export function savePersonaCard(root, persona, opts = {}) {
+    const f = castIndex(root).byId.get(PERSONA_ID) ?? null;
+    let old = null;
+    if (f) { try { old = JSON.parse(fs.readFileSync(f, 'utf8')); } catch { old = null; } }
+    const wrote = saveCastNpc(root, personaRecord(old, persona), { ...opts, original: f ? PERSONA_ID : null, originalFile: f ? path.basename(f) : null });
+    return { ...wrote, created: !f };
 }
 
 /** Delete one cast file, by the id inside it or (for a broken file) by its file name. */
