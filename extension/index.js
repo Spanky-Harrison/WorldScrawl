@@ -13,7 +13,8 @@ import { cardLib } from './cardlib.mjs';
 import { addCallNote, markCall, narratorNote } from './calllog.mjs';
 import { EXPIRY_LINE_KEY, genEnded, genError, genReceived, genStarted, genStopped, hostIndex, onGenFailure, setGroupBusy, turnPlayerIndex, whenIdle } from './generations.mjs';
 import { render as P, setPrompts, hasPrompts, offReason, slug } from './shared.mjs';
-import { PLAYER, LOC_KEY, playerAddress, partyAddresses, positionOf, placeStamp, actorHistory } from './actors.mjs';
+import { LOC_KEY, placeStamp } from './actors.mjs';
+import { noPickReason, viewpointNow } from './control.mjs';
 import { exportRecord, freeId, nameIn, normName, resolveSchedulePlace } from './shared.mjs';
 import { NPC_KEY, FOUND_KEY, SUGGEST_AFTER, declinesInScene, focusRules, followersAt, framesOf, absentAt, npcAt, npcPlayState, npcSlices, npcWhy, narratorView, unsavedPeople, whoAt, presentAt, readBack, readRememberAnswer, recordDiff, npcTiers, askedLoreNames, takeNameFlags, takeFoundFlags, judgeFound, foundEditOk, offMapReport, scheduleAt, stampSummary, takeNpcTags, NPC_FLAG_KEY, flaggedPeople, sceneStartOf, takeNpcFlags, takeLoreFlags, loreFor, addLoreRequest, activeLore, loreRequests, LORE_KEY } from './npc.mjs';
 import { WHICH_PREFIX, addNotice, bracketIntent, helpText, noticeMes, parseBracket, unbracket } from './brackets.mjs';
@@ -31,7 +32,7 @@ import { ELSEWHERE, chatAddresses, discoveredPlaces, displayName, doorFetched, d
 import { revealsDestination } from './shared.mjs';
 import { mapCtx } from './patches.mjs';
 import { placeExpiryTurn } from './placerevert.mjs';
-import { applyFacts, applyFound, clearPlayMemo, learnNameOn, offerRemember, personExpiryTurn, prepareNpcs, runFind, setRelOn } from './scene.mjs';
+import { applyFacts, applyFound, castPack, clearPlayMemo, learnNameOn, offerRemember, personExpiryTurn, prepareNpcs, runFind, setRelOn } from './scene.mjs';
 import { addSettingsPanel } from './settings.mjs';
 import { planWait, renderPatchCards, stampWait, waitNote } from './waits.mjs';
 export { loadCalendar, placeWeatherNow, clockAt, chatElapsed, gameDate, effectiveWorld, worldName, chatWorld, worldSeed, chatChanges, firstSentence } from './clock.mjs';
@@ -198,7 +199,7 @@ async function resolveMissingRoom(stored) {
     const c = ctx();
     const msg = { name: 'WorldScrawl', is_user: false, is_system: true, send_date: Date.now(),
         mes: r?.body?.expired ? expiredNotice(to, r.body.via) : `[Engine: that place no longer exists in this world. You're now in ${displayName(to)}.]`,
-        extra: { worldscrawl_notice: true, worldscrawl_notice_kind: 'missing', worldscrawl_notice_from: stored, ...(r?.body?.expired ? { worldscrawl_notice_expired: true } : {}), [LOC_KEY]: to.address } };
+        extra: { worldscrawl_notice: true, worldscrawl_notice_kind: 'missing', worldscrawl_notice_from: stored, ...(r?.body?.expired ? { worldscrawl_notice_expired: true } : {}), [LOC_KEY]: placeStamp(null, viewpointNow(c.chat ?? []), to.address) } };
     c.chat.push(msg); c.addOneMessage?.(msg); await c.saveChat?.();
     return to;
 }
@@ -252,7 +253,7 @@ async function stampExpiryReply(id) {
     }
     if (!told) return;
     m.extra = m.extra ?? {};
-    m.extra[LOC_KEY] = told.to; m.extra.worldscrawl_expiry_narrated = { from: told.from, to: told.to };
+    m.extra[LOC_KEY] = placeStamp(null, viewpointNow(ctx().chat ?? []), told.to); m.extra.worldscrawl_expiry_narrated = { from: told.from, to: told.to };
     const h = hostIndex(chat, id), host = chat[h];
     if (host) {
         const rec = { from: told.from, to: told.to, via: told.via ?? '', line: told.line ?? '' };
@@ -289,7 +290,7 @@ function stampLocation() {
     const msg = chat?.[chat.length - 1];
     if (msg) {
         msg.extra = msg.extra ?? {};
-        msg.extra[LOC_KEY] = placeStamp(msg.extra[LOC_KEY], PLAYER, pendingLocation);
+        msg.extra[LOC_KEY] = placeStamp(msg.extra[LOC_KEY], viewpointNow(chat), pendingLocation);
     }
     pendingLocation = null;
 }
@@ -397,6 +398,9 @@ globalThis.worldscrawlInterceptor = async function (_chat, _size, abort, type) {
         const c = ctx();
         const chat = c.chat ?? [];
         const s = settings();
+        // P1b-2: a story needs a character to play (director mode comes later). No pick: no turn, no move, no narrator.
+        const noPick = noPickReason(chat, castPack()?.npcs ?? []);
+        if (noPick) { abort(true); toastr.warning(`WorldScrawl: ${noPick}`); return; }
         // A command still hidden as the last real line: there is no reply to redo (ST would answer the exchange before it).
         // Before the tracker wait, so a refused regenerate never waits. An unhidden command is a normal line again.
         if ((type === 'regenerate' || type === 'swipe' || type === 'continue') && hiddenCommandLast(chat)) {

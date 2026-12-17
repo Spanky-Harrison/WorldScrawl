@@ -1,7 +1,8 @@
 // Moved out of index.js unchanged (see docs/CODEMAP.md).
 import { toldExpiry } from './generations.mjs';
 import { setPrompts, hasPrompts } from './shared.mjs';
-import { PLAYER, LOC_KEY, partyAddresses, positionOf, actorHistory } from './actors.mjs';
+import { LOC_KEY, partyAddresses, positionOf, actorHistory } from './actors.mjs';
+import { viewpointAt, viewpointNow } from './control.mjs';
 import { defaultWorldId, worldMissing } from './clock.mjs';
 import { applyNudge, chatKey } from './expiry.mjs';
 import { exitsCache, fetchLocationCached } from './footer.mjs';
@@ -21,10 +22,10 @@ const changesOf = m => { const c = m?.extra?.[CHANGE_KEY]; return Array.isArray(
  */
 export function doorOverrides(chat = ctx().chat ?? []) {
     const st = new Map();
-    for (const m of chat) {
+    for (const [i, m] of chat.entries()) {
         for (const c of changesOf(m)) if ((c.type === 'open_door' || c.type === 'close_door') && c.door) st.set(c.door, c);
         const ex = m?.extra ?? {};
-        for (const p of [...(ex[MOVE_KEY]?.via ?? []), ...partyAddresses(ex[LOC_KEY])].filter(Boolean))
+        for (const p of [...(ex[MOVE_KEY]?.via ?? []), ...partyAddresses(ex[LOC_KEY], [viewpointAt(chat, i)])].filter(Boolean))
             for (const [d, c] of st) { const rs = c.rooms ?? [c.from, c.to]; if (!c.stays_open && !rs.includes(roomToken(p)) && !rs.includes(p)) st.delete(d); }
     }
     return st;
@@ -149,12 +150,12 @@ export function getStoredLocation() {
     return st ? relocateFrom(st.address, st.index, ctx().chat ?? []) : null;
 }
 /** Earlier stamped positions for one actor before message `before`, newest first, without repeats (the move history). */
-function stampHistory(before, actor = PLAYER) {
+function stampHistory(before, actor = viewpointNow(ctx().chat ?? [])) {
     return actorHistory(ctx().chat ?? [], before, actor);
 }
 /** The raw player position (before merge redirects) and the message it was stamped on. */
-function storedStamp(actor = PLAYER) {
-    const chat = ctx().chat ?? [];
+function storedStamp() {
+    const chat = ctx().chat ?? [], actor = viewpointNow(chat); // P1b-2: the controlled character's position
     const p = positionOf(chat, chat.length - 1, actor);
     return p ? { address: p.address, index: p.index } : null;
 }

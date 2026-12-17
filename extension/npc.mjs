@@ -5,7 +5,7 @@
 import { viewpointAt } from './control.mjs';
 import { npc, render as P, outfit as O, silhouette as SIL } from './shared.mjs';
 import { outfitData } from './outfitdata.mjs';
-import { capFirst, handleOf, knows, secretIdentity, shownName } from './names.mjs';
+import { capFirst, handleOf, knows, secretIdentity, selfId, shownName } from './names.mjs';
 import { durationWords } from './words.mjs';
 import { APPEARANCE_FIELDS, alreadyShown, appearanceFieldsChanged, appearanceIntent, judgeAppearance, junkAppearanceIntent, noopAppearance, readAppearanceAnswer, sameAppearanceBase, classifyAppearanceReply, featureText, renderValue, firstClause, suggestGistFrom, fallbackLooks } from './npceffects.mjs';
 import { REVIEW_ROWS, composeRecords, endsOf, importedOwners, isOwnerStamp, pinBaseline, projectAppearance, readBaselineMap, redressCutOf, redressed, isSceneOutfit, REDRESS_TYPE, reviewFields, targetLabel } from './replay.mjs';
@@ -17,7 +17,6 @@ export const NPC_KEY = 'worldscrawl_npc';
 
 export const FOUND_KEY = 'worldscrawl_found';
 
-export const PLAYER = 'player';
 
 export const SUGGEST_AFTER = 3;
 
@@ -62,14 +61,14 @@ export function claimResult(npc, stamp) {
     }
     if (stamp.type === 'npc_bond') {
         const text = String(stamp.text ?? '').trim();
-        return text && String(npc.relations?.[stamp.who || PLAYER]?.bond ?? '').trim() === text ? 'landed' : 'missed';
+        return text && String(npc.relations?.[stamp.who]?.bond ?? '').trim() === text ? 'landed' : 'missed';
     }
     if (stamp.type === 'npc_memory') {
         const note = String(stamp.note ?? '').trim();
         return note && (npc.memory ?? []).some(m => String(m).trim() === note) ? 'landed' : 'missed';
     }
     if (stamp.type === 'npc_disposition') {
-        const who = stamp.who || 'player';
+        const who = stamp.who;
         // The ladder moves one step unless the stamp is dramatic: the expected value is that clamp from where the fold started.
         const fold = dispositionFold(stamp);
         const expected = fold ? clampDisposition(fold.from, stamp.value, !!stamp.dramatic) : stamp.value;
@@ -524,9 +523,9 @@ export function parseRelArg(text) {
     return { name: name ?? '', state: REL_WORDS[word.toLowerCase()] ?? null };
 }
 /** The relationship record for `who`: {state, at, by}; unmet (at null) when nothing set it. */
-export const relOf = (n, who = PLAYER) => n?.relations?.[who]?.knows ?? { state: 'unmet', at: null, by: '' };
+export const relOf = (n, who = selfId()) => n?.relations?.[who]?.knows ?? { state: 'unmet', at: null, by: '' };
 /** M4b: n's attitude toward `who` (the player unless given): {value, reason}; value 'unknown' when none is set. */
-export const attitudeOf = (n, who = PLAYER) => { const r = n?.relations?.[who]; return r?.attitude ? { value: r.attitude, reason: r.reason ?? '' } : { value: 'unknown', reason: '' }; };
+export const attitudeOf = (n, who = selfId()) => { const r = n?.relations?.[who]; return r?.attitude ? { value: r.attitude, reason: r.reason ?? '' } : { value: 'unknown', reason: '' }; };
 
 function applyStamp(state, s, index, elapsed = null) {
     if (!s || s.off === true || s.pending === true || typeof s.type !== 'string') return;
@@ -537,9 +536,9 @@ function applyStamp(state, s, index, elapsed = null) {
         const name = str(s.record.name, 80); // name-ok: a remember card answer (inbound)
         const f = readRecordFields(s.record);
         if (!name || !f.gist) return;
-        // Whoever remembered them knows their name (the player, unless the stamp says otherwise).
+        // Whoever remembered them knows their name: knownBy, the controlled character when it was stamped (P1b-2).
         const n = blankFrom({ ...f, id, name, ok: true, from: 'play', schedule: [], relations: {}, historical: [], memory: [] });
-        relRow(n, str(s.knownBy, 40) || PLAYER).knows = { state: 'named', at: index, by: 'remembered' };
+        if (str(s.knownBy, 40)) relRow(n, str(s.knownBy, 40)).knows = { state: 'named', at: index, by: 'remembered' };
         state.set(id, n);
         return;
     }
@@ -558,19 +557,20 @@ function applyStamp(state, s, index, elapsed = null) {
     }
     if (s.type === 'npc_bond') { // M4b: a bond toward who (the player unless given), in the one relation record
         const text = str(s.text, CAPS.relText);
-        if (text) relRow(n, str(s.who, 40) || PLAYER).bond = text;
+        if (text && str(s.who, 40)) relRow(n, str(s.who, 40)).bond = text; // P1b-2: who is a cast id written in at stamp time
         return;
     }
     if (s.type === 'npc_memory') {
         const note = str(s.note, 240);
         if (!note) return;
-        relUp(n, PLAYER, 'met', index, 'memory');
+        if (str(s.who, 40)) relUp(n, str(s.who, 40), 'met', index, 'memory');
         n.memory.push(note);
         if (n.memory.length > MEMORY_CAP) n.memory.splice(0, n.memory.length - MEMORY_CAP);
         return;
     }
     if (s.type === 'npc_disposition') {
-        const who = typeof s.who === 'string' && s.who ? s.who : PLAYER;
+        const who = str(s.who, 40);
+        if (!who) return; // P1b-2: stamps carry ids; no default who
         relUp(n, who, 'met', index, 'disposition');
         const row = relRow(n, who);
         const cur = row.attitude || 'unknown';
@@ -580,10 +580,10 @@ function applyStamp(state, s, index, elapsed = null) {
         Object.assign(row, { attitude: value, reason: str(s.reason, 240) ?? '' });
         return;
     }
-    if (s.type === 'npc_name') { relUp(n, str(s.who, 40) || PLAYER, 'named', index, s.source === 'bracket' ? 'name bracket' : s.source === 'tracker' ? 'heard in dialogue' : s.source === 'player line' ? 'said by the player' : 'name flag'); return; }
+    if (s.type === 'npc_name') { if (!str(s.who, 40)) return; relUp(n, str(s.who, 40), 'named', index, s.source === 'bracket' ? 'name bracket' : s.source === 'tracker' ? 'heard in dialogue' : s.source === 'player line' ? 'said by the player' : 'name flag'); return; }
     if (s.type === 'npc_rel') { // the player's edit: the only way back
-        const who = str(s.who, 40) || PLAYER;
-        if (REL_STATES.includes(s.state)) relRow(n, who).knows = { state: s.state, at: index, by: 'player edit' };
+        const who = str(s.who, 40);
+        if (who && REL_STATES.includes(s.state)) relRow(n, who).knows = { state: s.state, at: index, by: 'player edit' };
         return;
     }
     if (s.type === 'npc_found') {
@@ -594,14 +594,14 @@ function applyStamp(state, s, index, elapsed = null) {
         n.found[where] = { place, at: index };
         return;
     }
-    if (s.type === 'npc_follow') { relUp(n, str(s.who, 40) || PLAYER, 'met', index, 'follow'); n.following = { who: str(s.who, 40) || PLAYER, at: index }; n.held = null; return; }
+    if (s.type === 'npc_follow') { const who = str(s.who, 40); if (!who) return; relUp(n, who, 'met', index, 'follow'); n.following = { who, at: index }; n.held = null; return; }
     // Came along on the reply to a move (4-NF): held where the player is at that reply, by the same hold as a stay (no
     // following state). The next move is judged on its own.
     if (s.type === 'npc_along') {
         const place = str(s.place, 200);
         if (!place) return;
         n.following = null;
-        n.held = { place, at: index, along: true };
+        n.held = { place, at: index, along: true, with: str(s.who, 40) || '' }; // P1b-2: who they came along with (V at stamp time)
         return;
     }
     if (s.type === 'npc_stay') {
@@ -678,7 +678,7 @@ export function framesOf(chat, index, cast = [], clock = null, { pin = true } = 
         const active = chat[i]?.swipe_id ?? 0;
         for (const s of stampsOn(chat[i], active)) applyStamp(state, s, i, Number.isFinite(el) ? el : null);
         const flagged = flagsOn(chat[i]).map(normName);
-        if (flagged.length) for (const n of state.values()) if (flagged.includes(normName(n.name)) || flagged.includes(n.id)) relUp(n, PLAYER, 'met', i, 'npc flag'); // name-ok: inbound match
+        if (flagged.length) for (const n of state.values()) if (flagged.includes(normName(n.name)) || flagged.includes(n.id)) { const v = viewpointAt(chat, i); if (v && n.id !== v) relUp(n, v, 'met', i, 'npc flag'); } // name-ok: inbound match
         if (Number.isFinite(el)) for (const n of state.values()) {
             // Drop expired appearance effects (lasts in game minutes from start; start is elapsed seconds).
             n.effects = (n.effects ?? []).filter(e => !(e.lasts > 0 && Number.isFinite(e.start) && el >= e.start + e.lasts * 60));
@@ -774,11 +774,13 @@ function holdActive(npc, j, env) {
 
 function duePlace(npc, j, env, { useRoll = false } = {}) {
     if (npc.following) {
-        const who = npc.following.who || PLAYER;
-        const address = who === PLAYER ? env.playerAt(j) : (env.actorAt?.(j, who) || env.playerAt(j));
-        return address ? { address, activity: `with ${who === PLAYER ? 'the player' : who}`, activityKind: who === PLAYER ? 'with_player' : 'with', activityWith: who === PLAYER ? '' : who, kind: 'follow', entry: null } : null;
+        const who = npc.following.who; // P1b-2: a cast id (V when they follow the controlled character); env.actorAt(j, V) is V's place
+        const address = env.actorAt?.(j, who) || env.playerAt(j);
+        return address ? { address, activity: `with ${env.personName?.(who) || who}`, activityKind: 'with', activityWith: who, kind: 'follow', entry: null } : null;
     }
-    if (holdActive(npc, j, env)) return { address: npc.held.place, activity: npc.held.along ? 'with the player' : 'waiting', activityKind: npc.held.along ? 'with_player' : 'waiting', kind: 'stay', entry: null };
+    if (holdActive(npc, j, env)) return npc.held.along && npc.held.with
+        ? { address: npc.held.place, activity: `with ${env.personName?.(npc.held.with) || npc.held.with}`, activityKind: 'with', activityWith: npc.held.with, kind: 'stay', entry: null }
+        : { address: npc.held.place, activity: 'waiting', activityKind: 'waiting', kind: 'stay', entry: null };
     const clock = env.clock(j);
     const sched = scheduleAt(npc, clock, env);
     if (sched?.kind === 'might') {
@@ -950,12 +952,12 @@ export function presentAt(chat, index, cast, env) {
             // hour late" or absent-elsewhere line, but where they would usually be now (offmap: its own words).
             // A might entry (one of several places) takes this branch too: the first option that resolves is named, and
             // with none the line is left out (Ast, 5C round 1).
-            if (now.held?.along && !rejoined(now, end, env) && sched) {
-                activity = 'with the player';
-                const activityKind = 'with_player';
+            if (now.held?.along && now.held.with && !rejoined(now, end, env) && sched) {
+                activity = `with ${env.personName?.(now.held.with) || now.held.with}`;
+                const activityKind = 'with', activityWith = now.held.with;
                 const where = sched.kind === 'might' ? firstMightPlace(sched.entry, env) : sched.offmap ? (sched.where || sched.entry?.where || sched.activity || 'elsewhere') : placeLabel(env, sched.address);
                 if (!covered && where) alongDue = { where, activity: sched.entry?.activity || sched.activity || 'elsewhere' };
-                out.push({ ...publicNpc(now), activity, activityKind, place: here, here, overdue: '', alongDue, kind: 'stay', known: knows(now) });
+                out.push({ ...publicNpc(now), activity, activityKind, activityWith, place: here, here, overdue: '', alongDue, kind: 'stay', known: knows(now) });
                 continue;
             }
             const movedOn = { id: 'narration.npc_moved_on', vars: { name: capFirst(shownName(now)) } };
@@ -1255,7 +1257,7 @@ export function npcWhy(n, j, env, { declined = null } = {}) {
     }
     out.disposition = attitudeOf(n);
     out.memory = [...(n.memory ?? [])];
-    out.reason = n.following ? `Following ${n.following.who === PLAYER ? 'the player' : n.following.who}.`
+    out.reason = n.following ? `Following ${env?.personName?.(n.following.who) || n.following.who}.`
         : out.held?.active ? 'Told to stay; the hold is still on.'
             : due?.kind === 'schedule' || due?.kind === 'might' ? (out.schedule?.why ?? 'On their schedule.')
                 : 'Nowhere this hour.';
@@ -1317,7 +1319,7 @@ export function whoAt(chat, index, cast, env, place) {
         if (!here && !pointsHere && !present.has(n.id)) continue;
         let reason = w.reason;
         if (!here && pointsHere) {
-            if (n.following) reason = `Not here: following ${n.following.who === PLAYER ? 'the player' : n.following.who}.`;
+            if (n.following) reason = `Not here: following ${last.get(n.following.who)?.name || n.following.who}.`;
             else if (w.held?.active && n.held.place !== place) reason = 'Not here: told to stay somewhere else.';
             else if (w.schedule?.might) reason = `Not here: ${w.schedule.why}`;
             else if (w.schedule?.offmap) reason = `Not here: ${offmapAbsentLine(n, { activity: w.schedule.activity, where: w.schedule.where, near: w.schedule.near })}`;
@@ -1476,7 +1478,7 @@ export function unsavedPeople(chat, { known = [], threshold = SUGGEST_AFTER, pla
         .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
 }
 
-/** People following someone after message `index` (the player, unless a stamp says otherwise). */
+/** People following someone after message `index` (who: the cast id they follow, written into the stamp). */
 export function followersAt(chat, index, cast = []) {
     const frames = framesOf(chat, index, cast);
     const end = frames.length - 1;
@@ -1677,7 +1679,7 @@ const relPerson = (key, people) => (people ?? []).find(q => q?.id === key) ?? nu
 export function relationsOf(p) {
     const out = {};
     for (const [who, r] of Object.entries(p?.relations ?? {})) {
-        if (who === PLAYER) continue;
+        if (who === selfId()) continue; // P1b-2: toward the controlled character is the protagonist relation line, not a relation row
         const met = r?.attitude === JUST_MET.value && r?.reason === JUST_MET.reason;
         out[who] = { attitude: met ? '' : r?.attitude ?? '', reason: met ? '' : r?.reason ?? '', bond: r?.bond ?? '' };
     }
@@ -1765,7 +1767,8 @@ export function npcSlices(present, focus = {}, { tiers = null, pc = 'the player'
     if (!list.length) return { npcs_present: '', npc_focus: '' };
     const tierOf = p => tiers?.[p.id] ?? { tier: focus?.id === p.id ? 'engaged' : 'present' };
     // R5: every label is a prompt piece (D8); the person is named as the narrator may call them, with no handle (N4, D1).
-    const activityOf = p => (p.activityKind === 'with_player' ? P('narration.npc_with_player') : p.activityKind === 'with' ? P('narration.npc_with', { name: p.activityWith }) : p.activityKind === 'waiting' ? P('narration.npc_waiting') : p.activity);
+    const withName = id => (id && id === selfId() ? pc : (() => { const q = people.find(x => x?.id === id); return q ? shownName(q) : id; })()); // P1b-2: V by their real name ({pc})
+    const activityOf = p => (p.activityKind === 'with' ? P('narration.npc_with', { name: withName(p.activityWith) }) : p.activityKind === 'waiting' ? P('narration.npc_waiting') : p.activity);
     const od = outfitData();
     const views = [];
     const lines = list.map(p => {
@@ -1925,7 +1928,7 @@ export function tierPreview(person, { people = [], pc = 'the player', nameKnown 
     const p = known == null ? person : {
         ...person,
         known: { known, reason: known ? 'known: previewed as known' : 'not known: previewed as not known' },
-        relations: { ...(person.relations ?? {}), [PLAYER]: { ...(person.relations?.[PLAYER] ?? {}), knows: { state: known ? 'named' : 'met', at: null, by: 'preview' } } },
+        relations: { ...(person.relations ?? {}), ...(selfId() ? { [selfId()]: { ...(person.relations?.[selfId()] ?? {}), knows: { state: known ? 'named' : 'met', at: null, by: 'preview' } } } : {}) },
     };
     const everyone = [p, ...people.filter(q => q && q.id !== p.id)];
     const here = Object.keys(relationsOf(p)).filter(k => k !== p.id && relPerson(k, everyone));
@@ -2068,9 +2071,9 @@ export function parseNpcTag(body) {
     if (type === 'npc_disposition') {
         const value = matchEnum(p[2], DISPOSITIONS);
         if (!value) return null;
-        return { type, id, who: PLAYER, value, reason: p.slice(3).join(' | ').trim() };
+        return { type, id, value, reason: p.slice(3).join(' | ').trim() }; // who: V, filled when stamped (scene.mjs addNpcStamp)
     }
-    if (type === 'npc_follow') return { type, id, who: NPC_ID.test(p[2] ?? '') ? p[2] : PLAYER };
+    if (type === 'npc_follow') return NPC_ID.test(p[2] ?? '') ? { type, id, who: p[2] } : { type, id }; // no who: V, filled when stamped
     if (type === 'npc_appearance') {
         // appearance|id|intent|fields?|lasts?  — fields omit/"all" → all three; lasts omit → lasting.
         // An empty intent still parses: the reply handler rejects it when nothing changed, instead of dropping it.
@@ -2188,7 +2191,7 @@ export function stampSummary(s, name = '', { nameOf = null, personName = null } 
         // A change the ladder cut short says what it did: "moved one step to unfriendly (asked for hostile: why)".
         const fold = dispositionFold(s);
         // Ast R1 (M4d): say who the attitude is toward: "toward the player", or "toward Hesk" (the display name when the caller can give one).
-        const toward = `toward ${!s.who || s.who === PLAYER ? 'the player' : (personName?.(s.who) || s.who)}`;
+        const toward = `toward ${personName?.(s.who) || s.who || 'someone'}`; // P1b-2: always a cast id, shown by display name
         if (fold && fold.to && fold.to !== s.value) return `${who}: ${toward}: moved one step to ${fold.to} (asked for ${s.value}${s.reason ? `: ${s.reason}` : ''})`;
         return `${who}: ${toward}: ${s.value}${s.reason ? ` (${s.reason})` : ''}`;
     }
@@ -2199,9 +2202,9 @@ export function stampSummary(s, name = '', { nameOf = null, personName = null } 
     if (s.type === 'npc_leave') return `${who} leaves`;
     if (s.type === 'npc_staying') return `${who} is staying`;
     if (s.type === 'npc_create') return `${who} remembered`;
-    if (s.type === 'npc_name') return `${s.who && s.who !== PLAYER ? s.who : 'The player'} learned ${who}'s name${s.override ? ` (player override: ${s.override})` : ''}`;
-    if (s.type === 'npc_bond') return `${who}: bond with ${s.who && s.who !== PLAYER ? s.who : 'the player'}: ${s.text}`;
-    if (s.type === 'npc_rel') return `${s.who && s.who !== PLAYER ? s.who : 'The player'} set ${who} to ${REL_TEXT[s.state] ?? s.state}`;
+    if (s.type === 'npc_name') return `${personName?.(s.who) || s.who || 'Someone'} learned ${who}'s name${s.override ? ` (player override: ${s.override})` : ''}`;
+    if (s.type === 'npc_bond') return `${who}: bond with ${personName?.(s.who) || s.who || 'someone'}: ${s.text}`;
+    if (s.type === 'npc_rel') return `${personName?.(s.who) || s.who || 'Someone'} set ${who} to ${REL_TEXT[s.state] ?? s.state}`;
     if (s.type === 'npc_found') return `${who} found${s.where ? ` (${s.where})` : ''} at ${s.place}`;
     if (s.type === 'npc_appear') return `${who} is here`;
     if (s.type === REDRESS_TYPE) return `${who} dressed again off-screen (${s.why === 'shift' ? 'a new part of the day' : 'a new day'})`;

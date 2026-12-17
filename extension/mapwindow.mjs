@@ -1,6 +1,6 @@
 // Moved out of index.js unchanged (see docs/CODEMAP.md).
 import { render as P } from './shared.mjs';
-import { PLAYER } from './actors.mjs';
+import { viewpointNow } from './control.mjs';
 import { removeChange } from './carriers.mjs';
 import { calendarLib, defaultWorldId, gameDate, listedWorlds, loadCalendar, placeWeatherNow, rememberWorlds, weatherLib, worldName, worldTimes } from './clock.mjs';
 import { baseReply, gen } from './dig.mjs';
@@ -36,7 +36,7 @@ export async function mapState() {
         weather: here ? placeWeatherNow(here)?.short ?? '' : '',
         abs_seconds: (() => { try { const t = worldTimes.get(activeWorld || defaultWorldId), d = gameDate(); return weatherLib && t && d ? weatherLib.absSeconds(d, t.calendar) : null; } catch { return null; } })(),
         last_wait: (() => { const ch = c.chat ?? []; for (let i = ch.length - 1; i >= 0; i--) { const w = ch[i]?.extra?.[WAIT_KEY]; if (w?.seconds > 0) return { msg: i, label: w.label, sleep: !!w.sleep, recent: i >= lastUserIndex(ch) }; } return null; })(),
-        location: here?.address ?? null, positions: here?.address ? { [PLAYER]: here.address } : {}, stood, seen, doors_revealed: [...revealedDoors], doors_open: [...doorStates().keys()], doors_closed: [...doorOverrides()].filter(([, c]) => c.type === 'close_door').map(([d]) => d), npcs: mapNpcs(c.chat, here), npc_inspect: mapInspect(c.chat, here), activity: mapActivity(c.chat, here), last_msg: (c.chat?.length ?? 0) - 1, last_swipe: c.chat?.length ? swipeOf(c.chat[c.chat.length - 1]) ?? null : null, ...mapCtx() };
+        location: here?.address ?? null, protagonist: viewpointNow(c.chat ?? []), positions: here?.address && viewpointNow(c.chat ?? []) ? { [viewpointNow(c.chat ?? [])]: here.address } : {}, stood, seen, doors_revealed: [...revealedDoors], doors_open: [...doorStates().keys()], doors_closed: [...doorOverrides()].filter(([, c]) => c.type === 'close_door').map(([d]) => d), npcs: mapNpcs(c.chat, here), npc_inspect: mapInspect(c.chat, here), activity: mapActivity(c.chat, here), last_msg: (c.chat?.length ?? 0) - 1, last_swipe: c.chat?.length ? swipeOf(c.chat[c.chat.length - 1]) ?? null : null, ...mapCtx() };
 }
 export const expandSys = () => P('expand.system', { reply: baseReply('text') });
 function openMapChannel() {

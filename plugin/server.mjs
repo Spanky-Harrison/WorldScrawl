@@ -600,11 +600,10 @@ export function createServer({ worldDir = null, worldsDir = null, env = process.
                 const actors = {};
                 for (const [id, address] of Object.entries(body.actors)) {
                     if (typeof id !== 'string' || !id || typeof address !== 'string' || !address) continue;
-                    const history = histOf(isObj(body.histories) ? body.histories[id] : (id === 'player' ? body.history : []));
+                    const history = histOf(isObj(body.histories) ? body.histories[id] : []); // P1b-2: actors are cast ids; no 'player' actor
                     actors[id] = one(address, sinceOf(id), history);
                 }
-                // The player's result stays at the top level too, so a caller that still reads .address sees the player.
-                return actors.player ? { ...actors.player, actors } : { actors };
+                return { actors };
             }
             const address = field(body, 'address', 'str');
             const since = typeof body.since === 'number' ? body.since : null;

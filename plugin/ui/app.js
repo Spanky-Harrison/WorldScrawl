@@ -16,7 +16,7 @@ import { buildPatchForm } from './patchform.mjs';
 import * as C from '../shared/cards.mjs';
 import { pickSearch, pickValid, pathOf } from './picker.mjs';
 import { castPanel } from './castpanel.mjs';
-import { markersByPlace, markersAt } from './castdata.mjs';
+import { markersByPlace, markersAt, setSelf } from './castdata.mjs';
 import { buildGraph, knownRoom, layoutGraph, newRooms, hueFor, expandChanges, layerGraph, layerOf, layerKey, breadcrumb, partyHere } from './mapdata.mjs';
 /** Fetch the active (default + selected profile) prompts from the plugin. */
 async function loadPrompts(base = '/api/plugins/worldscrawl') {
@@ -909,6 +909,7 @@ function createMapWindow(win) {
 // ---- Live sync.
 function onState(st) {
     state = st;
+    setSelf(st?.on ? st.protagonist : null); // P1b-2: the Cast pane's "you" fields are the controlled character's row
     if (st.theme) applyTheme(st.theme);
     const wp = document.getElementById('waitPick'); if (wp) wp.disabled = !st.on;
     setStatus(st.on ? `${st.worldName ?? st.world ?? ''}${st.chatName ? ` · ${st.chatName}` : ''}${st.clock ? ` · ${st.clock}` : ''}${st.last_wait?.recent ? ` (${st.last_wait.label})` : ''}${st.weather ? ` · ${st.weather}` : ''}` : 'No WorldScrawl chat');

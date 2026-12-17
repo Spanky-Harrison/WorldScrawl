@@ -4,7 +4,7 @@ import { garmentList } from './outfitdata.mjs';
 import { render as P, nameIn, normName, text as Text } from './shared.mjs';
 import { FOUND_KEY, NPC_KEY, NPC_WARN_KEY } from './npc.mjs';
 import { judgeRewrite } from './arearewrite.mjs';
-import { PLAYER, positionOf } from './actors.mjs';
+import { vPositionOf } from './control.mjs';
 import { turnStartOf } from './generations.mjs';
 import { DOOR_OPEN_RE } from './looking.mjs';
 
@@ -124,7 +124,7 @@ export function transientOnly(note) {
  *  Counts a player move on the player line, ws_move in tools mode, and an automatic reply that tells an expiry. */
 export function movedThisTurn(chat, at) {
     const start = turnStartOf(chat, at);
-    const before = positionOf(chat, start - 1, PLAYER)?.address ?? null, now = positionOf(chat, at, PLAYER)?.address ?? null;
+    const before = vPositionOf(chat, start - 1)?.address ?? null, now = vPositionOf(chat, at)?.address ?? null;
     return !!before && !!now && before !== now;
 }
 /** Why the tracker's place item is dropped before it becomes a card, or '' to keep it. */

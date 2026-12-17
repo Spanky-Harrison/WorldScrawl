@@ -1,5 +1,5 @@
 // Moved out of index.js unchanged (see docs/CODEMAP.md).
-import { PLAYER, LOC_KEY, playerAddress, placeStamp } from './actors.mjs';
+import { LOC_KEY, addressOf, placeStamp } from './actors.mjs';
 import { followersAt } from './npc.mjs';
 import { revealsDestination } from './shared.mjs';
 import { PLAIN_DIRECTIONS, addNotice, withArticle } from './brackets.mjs';
@@ -9,7 +9,7 @@ import { exitsText, fetchLocationCached, fetchRaw, newRoom, primeCache, renderAl
 import { DEFAULTS, MOVE_KEY, ctx, engineBusy, goTarget, revealedAddresses, settings } from './index.js';
 import { mapCtx, relocateFrom } from './patches.mjs';
 import { castPack } from './scene.mjs';
-import { castName, viewpointNow } from './control.mjs';
+import { castRecName, viewpointAt, viewpointNow } from './control.mjs';
 
 /** The player's latest line. A command WorldScrawl hid (/hide, flagged worldscrawl_cmd) still counts: it is the player's line
  *  and its stamps are this turn's; a line the player hid by hand does not. */
@@ -17,8 +17,8 @@ const lastUserIndex = chat => { for (let i = chat.length - 1; i >= 0; i--) { con
 
 function stamp(msg, loc, move) {
     msg.extra = msg.extra ?? {};
-    // Player-only stays a string stamp. An actor already placed on this message is kept.
-    msg.extra[LOC_KEY] = placeStamp(msg.extra[LOC_KEY], PLAYER, loc.address);
+    // P1b-2: the controlled character's position, by cast id. An actor already placed on this message is kept.
+    msg.extra[LOC_KEY] = placeStamp(msg.extra[LOC_KEY], viewpointNow(ctx().chat ?? []), loc.address);
     if (move) msg.extra[MOVE_KEY] = move;
 }
 
@@ -181,7 +181,7 @@ function chatAddresses() {
     const out = [], chat = ctx().chat ?? [];
     chat.forEach((m, i) => {
         const add = a => out.push(relocateFrom(a, i, chat));
-        const loc = playerAddress(m?.extra?.[LOC_KEY]);
+        const loc = addressOf(m?.extra?.[LOC_KEY], viewpointAt(chat, i));
         if (loc) add(loc);
         for (const a of m?.extra?.[MOVE_KEY]?.via ?? []) add(a);
         if (m?.extra?.worldscrawl_notice_loc) add(m.extra.worldscrawl_notice_loc);
@@ -195,7 +195,7 @@ export function previousAddress(current, chat = ctx().chat ?? []) {
         const m = chat[i]?.extra;
         const mv = m?.[MOVE_KEY];
         if (mv && mv.to === current) { const via = mv.via ?? []; return via.length > 1 ? via[via.length - 2] : mv.from; }
-        const loc = playerAddress(m?.[LOC_KEY]);
+        const loc = addressOf(m?.[LOC_KEY], viewpointAt(chat, i));
         if (loc && loc !== current) return loc;
     }
     return null;
@@ -414,7 +414,8 @@ export function whoMoves() {
     const c = ctx();
     const raw = (settings().whoMoves ?? '').trim() || DEFAULTS.whoMoves;
     const v = raw === DEFAULTS.whoMoves ? viewpointNow(c.chat ?? []) : null; // N6: a whoMoves setting of the player's own wins; else V's name
-    if (v) return castName(castPack()?.npcs ?? [], v);
+    const vName = v ? castRecName(castPack()?.npcs ?? [], v) : '';
+    if (vName) return vName;
     let out = raw;
     try { if (typeof c.substituteParams === 'function') out = c.substituteParams(raw); } catch (e) { console.warn('[WorldScrawl] substituteParams failed', e); }
     out = String(out ?? '').replace(/\{\{[^}]*\}\}/g, '').replace(/\s+/g, ' ').trim();
@@ -423,11 +424,12 @@ export function whoMoves() {
 /** The party is not stored. It is the player, then whoever is following them. */
 export function partyMembers() {
     let extra = [];
+    const v = viewpointNow(ctx().chat ?? []); // P1b-2: V, then whoever follows V (nobody in director mode)
     try {
         const chat = ctx().chat ?? [];
-        if (chat.length) extra = followersAt(chat, chat.length - 1, castPack()?.npcs ?? []).filter(f => (f.who || PLAYER) === PLAYER);
+        if (chat.length && v) extra = followersAt(chat, chat.length - 1, castPack()?.npcs ?? []).filter(f => f.who === v);
     } catch { extra = []; }
-    return [{ id: PLAYER, name: whoMoves() }, ...extra.map(f => ({ id: f.id, name: f.name }))];
+    return [{ id: v, name: whoMoves() }, ...extra.map(f => ({ id: f.id, name: f.name }))]; // no pick yet: the persona alone (no turn runs then)
 }
 /**
  * {{party}}: the names of the party. Today the group is only the player, so this is whoMoves()

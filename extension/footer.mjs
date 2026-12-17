@@ -1,6 +1,6 @@
 // Moved out of index.js unchanged (see docs/CODEMAP.md).
 import { timeLabel } from './timelabels.mjs';
-import { PLAYER, positionOf } from './actors.mjs';
+import { positionOf } from './actors.mjs';
 import { presentAt } from './npc.mjs';
 import { applyChanges, calendarLib, chatChanges, clockAt, defaultWorldId, gameDate, loadCalendar, placeWeatherNow, worldTimes } from './clock.mjs';
 import { api, roomTokens } from './doors.mjs';
@@ -8,7 +8,8 @@ import { WORLD_KEY, activeWorld, broadcastMapState, ctx, goTarget, isOn, moveCha
 import { applyReveals, chatAddresses, exitLabels, placeLabel, syncDoors } from './movement.mjs';
 import { mapCtx, patchSig, relocateFrom } from './patches.mjs';
 import { applyFacts, castPack, npcEnv } from './scene.mjs';
-import { canPick, pickControl, pickable, viewpointNow } from './control.mjs';
+import { canPick, noPickReason, pickControl, pickable, viewpointAt, viewpointNow } from './control.mjs';
+import { ensureStartStamp } from './expiry.mjs';
 import { renderPatchCards } from './waits.mjs';
 
 // ---- Exits footer: display-only (DOM), never written into message.mes, so the model never sees it.
@@ -69,9 +70,9 @@ function fetchRaw(address) {
 }
 
 /** The player's location in effect at message `id`: latest stamp at or before it, else null (= start). */
-function locationAt(id, actor = PLAYER) {
+function locationAt(id) {
     const chat = ctx().chat ?? [];
-    const p = positionOf(chat, id, actor);
+    const p = positionOf(chat, id, viewpointAt(chat, id)); // P1b-2: where the controlled character is
     return p ? relocateFrom(p.address, p.index, chat.slice(0, id + 1)) : null;
 }
 
@@ -213,7 +214,7 @@ function renderStartButton() {
     }
 }
 // ---- "Play as" (protagonist rework P1): before the first user message, pick which cast character the player drives.
-// No pick is director mode (stubbed in P1: the story goes on as before). Director itself, and hops, come later.
+// P1b-2: a story needs a pick (no turn runs without one: the interceptor refuses). Director mode and hops come later.
 function renderPlayAs(el) {
     el.querySelectorAll('.worldscrawl_play_as').forEach(n => n.remove());
     const chat = ctx().chat ?? [];
@@ -243,6 +244,7 @@ export async function pickPlayAs(id) {
     const c = ctx(), chat = c.chat ?? [];
     const r = pickControl(chat, id || null, castPack()?.npcs ?? []);
     if (!r.ok) { globalThis.toastr?.warning?.(r.error); renderStartButton(); return r; }
+    await ensureStartStamp(); // P1b-2: the start position is keyed by the picked character, so it is stamped once there is one
     c.updateMessageBlock?.(0, r.msg);
     await c.saveChat?.();
     await applyFacts();
@@ -251,6 +253,8 @@ export async function pickPlayAs(id) {
 }
 function startAdventure() {
     if ((ctx().chat?.length ?? 0) > 1) return renderStartButton();
+    const why = noPickReason(ctx().chat ?? [], castPack()?.npcs ?? []);
+    if (why) { globalThis.toastr?.warning?.(`WorldScrawl: ${why}`); return; } // P1b-2: no story without a pick
     const ta = document.getElementById('send_textarea');
     ta.value = 'I look around';
     ta.dispatchEvent(new Event('input', { bubbles: true }));

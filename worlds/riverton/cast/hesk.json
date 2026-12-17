@@ -97,7 +97,7 @@
     "wants": "keep the Drowned Rat out of debt and out of trouble"
   },
   "relations": {
-    "player": {
+    "pc": {
       "attitude": "indifferent",
       "reason": "Strangers are customers until they make trouble."
     },

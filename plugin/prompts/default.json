@@ -2845,19 +2845,9 @@
       ]
     },
     {
-      "id": "narration.npc_with_player",
-      "title": "Narration: with the player",
-      "description": "Piece: what someone is doing when they came along with the player or follow them (the Now: label).",
-      "group": "narration",
-      "piece": true,
-      "locked": "The game fills this from the cast, the schedules and the stamps.",
-      "text": "with the player",
-      "placeholders": []
-    },
-    {
       "id": "narration.npc_with",
       "title": "Narration: with someone else",
-      "description": "Piece: what someone is doing when they follow someone other than the player (the Now: label).",
+      "description": "Piece: what someone is doing when they follow someone, or came along with them (the Now: label). {{name}} is that person: the character the player controls by their real name, anyone else as that character knows them.",
       "group": "narration",
       "piece": true,
       "locked": "The game fills this from the cast, the schedules and the stamps.",

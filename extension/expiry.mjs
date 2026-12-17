@@ -1,6 +1,7 @@
 // Moved out of index.js unchanged (see docs/CODEMAP.md).
 import { render as P, hasPrompts } from './shared.mjs';
-import { PLAYER, LOC_KEY, playerAddress, placeStamp } from './actors.mjs';
+import { LOC_KEY, addressOf, placeStamp } from './actors.mjs';
+import { viewpointAt, viewpointNow } from './control.mjs';
 import { chatChanges, chatWorld, clockAt, rememberWorlds, withRevertRecords, worldSeed } from './clock.mjs';
 import { registerTools, toolsToRegister } from './discovery.mjs';
 import { api, ensurePrompts, getStoredLocation } from './doors.mjs';
@@ -30,7 +31,7 @@ async function postExpiredNotice(from, toAddr, via) {
     const c = ctx(), to = await fetchLocationCached(toAddr);
     if (!to) return;
     const msg = { name: 'WorldScrawl', is_user: false, is_system: true, send_date: Date.now(), mes: expiredNotice(to, via),
-        extra: { worldscrawl_notice: true, worldscrawl_notice_kind: 'missing', worldscrawl_notice_from: from, worldscrawl_notice_expired: true, [LOC_KEY]: to.address } };
+        extra: { worldscrawl_notice: true, worldscrawl_notice_kind: 'missing', worldscrawl_notice_from: from, worldscrawl_notice_expired: true, [LOC_KEY]: placeStamp(null, viewpointNow(c.chat ?? []), to.address) } };
     c.chat.push(msg); c.addOneMessage?.(msg); await c.saveChat?.();
 }
 /** Index of the last story reply, or -1. System notes and the player's own lines are not story replies. */
@@ -52,7 +53,7 @@ export function narratedView(chat) {
     const L = lastStory(chat);
     if (L < 0) return null;
     let address = null;
-    for (let i = L; i >= 0 && !address; i--) address = playerAddress(chat[i]?.extra?.[LOC_KEY]);
+    for (let i = L; i >= 0 && !address; i--) address = addressOf(chat[i]?.extra?.[LOC_KEY], viewpointAt(chat, i));
     if (!address) return null;
     const head = chat.slice(0, L + 1);
     const changes = withRevertRecords(chatChanges(head, { raw: true }).map(c => (c.narrated?.at === L ? { ...c, off: !!c.narrated.off } : c)), head); // rebuilt texts as they stood then
@@ -82,8 +83,8 @@ export const expiredNotice = (to, via) => `[Engine: the passage seals behind you
 export function relocationNote(chat, loc, who) {
     for (let i = (chat?.length ?? 0) - 1; i >= 0; i--) {
         const m = chat[i];
-        if (m?.extra?.worldscrawl_notice_kind === 'missing' && m.extra.worldscrawl_notice_expired) return playerAddress(m.extra[LOC_KEY]) === loc?.address ? P('narration.relocated_gone', { party: who, place: displayName(loc) }) : '';
-        if (m?.extra?.worldscrawl_notice_kind === 'missing') return playerAddress(m.extra[LOC_KEY]) === loc?.address ? P('narration.relocated_missing', { party: who, place: displayName(loc) }) : '';
+        if (m?.extra?.worldscrawl_notice_kind === 'missing' && m.extra.worldscrawl_notice_expired) return addressOf(m.extra[LOC_KEY], viewpointAt(chat, i)) === loc?.address ? P('narration.relocated_gone', { party: who, place: displayName(loc) }) : '';
+        if (m?.extra?.worldscrawl_notice_kind === 'missing') return addressOf(m.extra[LOC_KEY], viewpointAt(chat, i)) === loc?.address ? P('narration.relocated_missing', { party: who, place: displayName(loc) }) : '';
         if (m && !m.is_system && !m.is_user) return '';
     }
     return '';
@@ -110,9 +111,11 @@ export async function ensureStartStamp() {
     const start = (seedLoc && await fetchLocationCached(seedLoc)) || await fetchLocationCached(null);
     if (!start || c.chat?.[0] !== first || getStoredLocation()) return;
     first.extra = first.extra ?? {};
-    first.extra[LOC_KEY] = placeStamp(first.extra[LOC_KEY], PLAYER, start.address);
+    const v = viewpointNow(c.chat ?? []); // P1b-2: positions are keyed by the picked character; with no pick yet, the pick stamps it
+    if (!v) return;
+    first.extra[LOC_KEY] = placeStamp(first.extra[LOC_KEY], v, start.address);
     // keep it on the greeting's swipes too, so swiping the greeting doesn't drop it
-    for (const sw of first.swipe_info ?? []) { if (sw) { sw.extra = sw.extra ?? {}; sw.extra[LOC_KEY] = placeStamp(sw.extra[LOC_KEY], PLAYER, start.address); } }
+    for (const sw of first.swipe_info ?? []) { if (sw) { sw.extra = sw.extra ?? {}; sw.extra[LOC_KEY] = placeStamp(sw.extra[LOC_KEY], v, start.address); } }
     await c.saveChat();
 }
 
