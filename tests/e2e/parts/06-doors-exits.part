@@ -233,8 +233,9 @@
     check('P1c: picking a cast character in the popup picks them on the greeting, then sends "I look around"', cp.ctl === 'hesk' && cp.u === 'I look around' && cp.pop === 0 && (await reqsNow()).length > rC, JSON.stringify(cp));
     // The persona: its cast card is made (here: the scratch Riverton's pc.json is removed first), picked, THEN "I look around".
     { const fs = await import('node:fs');
-        const pcPath = `${E2E_TMP}/ws-worlds/riverton/cast/pc.json`, pcOrig = JSON.parse(fs.readFileSync(pcPath, 'utf8'));
-        fs.rmSync(pcPath);
+        const pWid = await M(m => m.effectiveWorld()); // the chat's world (an earlier part may have moved it to a saved world)
+        const pcPath = `${E2E_TMP}/ws-worlds/${pWid}/cast/pc.json`, pcOrig = fs.existsSync(pcPath) ? JSON.parse(fs.readFileSync(pcPath, 'utf8')) : null;
+        if (pcOrig) fs.rmSync(pcPath);
         await page.evaluate(async () => { const b = '/scripts/extensions/third-party/WorldScrawl/', d = await import(b + 'doors.mjs'), k = await import(b + 'clock.mjs'); k.rememberWorlds((await d.api('/worlds')).body); });
         await freshStart();
         const rP = (await reqsNow()).length;
@@ -246,9 +247,9 @@
         const pp = await page.evaluate(() => { const c = SillyTavern.getContext(); return { ctl: (c.chat[0].extra?.worldscrawl_npc ?? []).find(s => s?.type === 'ws_control')?.control, u: c.chat[1]?.is_user && c.chat[1].mes, n: c.chat.filter(m => m.is_user).length }; });
         check('P1c: Play as my persona makes the playable pc card from the persona (User), picks it, then sends "I look around"', made?.id === 'pc' && made?.name === 'User' && made?.playable === true && pp.ctl === 'pc' && pp.u === 'I look around' && pp.n === 1 && (await reqsNow()).length > rP, JSON.stringify({ made, pp }));
         // put the scratch protagonist back as it was (through the real save route), so later parts read the same cast
-        await page.evaluate(async orig => { const b = '/scripts/extensions/third-party/WorldScrawl/', d = await import(b + 'doors.mjs'), k = await import(b + 'clock.mjs'); await d.api('/cast/save', { method: 'POST', body: JSON.stringify({ npc: orig, original: 'pc', original_file: 'pc.json' }) }); k.rememberWorlds((await d.api('/worlds')).body); }, pcOrig);
+        await page.evaluate(async orig => { const b = '/scripts/extensions/third-party/WorldScrawl/', d = await import(b + 'doors.mjs'), k = await import(b + 'clock.mjs'); await d.api(orig ? '/cast/save' : '/cast/delete', { method: 'POST', body: JSON.stringify(orig ? { npc: orig, original: 'pc', original_file: 'pc.json' } : { id: 'pc' }) }); k.rememberWorlds((await d.api('/worlds')).body); }, pcOrig);
         await settle(500);
-        check('P1c: the scratch pc card is restored', JSON.stringify(JSON.parse(fs.readFileSync(pcPath, 'utf8'))) === JSON.stringify(pcOrig));
+        check('P1c: the scratch pc card is restored', pcOrig ? JSON.stringify(JSON.parse(fs.readFileSync(pcPath, 'utf8'))) === JSON.stringify(pcOrig) : !fs.existsSync(pcPath), pWid);
     }
     await page.evaluate(async () => { const c = SillyTavern.getContext(); await c.executeSlashCommandsWithOptions('/newchat'); });
     await settle(3000);
