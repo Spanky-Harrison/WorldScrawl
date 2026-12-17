@@ -6,8 +6,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { RIVERTON, TAVERN, clientDir, isTrackerCall } from './helpers.mjs';
+import { RIVERTON, TAVERN, clientDir, isTrackerCall, pickPc } from './helpers.mjs';
 import { makeDoc } from './fakedom.mjs';
+(await import('../../plugin/ui/castdata.mjs')).setSelf('pc'); // P1b-2: the Cast pane's "you" is the fixture protagonist
 
 globalThis.getComputedStyle = () => ({ getPropertyValue: () => '' });
 const ext = await import('../../extension/index.js');
@@ -65,7 +66,7 @@ function boot({ time = '17:00', tracker = { place: null, people: [], wait: null 
     };
     globalThis.toastr = { info() {}, success() {}, warning() {}, error() {} };
     Object.assign(ext.settings(), { flagNpcs: true, flagTags: true, autoKeep: false, autoKeepWaits: true, moveMode: 'buttons' });
-    c.chat = [{ is_user: false, mes: 'Evening in the common room. The landlady pours ale.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_world: { id: 'riverton', name: 'Riverton' }, worldscrawl_location: TAVERN } }];
+    c.chat = pickPc([{ is_user: false, mes: 'Evening in the common room. The landlady pours ale.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_world: { id: 'riverton', name: 'Riverton' }, worldscrawl_location: { pc: TAVERN } } }]);
     return { c, calls, trackerCalls: () => calls.filter(a => isTrackerCall(a)) };
 }
 const say = (c, text, extra = {}) => { c.chat.push({ is_user: true, mes: text, swipe_id: 0, extra: { worldscrawl_intent_checked: true, ...extra } }); return c.chat.length - 1; };
@@ -73,7 +74,7 @@ const reply = (c, text) => { c.chat.push({ is_user: false, mes: text, swipe_id: 
 const notes = m => Object.values(m.extra?.worldscrawl_calls ?? {}).flat();
 const flush = (ms = 30) => new Promise(r => setTimeout(r, ms));
 const hesk = () => N.handleOf('hesk');
-const stamps = (m, type) => (m.extra?.[NPC_KEY] ?? []).filter(s => !type || s.type === type);
+const stamps = (m, type) => (m.extra?.[NPC_KEY] ?? []).filter(s => s?.type !== 'ws_control' && (!type || s.type === type)); // P1b-2: not the pick
 const facts = c => npcAt(c.chat, c.chat.length - 1, scene.castPack()?.npcs ?? [], 'hesk')?.facts ?? [];
 const env = c => scene.npcEnv(c.chat, { address: TAVERN });
 const btns = root => root.querySelectorAll('.worldscrawl_card_btn').map(b => b.textContent);
@@ -246,7 +247,7 @@ test('5C B7: every ws_npc tag in a story reply (memory, lenient forms, a timed f
     assert.deepEqual(notes(m).filter(x => x.status === 'failed' || x.status === 'warning').map(x => x.kind), [], 'no failed or warning note');
     const folded = npcAt(c.chat, c.chat.length - 1, scene.castPack()?.npcs ?? [], 'hesk');
     assert.ok(folded, 'Hesk folds');
-    assert.doesNotMatch(JSON.stringify([folded.memory ?? [], folded.facts ?? [], folded.relations?.player ?? null]), /third ale|generous|cudgel|drunk|friendly/, "Hesk's folded memory, facts and disposition are unchanged");
+    assert.doesNotMatch(JSON.stringify([folded.memory ?? [], folded.facts ?? [], folded.relations?.pc ?? null]), /third ale|generous|cudgel|drunk|friendly/, "Hesk's folded memory, facts and disposition are unchanged");
 });
 test('5C B7: [ws_npc | Name] with no action is still the npc flag', async () => {
     const { c } = boot();
@@ -278,7 +279,7 @@ test('regression: an appearance item with lasts still makes a temporary appearan
 test('npcChatEdit (the Cast editor "In this chat" save) refuses a fact with a duration and stamps nothing; without one it stamps as before', async () => {
     const { c } = boot();
     const at = c.chat.length - 1;
-    const refused = await scene.npcChatEdit({ chatId: c.chatId, msg: at, swipe: 0, id: 'hesk', stamps: [{ type: 'npc_fact', v: 2, field: 'fact', text: 'drunk', lasts: 180 }, { type: 'npc_memory', v: 2, note: 'saw the player arrive' }] });
+    const refused = await scene.npcChatEdit({ chatId: c.chatId, msg: at, swipe: 0, id: 'hesk', stamps: [{ type: 'npc_fact', v: 2, field: 'fact', text: 'drunk', lasts: 180 }, { who: 'pc', type: 'npc_memory', v: 2, note: 'saw the player arrive' }] });
     assert.deepEqual(refused, { ok: false, error: "Facts are permanent; they can't have a duration." });
     assert.deepEqual(stamps(c.chat[at]), [], 'nothing stamped, not even the other row');
     const ok = await scene.npcChatEdit({ chatId: c.chatId, msg: at, swipe: 0, id: 'hesk', stamps: [{ type: 'npc_fact', v: 2, field: 'fact', text: 'keeps the keys' }] });

@@ -316,16 +316,16 @@ test('person updates come from the tracker: its prompt guides memory, dispositio
 
 test('the tag parser takes memory and disposition tags, and strips them', () => {
     const { stamps, text } = takeNpcTags('She scowls. [ws_npc: memory | hesk | Joe lied to me.] [ws_npc: disposition | hesk | unfriendly | caught lying]');
-    assert.deepEqual(stamps, [{ type: 'npc_memory', id: 'hesk', note: 'Joe lied to me.' }, { type: 'npc_disposition', id: 'hesk', who: 'player', value: 'unfriendly', reason: 'caught lying' }]);
+    assert.deepEqual(stamps, [{ type: 'npc_memory', id: 'hesk', note: 'Joe lied to me.' }, { type: 'npc_disposition', id: 'hesk', value: 'unfriendly', reason: 'caught lying' }]); // P1b-2: no who: the writer stamps V
     assert.ok(!/ws_npc/.test(text));
     assert.equal(parseNpcTag('disposition | hesk | grumpy | x'), null);
 });
 
 test('memory and disposition stamps show in the activity log with their text', () => {
-    const msg = { mes: 'x', extra: { worldscrawl_npc: [{ type: 'npc_memory', v: 2, id: 'hesk', note: 'Joe lied to me.' }, { type: 'npc_disposition', v: 2, id: 'hesk', who: 'player', value: 'unfriendly', reason: 'caught lying' }] } };
+    const msg = { mes: 'x', extra: { worldscrawl_npc: [{ who: 'pc', type: 'npc_memory', v: 2, id: 'hesk', note: 'Joe lied to me.' }, { type: 'npc_disposition', v: 2, id: 'hesk', who: 'pc', value: 'unfriendly', reason: 'caught lying' }] } };
     const txt = JSON.stringify(messageActivity(msg, 3));
     assert.match(txt, /npc_memory/); assert.match(txt, /Joe lied to me/);
-    assert.match(txt, /npc_disposition/); assert.match(txt, /hesk: unfriendly toward player — caught lying/);
+    assert.match(txt, /npc_disposition/); assert.match(txt, /hesk: unfriendly toward pc — caught lying/);
     const warned = JSON.stringify(messageActivity({ mes: 'x', extra: { worldscrawl_npcwarn: [{ swipe: 0, text: 'Warning: a person update for Hesk did not land on the card.' }] } }, 4));
     assert.match(warned, /"kind":"warning"/);
     assert.match(warned, /did not land on the card/);

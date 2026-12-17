@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { RIVERTON, TAVERN, copytree, tmpPath, write, clientDir } from './helpers.mjs';
+import { RIVERTON, TAVERN, copytree, tmpPath, write, clientDir, pickPc } from './helpers.mjs';
 import { person } from './fixtures/hesk.v2.mjs';
 
 const ext = await import('../../extension/index.js');
@@ -63,7 +63,7 @@ function boot(card = CARD) {
     c.registerFunctionTool = () => {}; c.unregisterFunctionTool = () => {};
     c.generateRaw = async () => '';
     Object.assign(ext.settings(), { flagNpcs: true, flagTags: true, autoKeep: false, autoKeepWaits: true, weatherNumbers: false });
-    c.chat = [{ is_user: false, mes: 'Welcome.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_world: { id: 'riverton', name: 'Riverton' }, worldscrawl_location: TAVERN } }];
+    c.chat = pickPc([{ is_user: false, mes: 'Welcome.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_world: { id: 'riverton', name: 'Riverton' }, worldscrawl_location: { pc: TAVERN } } }]);
     return { c, blocks };
 }
 const say = (c, text) => { const m = { is_user: true, mes: text, swipe_id: 0, extra: {} }; c.chat.push(m); return m; };

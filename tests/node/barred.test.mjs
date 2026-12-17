@@ -1,7 +1,7 @@
 // One-sided barred doors: door.barred_from ("this_side" / "other_side") measured from the side the door is written on.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { RIVERTON, YARD } from './helpers.mjs';
+import { RIVERTON, YARD, pickPc } from './helpers.mjs';
 import './ststub.mjs';
 import { apply_changes } from '../../plugin/changes.mjs';
 import { build_world, read_world_raw, WorldError, flipBar } from '../../plugin/world.mjs';
@@ -82,7 +82,7 @@ test('extension: barred from the other side is stuck; from the bar side it opens
     const unbarred = new Map([['d1', { type: 'unbar_door', door: 'd1' }]]);
     assert.equal(X.isStuck(door('other_side'), none, unbarred), false, 'unbarred from the bar side: opens from here too');
     assert.equal(X.isBarredNow(door('other_side'), new Map([['d1', { type: 'bar_door', door: 'd1' }]])), true);
-    const chat = [{ extra: { worldscrawl_change: [{ type: 'unbar_door', door: 'd1' }] } }, { extra: { worldscrawl_change: [{ type: 'bar_door', door: 'd1' }] } }];
+    const chat = pickPc([{ extra: { worldscrawl_change: [{ type: 'unbar_door', door: 'd1' }] } }, { extra: { worldscrawl_change: [{ type: 'bar_door', door: 'd1' }] } }]);
     assert.equal(X.barStates(chat).get('d1').type, 'bar_door');
     const here = { address: 'a' };
     assert.deepEqual(X.openChanges(here, door('this_side')).map(c => c.type), ['unbar_door', 'open_door']);

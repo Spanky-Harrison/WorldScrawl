@@ -16,6 +16,10 @@ rm -rf "$PLUGIN" && cp -r "$REPO/plugin" "$PLUGIN"  # ST loads server plugins fr
 sed -e 's/^enableServerPlugins: false/enableServerPlugins: true/' -e 's/^enableServerPluginsAutoUpdate: true/enableServerPluginsAutoUpdate: false/' \
     "$ST_SRC/default/config.yaml" > $T/st-ws.yaml
 rm -rf $T/ws-worlds && cp -r "$REPO/worlds" $T/ws-worlds  # saved worlds go to a scratch copy
+# P1b-2: a story needs a pick. The E2E protagonist (not shipped): cast id pc, named like the persona ("User").
+cat > $T/ws-worlds/riverton/cast/pc.json <<'JSON'
+{ "schema": 2, "id": "pc", "name": "User", "identity": { "gist": "a traveler new to Riverton" } }
+JSON
 node "$HERE/fake-openai.mjs" $FPORT > $T/ws-fake.log 2>&1 & FAKE=$!
 (cd "$ST_SRC" && WORLDSCRAWL_WORLDS_DIR=$T/ws-worlds WORLDSCRAWL_NO_OPEN=1 node server.js --port $PORT --dataRoot $T/st-ws --configPath $T/st-ws.yaml > $T/st-ws.log 2>&1) & ST=$!
 for i in $(seq 1 60); do curl -s -o /dev/null localhost:$PORT/csrf-token && break; sleep 2; done

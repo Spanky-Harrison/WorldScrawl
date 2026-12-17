@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { REPO } from './helpers.mjs';
+import { REPO, pickStamp } from './helpers.mjs';
 
 const { WORLDSCRAWL_VERSION: EXT } = await import('../../extension/version.mjs');
 const { WORLDSCRAWL_VERSION: PLUGIN } = await import('../../plugin/shared/version.mjs');
@@ -30,7 +30,7 @@ c.eventTypes = { CHAT_CHANGED: 'chat_changed', MESSAGE_RECEIVED: 'message_receiv
 c.eventSource = { on: ev => handlers.push(ev) };
 c.chatMetadata = { worldscrawl_enabled: true };
 const ext = await import(${JSON.stringify(path.join(d, 'extension', 'index.js'))});
-const chat = [{ is_user: true, mes: 'I [look] around.', swipe_id: 0, extra: {} }];
+const chat = [{ is_user: true, mes: 'I [look] around.', swipe_id: 0, extra: { worldscrawl_npc: [${JSON.stringify(pickStamp('pc'))}] } }];
 c.chat = chat;
 await globalThis.worldscrawlInterceptor(chat, 0, () => {}, 'normal');
 console.log('RESULT ' + JSON.stringify({ toasts, handlers: handlers.length, on: ext.isOn(), mes: chat[0].mes }));

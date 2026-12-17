@@ -107,7 +107,7 @@ test('every cap holds: text caps, list caps, core facts', () => {
         ['personality.says', { personality: { says: over(CAPS.says) } }, { personality: { says: at(CAPS.says) } }],
         ['personality.wants', { personality: { wants: over(CAPS.wants) } }, { personality: { wants: at(CAPS.wants) } }],
         ['relations', { relations: Object.fromEntries(Array.from({ length: CAPS.relations + 1 }, (_, i) => [`p${i}`, { bond: 'x' }])) }, { relations: Object.fromEntries(Array.from({ length: CAPS.relations }, (_, i) => [`p${i}`, { bond: 'x' }])) }],
-        ['relations bond', { relations: { player: { bond: over(CAPS.relText) } } }, { relations: { player: { bond: at(CAPS.relText) } } }],
+        ['relations bond', { relations: { pc: { bond: over(CAPS.relText) } } }, { relations: { pc: { bond: at(CAPS.relText) } } }],
         ['secrets', { secrets: Array.from({ length: CAPS.secrets + 1 }, (_, i) => ({ text: `s${i}` })) }, { secrets: Array.from({ length: CAPS.secrets }, (_, i) => ({ text: `s${i}` })) }],
         ['secret text', { secrets: [{ text: over(CAPS.secret) }] }, { secrets: [{ text: at(CAPS.secret) }] }],
         ['facts', { facts: Array.from({ length: CAPS.facts + 1 }, (_, i) => `f${i}`) }, { facts: Array.from({ length: CAPS.facts }, (_, i) => `f${i}`) }],
@@ -124,7 +124,7 @@ test('every cap holds: text caps, list caps, core facts', () => {
     }
     assert.equal(check({ ...base, appearance: { size: 'enormous' } }).ok, false, 'size is a D&D size category');
     assert.equal(check({ ...base, appearance: { build: 'chonky' } }).ok, false);
-    assert.equal(check({ ...base, relations: { player: { attitude: 'besotted' } } }).ok, false);
+    assert.equal(check({ ...base, relations: { pc: { attitude: 'besotted' } } }).ok, false);
 });
 
 test('stats and image are ignored silently: no error, no warning, never fed, kept on the round trip', () => {

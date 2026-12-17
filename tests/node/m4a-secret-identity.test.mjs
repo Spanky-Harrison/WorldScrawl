@@ -12,11 +12,11 @@ const { positionOf } = await import('../../extension/actors.mjs');
 
 const reply = (c, mes, extra = {}) => { c.chat.push({ is_user: false, mes, swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_mid: 'r' + c.chat.length, ...extra } }); return c.chat.length - 1; };
 const user = (c, mes) => { c.chat.push({ is_user: true, mes, swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_mid: 'u' + c.chat.length, worldscrawl_intent_checked: true } }); };
-const inn = () => { const h = H.inn(); h.c.chat[0].extra.worldscrawl_location = TAVERN; return h; };
+const inn = () => { const h = H.inn(); h.c.chat[0].extra.worldscrawl_location = { pc: TAVERN }; return h; };
 const add = item => ({ action: 'outfit', op: 'add', item });
 const block = h => Object.values(h.blocks).join('\n');
 const herEntry = h => block(h).split('\n').find(l => /^(Hesk|The landlady|A [^:]*figure|A [^:]*pilgrim|[A-Za-z ,]+): .*Pronouns: she/.test(l)) ?? '';
-const nameStamp = (h, i) => { (h.c.chat[i].extra.worldscrawl_npc ??= []).push({ swipe: 0, type: 'npc_name', v: 2, id: 'hesk', who: 'player', source: 'bracket' }); };
+const nameStamp = (h, i) => { (h.c.chat[i].extra.worldscrawl_npc ??= []).push({ swipe: 0, type: 'npc_name', v: 2, id: 'hesk', who: 'pc', source: 'bracket' }); };
 async function veil(h) {
     const i = reply(h.c, 'Hesk veils herself, robe and blindfold.');
     await H.kept(h.c, i, add('black full veil robe'));
@@ -165,7 +165,7 @@ test("the inspector's What the narrator was told lists the secret identity for t
     const i = await veil(h);
     reply(h.c, 'She pours.');
     const c = h.c;
-    const env = { exists: a => !!a, relocate: {}, names: a => a, clock: k => H.scene.npcClock(c.chat, k), playerAt: k => positionOf(c.chat, Math.min(k, c.chat.length - 1))?.address ?? '' };
+    const env = { exists: a => !!a, relocate: {}, names: a => a, clock: k => H.scene.npcClock(c.chat, k), playerAt: k => positionOf(c.chat, Math.min(k, c.chat.length - 1), 'pc')?.address ?? '' };
     user(c, 'I watch.'); reply(c, 'She nods.');
     const v = NPC.narratorView(c.chat, c.chat.length - 1, [H.rec()], env);
     const her = v.listed.find(x => x.id === 'hesk');

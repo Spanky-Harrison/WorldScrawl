@@ -66,7 +66,7 @@ function boot(later = { op: 'set_description', loc: TAVERN, text: SMOKE_BOARDS }
     const blocks = {}, order = [];
     c.setExtensionPrompt = (key, text) => { blocks[key] = String(text ?? ''); order.push(key); };
     c.chat = [
-        { is_user: true, mes: 'I step into the inn.', swipe_id: 0, extra: { worldscrawl_move: { to: TAVERN } } },
+        { is_user: true, mes: 'I step into the inn.', swipe_id: 0, extra: { worldscrawl_npc: [{ v: 2, type: 'ws_control', control: 'pc', swipe: null }], worldscrawl_move: { to: TAVERN } } },
         ai('A pot boils over and smoke pours out.', [patch('p_smoke', 0, [{ op: 'set_description', loc: TAVERN, text: SMOKE, lasts: '1h' }], 'Smoke fills the common room')]),
         ai('A barrel rolls and smashes the floorboards.', [patch('p_boards', laterAt, [later], 'The floorboards by the hearth are splintered')]),
         user('I wait for the air to clear.', 7200),

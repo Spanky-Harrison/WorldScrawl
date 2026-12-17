@@ -22,7 +22,7 @@ function inn({ pick = 'mara', extra = [] } = {}) {
     const h = H.inn();
     const cast = worldCasts.get('riverton');
     cast.npcs.push(MARA(), ...extra); // Mara keeps Hesk's schedule: as an NPC she would be at the bar too
-    if (pick) (h.c.chat[0].extra[NPC_KEY] ??= []).push(ctl.controlStamp(pick));
+    if (pick) h.c.chat[0].extra[NPC_KEY] = [...(h.c.chat[0].extra[NPC_KEY] ?? []).filter(s => s?.type !== 'ws_control'), ctl.controlStamp(pick)]; // P1b-2: the harness picks 'pc'; this replaces it
     return h;
 }
 const user = (c, mes) => { c.chat.push({ is_user: true, mes, swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_mid: 'u' + c.chat.length, worldscrawl_intent_checked: true } }); };
@@ -32,6 +32,8 @@ async function narrate(h, said = 'I watch the room.') { user(h.c, said); await H
 
 test('with a pick, V is not under People here and gets the protagonist block: full entry, secrets, wants, feelings about the people here', async () => {
     const h = inn();
+    const hesk = worldCasts.get('riverton').npcs.find(n => n.id === 'hesk');
+    hesk.relations = { ...hesk.relations, mara: { attitude: 'indifferent', reason: 'Strangers are customers until they make trouble.' } }; // P1b-2: her row toward V
     const text = await narrate(h);
     const people = text.slice(text.indexOf('People here'));
     const mine = text.split('\n').filter(l => l.startsWith('Mara Quill (the player\'s character'));

@@ -31,6 +31,14 @@ try {
     await page.evaluate(async () => { const o = await import('/scripts/openai.js'); o.oai_settings.stream_openai = false; });
     await page.evaluate(async () => { await SillyTavern.getContext().selectCharacterById(0); });
     await page.waitForTimeout(2500);
+    // P1b-2: a story needs a pick: the E2E protagonist 'pc' (run.sh), named like the persona, through the real picker handler.
+    await page.evaluate(async () => {
+        const base = '/scripts/extensions/third-party/WorldScrawl/', ctl = await import(base + 'control.mjs'), sc = await import(base + 'scene.mjs'), f = await import(base + 'footer.mjs');
+        for (let i = 0; i < 60 && !ctl.pickable(sc.castPack()?.npcs ?? []).some(p => p.id === 'pc'); i++) await new Promise(r => setTimeout(r, 250));
+        const r = await f.pickPlayAs('pc');
+        if (!r?.ok) console.log('[snapshot] pick failed', r?.error);
+    });
+    await page.waitForTimeout(1000);
     /** Wait until the model call count stops changing and nothing is generating. */
     const settle = async () => {
         let n = -1;

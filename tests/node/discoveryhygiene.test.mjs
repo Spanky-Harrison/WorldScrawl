@@ -44,7 +44,7 @@ function boot(discovery = ROOM) {
         return /You add one room to a role-play map/.test(sys) ? JSON.stringify(discovery) : '{}';
     };
     c.chat = [
-        { is_user: true, mes: 'I try the little door behind the bar.', swipe_id: 0, extra: { worldscrawl_location: TAVERN } },
+        { is_user: true, mes: 'I try the little door behind the bar.', swipe_id: 0, extra: { worldscrawl_npc: [{ v: 2, type: 'ws_control', control: 'pc', swipe: null }], worldscrawl_location: { pc: TAVERN } } },
         { is_user: false, mes: 'It opens on a narrow pantry.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: {} },
     ];
     return { c, calls };
@@ -54,6 +54,8 @@ async function settled(id = 1) {
     throw new Error('the flag never settled');
 }
 const draw = () => { const doc = makeDoc([0, 1, 2]); globalThis.document = doc; renderPatchCards(); return doc; };
+/** P1b-2: the first card that is not the pick's (Playing as ...) on the greeting. */
+const mapCard = doc => doc.querySelectorAll('.worldscrawl_patchcard').find(e => !/Playing as /.test(e.textContent)) ?? null;
 const btns = doc => doc.querySelectorAll('.worldscrawl_card_btn').map(b => b.textContent);
 const trackerDiscover = note => readTrackerAnswer(JSON.stringify({ place: { changed: true, kind: 'discover', note }, people: [], wait: null }));
 
@@ -130,13 +132,13 @@ test('exitState reads a door set only on the other side, flipped; its own barrie
 test('a "No map change found" card shows until the next player line, then is not drawn; review and error cards stay', async () => {
     const { c } = boot();
     c.chat[1].extra[FLAG] = { swipe: 0, status: 'nothing', start: 0, loc: TAVERN, source: 'tracker' };
-    assert.match(draw().querySelector('.worldscrawl_patchcard')?.textContent ?? '', /No map change found/);
+    assert.match(mapCard(draw())?.textContent ?? '', /No map change found/);
     c.chat.push({ is_user: false, is_system: true, mes: '[notice]', extra: { worldscrawl_notice: true } });
-    assert.match(draw().querySelector('.worldscrawl_patchcard')?.textContent ?? '', /No map change found/, 'a notice is not a player line');
+    assert.match(mapCard(draw())?.textContent ?? '', /No map change found/, 'a notice is not a player line');
     c.chat.push({ is_user: true, mes: 'I head upstairs.', swipe_id: 0, extra: {} });
-    assert.equal(draw().querySelector('.worldscrawl_patchcard'), null);
+    assert.equal(mapCard(draw()), null);
     c.chat[1].extra[FLAG] = { swipe: 0, status: 'error', error: 'the map server is down', start: 0, loc: TAVERN };
-    assert.ok(draw().querySelector('.worldscrawl_patchcard'), 'an error card stays');
+    assert.ok(mapCard(draw()), 'an error card stays');
     c.chat.length = 2;
     delete c.chat[1].extra[FLAG];
     await applyTrackerResult(1, trackerDiscover('the little door behind the bar'));

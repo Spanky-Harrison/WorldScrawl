@@ -8,12 +8,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { RIVERTON, TAVERN, copytree, tmpPath, write, clientDir, isTrackerCall } from './helpers.mjs';
+import { RIVERTON, TAVERN, copytree, tmpPath, write, clientDir, isTrackerCall, pickPc } from './helpers.mjs';
 import { validateRecord } from '../../plugin/npc.mjs';
 import { loadCast, saveCastNpc } from '../../plugin/cast.mjs';
 import { exportRecord, expandPattern, mightKey, pickSummary, pickValues, readMightEntry, readSchedulePick, spotsCover, metSpotBlock, SCHEDULE_FIELDS } from '../../plugin/shared/npc.mjs';
 import { chatStamps, formFromRecord, mightFormRow, mightText, recordFromForm, MIGHT_HELP } from '../../plugin/ui/castdata.mjs';
 import { makeDoc } from './fakedom.mjs';
+(await import('../../plugin/ui/castdata.mjs')).setSelf('pc'); // P1b-2: the Cast pane's "you" is the fixture protagonist
 
 const ext = await import('../../extension/index.js');
 const NPC = await import('../../extension/npc.mjs');
@@ -71,12 +72,12 @@ function boot({ time = '10:00', cards = [], here = BAR } = {}) {
     c.registerFunctionTool = () => {}; c.unregisterFunctionTool = () => {};
     c.generateRaw = async args => { calls.push(String(args?.prompt ?? '')); return isTrackerCall(args) ? '{"place": null, "people": [], "wait": null}' : ''; };
     Object.assign(ext.settings(), { flagNpcs: true, flagTags: true, autoKeep: false });
-    c.chat = [{ is_user: false, mes: 'A quiet morning.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_world: { id: 'riverton', name: 'Riverton' }, worldscrawl_location: here } }];
+    c.chat = pickPc([{ is_user: false, mes: 'A quiet morning.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_world: { id: 'riverton', name: 'Riverton' }, worldscrawl_location: { pc: here } } }]);
     return { c, blocks, calls, server, dir };
 }
 const say = (c, text, extra = {}) => { const m = { is_user: true, mes: text, swipe_id: 0, extra }; c.chat.push(m); return m; };
 const reply = (c, text, extra = {}) => { const m = { is_user: false, mes: text, swipe_id: 0, swipes: [text], swipe_info: [{ extra: {} }], extra }; c.chat.push(m); return m; };
-const envOf = c => scene.npcEnv(c.chat, { address: c.chat.findLast?.(m => m.extra?.worldscrawl_location)?.extra.worldscrawl_location ?? BAR });
+const envOf = c => scene.npcEnv(c.chat, { address: c.chat.findLast?.(m => m.extra?.worldscrawl_location?.pc)?.extra.worldscrawl_location.pc ?? BAR });
 const cast = () => scene.castPack().npcs;
 const folded = (c, id) => framesOf(c.chat, c.chat.length - 1, cast(), envOf(c).clock).at(-1).get(id);
 const day0 = c => envOf(c).clock(0).day;
@@ -412,7 +413,7 @@ test('3b: a typed all-private area job saves with a warning (not an error); befo
 import { formFromPlay } from '../../plugin/ui/castdata.mjs';
 
 test('runtime: an area job in a one-room area is the same room every segment (no conversion to is-at), segments 15-60 minutes, never away; rooms made in play join the pool (the public one, never the private one)', async () => {
-    const BRASK = { schema: 2, id: 'brask', name: 'Brask', identity: { gist: 'The smith, a broad man.' }, relations: { player: { attitude: 'indifferent' } },
+    const BRASK = { schema: 2, id: 'brask', name: 'Brask', identity: { gist: 'The smith, a broad man.' }, relations: { pc: { attitude: 'indifferent' } },
         schedule: expandPattern({ pattern: 'day shift', job: SMITHY, job_area: true, job_activity: 'working the forge', home: null, favorites: [SQ] }, { room: FORGE, minutes: H(10) }) };
     assert.equal(BRASK.schedule[0].might[0], `${SMITHY}(100)`);
     const { c } = boot({ time: '10:00', cards: [BRASK] });
@@ -447,8 +448,8 @@ test('runtime: an area job in a one-room area is the same room every segment (no
 
 test('presence: in the forge at 09:00 Brask is stamped and present, the narrator facts carry no engine words; a [wait] across 07:00-13:00 gives one arrival per work block and one departure at lunch (the one-room merge), no per-segment lines; [find] works from a room of a bigger area job and stamps the whole block', async () => {
     const day = expandPattern({ pattern: 'day shift', job: SMITHY, job_area: true, job_activity: 'working the forge', home: null, favorites: [SQ] }, { room: FORGE, minutes: H(10) });
-    const BRASK = { schema: 2, id: 'brask', name: 'Brask', identity: { gist: 'The smith, a broad man.' }, relations: { player: { attitude: 'indifferent' } }, schedule: day };
-    const INNER = { schema: 2, id: 'odo', name: 'Odo', identity: { gist: 'The ostler.' }, relations: { player: { attitude: 'indifferent' } },
+    const BRASK = { schema: 2, id: 'brask', name: 'Brask', identity: { gist: 'The smith, a broad man.' }, relations: { pc: { attitude: 'indifferent' } }, schedule: day };
+    const INNER = { schema: 2, id: 'odo', name: 'Odo', identity: { gist: 'The ostler.' }, relations: { pc: { attitude: 'indifferent' } },
         schedule: expandPattern({ pattern: 'day shift', job: RAT, job_area: true, job_activity: 'minding the inn', home: null, favorites: [SQ] }, { room: BAR, minutes: H(10) }) };
     {
         const { c, blocks } = boot({ time: '09:00', here: FORGE, cards: [BRASK, INNER] });
@@ -540,7 +541,7 @@ test('the pattern prompts: same ids, titles, group, locked text and piece flag; 
 });
 
 // ---- 2. The anywhere flag
-const card = (id, name, schedule) => ({ schema: 2, id, name, identity: { gist: `${name}, a local.` }, relations: { player: { attitude: 'indifferent' } }, schedule });
+const card = (id, name, schedule) => ({ schema: 2, id, name, identity: { gist: `${name}, a local.` }, relations: { pc: { attitude: 'indifferent' } }, schedule });
 const INN = (extra = {}) => ({ might: [`${RAT}(100)`], activity: 'seeing to the inn', from: '13:00', to: '15:00', wandering: true, ...extra });
 const ANY_CARDS = [
     card('wren', 'Wren', [INN({ anywhere: true })]),

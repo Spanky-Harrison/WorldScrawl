@@ -1,4 +1,5 @@
 // LD-7 M2: tracker op/target, target index, [look] at a part, through the real handlers.
+import { pickPc } from './helpers.mjs';
 import './ststub.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -37,7 +38,7 @@ function boot() {
     const calls = [];
     c.generateRaw = async args => { calls.push(args); return '{"appearance":{"gist":"should not be used"}}'; };
     Object.assign(ext.settings(), { flagNpcs: true, flagTags: true });
-    c.chat = [{ mes: 'The landlady is at the bar.', is_user: false, swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_mid: 'm2' } }];
+    c.chat = pickPc([{ mes: 'The landlady is at the bar.', is_user: false, swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_mid: 'm2' } }]);
     return { c, calls, rec };
 }
 

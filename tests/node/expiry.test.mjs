@@ -1,7 +1,7 @@
 import './ststub.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { client, RIVERTON, TAVERN, SQUARE, YARD, extSource } from './helpers.mjs';
+import { client, RIVERTON, TAVERN, SQUARE, YARD, extSource, pickPc } from './helpers.mjs';
 import { clockAt, sumTravel } from '../../plugin/shared/calendar.mjs';
 import fs from 'node:fs';
 
@@ -204,7 +204,7 @@ test('a pending wait card does not cross an expiry until kept; Adjust rechecks; 
     assert.equal(expiredAt([...start, { mes: 'They rest.', extra: {} }]), false, 'discarded: never');
 });
 test('clockAt: the game time at any message, from one memo that follows edits', () => {
-    const chat = [{ extra: {} }, { extra: { worldscrawl_move: { seconds: 60 } } }, { extra: { worldscrawl_wait: { seconds: 600 } } }, { extra: { worldscrawl_waitcard: { seconds: 9999 } } }, { extra: { worldscrawl_move: { seconds: 30 } } }];
+    const chat = pickPc([{ extra: { } }, { extra: { worldscrawl_move: { seconds: 60 } } }, { extra: { worldscrawl_wait: { seconds: 600 } } }, { extra: { worldscrawl_waitcard: { seconds: 9999 } } }, { extra: { worldscrawl_move: { seconds: 30 } } }]);
     assert.deepEqual(chat.map((_, i) => clockAt(chat, i)), [0, 60, 660, 660, 690]);
     assert.equal(sumTravel(chat), 690);
     chat[2].extra.worldscrawl_wait.seconds = 1200; // Adjust after the fact
@@ -270,16 +270,16 @@ test('the narration line: what ran out, what made it, an excerpt, and where they
     assert.ok(bare.includes('Guest Room 1 has come to an end; its time ran out.'), bare);
 });
 test('the reply carries the stamp; the context line stays as the fallback', () => {
-    assert.match(src, /m\.extra\[LOC_KEY\] = told\.to/);
+    assert.match(src, /m\.extra\[LOC_KEY\] = placeStamp\(null, viewpointNow\(ctx\(\)\.chat \?\? \[\]\), told\.to\)/); // P1b-2: keyed by V
     assert.match(src, /automatic_trigger: true/);
     assert.match(src, /postExpiredNotice\(p\.from, p\.to, p\.via\)/);
 });
 test('the map the last narrator reply saw: later Turn off reverted, its room and clock', () => {
-    const chat = [
-        { mes: 'hi', extra: { worldscrawl_location: 'inn/upstairs' } },
+    const chat = pickPc([
+        { mes: 'hi', extra: { worldscrawl_location: { pc: 'inn/upstairs' } } },
         { mes: 'go', is_user: true, extra: { worldscrawl_patches: [{ id: 'p1', type: 'patch', ops: [], off: true, narrated: { at: 2, off: false } }] } },
-        { mes: 'You enter.', extra: { worldscrawl_location: 'inn/guest_room_1' } },
-    ];
+        { mes: 'You enter.', extra: { worldscrawl_location: { pc: 'inn/guest_room_1' } } },
+    ]);
     const v = ext.narratedView(chat);
     assert.equal(v.index, 2); assert.equal(v.address, 'inn/guest_room_1');
     assert.equal(v.changes.length, 1); assert.equal(v.changes[0].off, false);
@@ -316,11 +316,11 @@ test('turning a change on or off adds no chat row; aftermath still describes the
     const { aftermathNote } = await import('../../extension/expiry.mjs');
     const { c, added, restore } = useMap();
     try {
-        const chat = [
+        const chat = pickPc([
             { is_user: true, mes: 'A stall goes up.', extra: { worldscrawl_patches: [stallPatch()] } },
-            { mes: 'You are in the square. A stall stands across the way.', extra: { worldscrawl_location: SQUARE } },
-        ];
-        c.chat = chat;
+            { mes: 'You are in the square. A stall stands across the way.', extra: { worldscrawl_location: { pc: SQUARE } } },
+        ]);
+        c.chat = pickPc(chat);
         const off = await ext.toggleChange(0, 'stall');
         const p = chat[0].extra.worldscrawl_patches[0];
         assert.equal(off.ok, true);
@@ -342,7 +342,7 @@ test('turning a change on or off adds no chat row; aftermath still describes the
         assert.equal(ext.narratedView(chat).changes[0].off, false);
         assert.equal(await aftermathNote(chat, { address: SQUARE }), '');
 
-        chat.push({ mes: 'The stall is still there.', extra: { worldscrawl_location: SQUARE } });
+        chat.push({ mes: 'The stall is still there.', extra: { worldscrawl_location: { pc: SQUARE } } });
         await ext.toggleChange(0, 'stall');
         assert.equal(chat.length, 3);
         assert.equal(added.length, 0);
@@ -351,7 +351,7 @@ test('turning a change on or off adds no chat row; aftermath still describes the
         assert.match(await aftermathNote(chat, { address: SQUARE }), /^The way .* out of Village Square.* is gone\.$/);
 
         const bare = [{ is_user: true, mes: 'only me', extra: { worldscrawl_patches: [stallPatch({ id: 'solo' })] } }];
-        c.chat = bare;
+        c.chat = pickPc(bare);
         await ext.toggleChange(0, 'solo');
         assert.equal(bare.length, 1);
         assert.equal(added.length, 0);
@@ -363,11 +363,11 @@ test('turning a change on or off adds no chat row; aftermath still describes the
 test('an old toggle notice is not read: the view follows the change\'s own narrated bit', () => {
     const p = { type: 'patch', id: 'p1', swipe: 0, off: true, ops: [{ op: 'set_name', loc: SQUARE, text: 'Fair Square' }] };
     const notice = { is_system: true, mes: 'Map edit: turned off the change from #0', extra: { worldscrawl_notice: true, worldscrawl_notice_kind: 'toggle', worldscrawl_notice_changes: [[0, 'p1']], worldscrawl_notice_on: false } };
-    const chat = [
+    const chat = pickPc([
         { is_user: true, mes: 'rename', extra: { worldscrawl_patches: [p] } },
-        { mes: 'The square has a new name.', extra: { worldscrawl_location: SQUARE } },
+        { mes: 'The square has a new name.', extra: { worldscrawl_location: { pc: SQUARE } } },
         notice,
-    ];
+    ]);
     assert.equal(ext.narratedView(chat).changes[0].off, true, 'no narrated bit: the view follows the patch, whatever the notice says');
     p.narrated = { at: 1, off: false };
     assert.equal(ext.narratedView(chat).changes[0].off, false, 'the narrated bit reverts the later Turn off');

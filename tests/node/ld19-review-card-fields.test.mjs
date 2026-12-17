@@ -1,6 +1,7 @@
 // LD-19: the pending appearance review card lists EVERY resolved row the approve would change (QA 17: a temporary gnoll
 // full rewrite also changed Height, Features and Marks, which the card did not show). Through the real handlers:
 // applyTrackerResult -> the card (chat card in waits.mjs, Cast pane card via npcPlayState diffs) -> decideNpc approve -> npcAt.
+import { pickPc } from './helpers.mjs';
 import './ststub.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -44,7 +45,7 @@ function boot(reply = () => JSON.stringify(GNOLL)) {
     const calls = [];
     c.generateRaw = async args => { const p = String(args.prompt ?? ''); calls.push(p); return reply(p); };
     Object.assign(ext.settings(), { flagNpcs: true, flagTags: true });
-    c.chat = [{ mes: 'The landlady is at the bar.', is_user: false, swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_mid: 'm0' } }];
+    c.chat = pickPc([{ mes: 'The landlady is at the bar.', is_user: false, swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_mid: 'm0' } }]);
     return { c, calls };
 }
 const push = (c, n) => { c.chat.push({ mes: 'Time passes.', is_user: false, swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_mid: `m${n}` } }); return c.chat.length - 1; };

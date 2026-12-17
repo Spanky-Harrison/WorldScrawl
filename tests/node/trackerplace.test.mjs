@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { RIVERTON, TAVERN, SQUARE, clientDir, isTrackerCall } from './helpers.mjs';
+import { RIVERTON, TAVERN, SQUARE, clientDir, isTrackerCall, pickPc } from './helpers.mjs';
 
 const ext = await import('../../extension/index.js');
 const { onReplyForFlags } = await import('../../extension/discovery.mjs');
@@ -44,7 +44,7 @@ function boot(place) {
         return '';
     };
     Object.assign(ext.settings(), { flagNpcs: true, flagTags: true, autoKeep: false });
-    c.chat = [{ is_user: false, mes: 'Welcome.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_world: { id: 'riverton', name: 'Riverton' }, [LOC]: TAVERN } }];
+    c.chat = pickPc([{ is_user: false, mes: 'Welcome.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_world: { id: 'riverton', name: 'Riverton' }, [LOC]: { pc: TAVERN } } }]);
     return { c, calls };
 }
 const say = (c, text, extra = {}) => { c.chat.push({ is_user: true, mes: text, swipe_id: 0, extra }); return c.chat.length - 1; };
@@ -87,7 +87,7 @@ const ENTERS = { changed: true, kind: 'discover', note: 'player enters the squar
 
 test('a discover after the player moved this turn (move on the player line) is dropped: no discovery call, no new room', async () => {
     const { c, calls } = boot(ENTERS);
-    say(c, 'I go out to the square.', { [LOC]: SQUARE });
+    say(c, 'I go out to the square.', { [LOC]: { pc: SQUARE } });
     const id = reply(c, 'You step out into the cobbled square.');
     await onReplyForFlags(id);
     assert.equal(c.chat[id].extra[FLAG], undefined);
@@ -99,13 +99,13 @@ test('a discover after the player moved this turn (move on the player line) is d
 test('the reply itself carrying the move (ws_move in tools mode, or a told expiry with no player line) counts as moved', async () => {
     let { c } = boot(ENTERS);
     say(c, 'I head outside.');
-    let id = reply(c, 'You step out into the square.', { [LOC]: SQUARE }); // ws_move stamps the reply
+    let id = reply(c, 'You step out into the square.', { [LOC]: { pc: SQUARE } }); // ws_move stamps the reply
     await onReplyForFlags(id);
     assert.equal(c.chat[id].extra[FLAG], undefined, 'tools-mode move');
     ({ c } = boot(ENTERS));
     reply(c, 'The stall folds up around you.');
     c.chat.push({ is_user: false, is_system: true, mes: '[a notice]', extra: { worldscrawl_notice: true } });
-    id = reply(c, 'The stall is gone; you stand in the square.', { [LOC]: SQUARE }); // an automatic expiry reply
+    id = reply(c, 'The stall is gone; you stand in the square.', { [LOC]: { pc: SQUARE } }); // an automatic expiry reply
     assert.equal(answeredPlayerIndex(c.chat, id), -1, 'it answers no player line');
     assert.equal(turnStartOf(c.chat, id), id);
     await onReplyForFlags(id);
@@ -114,7 +114,7 @@ test('the reply itself carrying the move (ws_move in tools mode, or a told expir
 
 test('moving and opening a door on the same line still discovers; no move at all still discovers', async () => {
     let { c } = boot(ENTERS);
-    say(c, 'I go out to the square and open the shed door.', { [LOC]: SQUARE });
+    say(c, 'I go out to the square and open the shed door.', { [LOC]: { pc: SQUARE } });
     let id = reply(c, 'The shed door creaks open on a dusty little room.');
     await onReplyForFlags(id);
     assert.ok(c.chat[id].extra[FLAG], 'kept: the player opened a door');
@@ -129,7 +129,7 @@ test('moving and opening a door on the same line still discovers; no move at all
 });
 
 test('answeredPlayerIndex finds the player line after the reply is in (turnPlayerIndex cannot)', () => {
-    const chat = [{ is_user: false, mes: 'a' }, { is_user: true, mes: 'b' }, { is_system: true, is_user: false, mes: 'n', extra: { worldscrawl_notice: true } }, { is_user: false, mes: 'c' }];
+    const chat = pickPc([{ is_user: false, mes: 'a' }, { is_user: true, mes: 'b' }, { is_system: true, is_user: false, mes: 'n', extra: { worldscrawl_notice: true } }, { is_user: false, mes: 'c' }]);
     assert.equal(answeredPlayerIndex(chat, 3), 1);
     assert.equal(answeredPlayerIndex(chat, 0), -1);
 });

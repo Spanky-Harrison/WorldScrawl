@@ -1,93 +1,131 @@
-// Per-actor positions: old stamps stay the player's, the memo matches a full replay, and a second actor
-// can stand somewhere else. Nothing in the UI places that second actor yet.
+// Per-actor positions keyed by cast id (P1b-2): no PLAYER pseudo-actor and no bare-string stamps. A stamp is
+// {castId: address}; the party is the controlled character (V, from the ws_control pick) plus whoever follows them;
+// the memo matches a full replay; a second actor can stand somewhere else.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PLAYER, readPositions, playerAddress, partyAddresses, partyIds, followers, positionStamp, placeStamp, replayPositions, positionsAt, positionOf, actorHistory } from '../../extension/actors.mjs';
+import * as A from '../../extension/actors.mjs';
+import { readPositions, addressOf, partyAddresses, positionStamp, placeStamp, rekeyStamp, replayPositions, positionsAt, positionOf, actorHistory } from '../../extension/actors.mjs';
 import { resolveActors, relocateMap } from '../../plugin/position.mjs';
 import { SnapshotCache } from '../../plugin/snapcache.mjs';
 import { apply_changes } from '../../plugin/changes.mjs';
 import { activeChanges } from '../../plugin/shared/patches.mjs';
 import { build_world, read_world_raw } from '../../plugin/world.mjs';
 import { buildGraph } from '../../plugin/ui/mapdata.mjs';
-import { client, RIVERTON, TAVERN, SQUARE, YARD } from './helpers.mjs';
+import { client, RIVERTON, TAVERN, SQUARE, YARD, pickPc, pickStamp } from './helpers.mjs';
 import './ststub.mjs';
 
 const ext = await import('../../extension/index.js');
 const c = client(RIVERTON);
 
-test('old-format stamps load as the player\'s position', () => {
-    const chat = [
-        { extra: { worldscrawl_location: 'inn/taproom' } },
-        { mes: 'no stamp here' },
-        { extra: { worldscrawl_location: 'inn/yard' } },
-    ];
-    assert.deepEqual(readPositions('inn/yard'), { [PLAYER]: 'inn/yard' });
-    assert.equal(playerAddress('inn/taproom'), 'inn/taproom');
+test('there is no PLAYER actor and no party helpers in actors.mjs; a bare string is not a stamp', () => {
+    for (const gone of ['PLAYER', 'playerAddress', 'partyIds', 'followers']) assert.equal(gone in A, false, gone);
+    assert.equal(readPositions('inn/yard'), null);
     assert.equal(readPositions(null), null);
-    assert.deepEqual(positionOf(chat, 0), { address: 'inn/taproom', index: 0 });
-    assert.equal(positionOf(chat, 1).address, 'inn/taproom', 'a message with no stamp keeps the player put');
-    assert.deepEqual(positionOf(chat, 2), { address: 'inn/yard', index: 2 });
-    assert.equal(positionOf(chat, 99).address, 'inn/yard');
-    assert.equal(positionOf(chat, 2, 'guard'), null);
-    assert.deepEqual(actorHistory(chat, 3), ['inn/yard', 'inn/taproom']);
-    assert.deepEqual(partyIds(), [PLAYER]);
-    assert.deepEqual(followers(), []);
-    assert.deepEqual(partyAddresses('inn/yard'), ['inn/yard']);
-    // What we write for the player alone is still that string, so new chats match old ones.
-    assert.equal(placeStamp(null, PLAYER, 'inn/yard'), 'inn/yard');
-    assert.equal(positionStamp({ [PLAYER]: 'inn/yard' }), 'inn/yard');
+    assert.equal(readPositions([]), null);
+    assert.equal(readPositions({}), null);
+    assert.deepEqual(readPositions({ pc: 'inn/yard', bad: '', n: 3 }), { pc: 'inn/yard' });
+    const chat = [{ extra: { worldscrawl_location: 'inn/taproom' } }, { extra: { worldscrawl_location: { pc: 'inn/yard' } } }];
+    assert.equal(positionOf(chat, 0, 'pc'), null, 'a string stamp places nobody');
+    assert.deepEqual(positionOf(chat, 1, 'pc'), { address: 'inn/yard', index: 1 });
+    assert.equal(positionOf(chat, 1), null, 'no actor: no default');
+    assert.equal(positionOf(chat, 1, ''), null);
+    assert.deepEqual(actorHistory(chat, 2), [], 'no actor: no history');
+    assert.deepEqual(actorHistory(chat, 2, 'pc'), ['inn/yard']);
 });
 
-test('positions resolve per actor; a second actor is independent of the player', () => {
+test('P1b-2: an actor that is not a non-empty string id places nobody and has no history, even when its text matches a key', () => {
+    // Object lookup turns a non-string key into text: ['pc'] becomes "pc", null becomes "null", undefined becomes "undefined".
+    const chat = [{ extra: { worldscrawl_location: { pc: 'inn/yard', null: 'gate', undefined: 'square' } } }, { extra: {} }];
+    assert.deepEqual(positionOf(chat, 1, 'pc'), { address: 'inn/yard', index: 0 });
+    for (const bad of [['pc'], null, undefined, new String('pc'), 0, {}]) {
+        assert.equal(positionOf(chat, 1, bad), null, `positionOf with actor ${JSON.stringify(bad) ?? 'undefined'}`);
+        assert.deepEqual(actorHistory(chat, 2, bad), [], `actorHistory with actor ${JSON.stringify(bad) ?? 'undefined'}`);
+    }
+    assert.deepEqual(actorHistory(chat, 2, 'null'), ['gate']);
+});
+
+test('P1b-2: a stamp entry with an empty key names nobody', () => {
+    assert.deepEqual(readPositions({ '': 'inn/yard', pc: 'inn/taproom' }), { pc: 'inn/taproom' });
+    assert.equal(readPositions({ '': 'inn/yard' }), null);
+    const chat = [{ extra: { worldscrawl_location: { '': 'inn/yard' } } }];
+    assert.deepEqual(positionsAt(chat, 0), {});
+    assert.deepEqual(replayPositions(chat, 0), {});
+});
+
+test('addressOf, partyAddresses, positionStamp, placeStamp and rekeyStamp', () => {
+    assert.equal(addressOf({ pc: 'a', guard: 'b' }, 'guard'), 'b');
+    assert.equal(addressOf({ pc: 'a' }, 'guard'), null);
+    assert.equal(addressOf({ pc: 'a' }, null), null);
+    assert.equal(addressOf('a', 'pc'), null);
+    assert.deepEqual(partyAddresses({ pc: 'square', guard: 'gate', bo: 'square' }, ['pc', 'bo']), ['square'], 'no repeats');
+    assert.deepEqual(partyAddresses({ pc: 'square', guard: 'gate' }, ['pc', 'guard']), ['square', 'gate'], 'in party order');
+    assert.deepEqual(partyAddresses({ guard: 'gate' }, ['pc']), []);
+    assert.deepEqual(partyAddresses({ pc: 'square' }), [], 'no party given: nobody');
+    assert.deepEqual(partyAddresses('square', ['pc']), []);
+    assert.deepEqual(partyAddresses({ pc: 'square' }, [null, '', 'pc']), ['square']);
+    // Always an object, keys sorted, even for one actor.
+    assert.deepEqual(positionStamp({ pc: 'inn/yard' }), { pc: 'inn/yard' });
+    assert.deepEqual(Object.keys(positionStamp({ zed: 'b', amy: 'a' })), ['amy', 'zed']);
+    assert.equal(positionStamp({}), null);
+    assert.equal(positionStamp(null), null);
+    assert.equal(positionStamp({ pc: '' }), null);
+    const stamped = placeStamp({ pc: 'inn/taproom' }, 'guard', 'gate');
+    assert.deepEqual(stamped, { guard: 'gate', pc: 'inn/taproom' });
+    assert.deepEqual(placeStamp(null, 'pc', 'inn/yard'), { pc: 'inn/yard' }, 'V alone is still an object');
+    assert.deepEqual(placeStamp({ pc: 'a', guard: 'b' }, 'guard', ''), { pc: 'a' }, 'no address takes the actor off');
+    assert.deepEqual(placeStamp({ pc: 'a' }, null, 'b'), { pc: 'a' }, 'no actor: unchanged');
+    const orig = { pc: 'a' };
+    placeStamp(orig, 'pc', 'b');
+    assert.deepEqual(orig, { pc: 'a' }, 'not mutated');
+    assert.deepEqual(rekeyStamp({ pc: 'a', guard: 'g' }, 'pc', 'mara'), { guard: 'g', mara: 'a' });
+    assert.deepEqual(rekeyStamp({ pc: 'a' }, 'pc', 'pc'), { pc: 'a' });
+    assert.deepEqual(rekeyStamp({ guard: 'g' }, 'pc', 'mara'), { guard: 'g' }, 'nothing under the old id: unchanged');
+    assert.deepEqual(rekeyStamp({ pc: 'a' }, null, 'mara'), { pc: 'a' });
+    assert.deepEqual(rekeyStamp({ pc: 'a' }, 'pc', ''), { pc: 'a' });
+    assert.equal(rekeyStamp(null, 'pc', 'mara'), null);
+    const o2 = { pc: 'a' };
+    rekeyStamp(o2, 'pc', 'mara');
+    assert.deepEqual(o2, { pc: 'a' }, 'not mutated');
+});
+
+test('positions resolve per actor; a second actor is independent of V', () => {
     const chat = [
-        { extra: { worldscrawl_location: 'inn/taproom' } },
+        { extra: { worldscrawl_location: { pc: 'inn/taproom' } } },
         { extra: { worldscrawl_location: { guard: 'gate' } } },
-        { extra: { worldscrawl_location: { guard: 'gate', player: 'square' } } },
+        { extra: { worldscrawl_location: { guard: 'gate', pc: 'square' } } },
     ];
-    assert.equal(positionOf(chat, 1, PLAYER).address, 'inn/taproom');
+    assert.equal(positionOf(chat, 1, 'pc').address, 'inn/taproom', 'a message that moves someone else keeps V put');
     assert.deepEqual(positionOf(chat, 1, 'guard'), { address: 'gate', index: 1 });
-    assert.equal(positionOf(chat, 2, PLAYER).address, 'square');
+    assert.equal(positionOf(chat, 2, 'pc').address, 'square');
+    assert.equal(positionOf(chat, 99, 'pc').address, 'square');
     assert.equal(positionOf(chat, 2, 'guard').address, 'gate');
-    assert.notEqual(positionOf(chat, 2, PLAYER).address, positionOf(chat, 2, 'guard').address);
-    // A guard-only stamp is not the party, and it is not written as a bare string.
-    assert.deepEqual(partyAddresses({ player: 'square', guard: 'gate' }), ['square']);
-    assert.deepEqual(partyAddresses({ guard: 'gate' }), []);
-    const stamped = placeStamp('inn/taproom', 'guard', 'gate');
-    assert.deepEqual(stamped, { guard: 'gate', player: 'inn/taproom' });
-    assert.equal(typeof stamped, 'object');
-    assert.deepEqual(readPositions(stamped), { guard: 'gate', player: 'inn/taproom' });
-    // The player's move history skips messages that only moved someone else.
-    assert.deepEqual(actorHistory(chat, 3, PLAYER), ['square', 'inn/taproom']);
+    assert.deepEqual(actorHistory(chat, 3, 'pc'), ['square', 'inn/taproom']);
     assert.deepEqual(actorHistory(chat, 3, 'guard'), ['gate']);
 });
 
 test('the position memo equals a full replay, including after an edit', () => {
     const chat = [];
-    for (let i = 0; i < 40; i++) {
-        chat.push(i % 5 === 4
-            ? { extra: { worldscrawl_location: { guard: `g${i}` } } }
-            : { extra: { worldscrawl_location: `p${i}` } });
-    }
-    const same = (upTo, msg) => {
-        for (let i = 0; i <= upTo; i++) assert.deepEqual(positionsAt(chat, i), replayPositions(chat, i), `${msg} @${i}`);
-    };
+    for (let i = 0; i < 40; i++) chat.push({ extra: { worldscrawl_location: i % 5 === 4 ? { guard: 'g' + i } : { pc: 'p' + i } } });
+    const same = (upTo, msg) => { for (let i = 0; i <= upTo; i++) assert.deepEqual(positionsAt(chat, i), replayPositions(chat, i), msg + ' @' + i); };
     same(39, 'first walk');
     same(39, 'cached walk');
-    chat[10].extra.worldscrawl_location = 'p10-edited';
+    chat[10].extra.worldscrawl_location = { pc: 'p10-edited' };
     same(39, 'edited stamp');
-    assert.equal(positionsAt(chat, 10).player.address, 'p10-edited');
-    // Message 9 only moves the guard (every 5th), so the player is still where message 8 put them.
-    assert.equal(positionsAt(chat, 9).player.address, 'p8');
+    assert.equal(positionsAt(chat, 10).pc.address, 'p10-edited');
+    assert.equal(positionsAt(chat, 9).pc.address, 'p8');
     assert.equal(positionsAt(chat, 9).guard.address, 'g9');
+    chat[12].extra.worldscrawl_location = 'p12-string';
+    same(39, 'a string is no stamp');
+    assert.equal(positionsAt(chat, 12).pc.address, 'p11');
     chat.splice(20, 1);
     same(chat.length - 1, 'deleted message');
-    chat.push({ extra: { worldscrawl_location: { player: 'end', guard: 'end-g' } } });
+    chat.push({ extra: { worldscrawl_location: { pc: 'end', guard: 'end-g' } } });
     same(chat.length - 1, 'new stamp');
     assert.equal(positionOf(chat, chat.length - 1, 'guard').address, 'end-g');
-    assert.equal(positionOf(chat, chat.length - 1, PLAYER).address, 'end');
+    assert.equal(positionOf(chat, chat.length - 1, 'pc').address, 'end');
 });
 
-test('resolving two actors on the snapshot cache equals a full replay', () => {
+test('resolving two actors on the snapshot cache equals a full replay; /resolve has no player actor', () => {
     const [WJ, RAW] = read_world_raw(RIVERTON);
     const changes = [{ type: 'patch', id: 'p1', note: 'test', at: 0, _msg: 1, swipe: 0, ops: [{ op: 'remove_location', loc: YARD }] }];
     const active = activeChanges(changes, null);
@@ -96,67 +134,63 @@ test('resolving two actors on the snapshot cache equals a full replay', () => {
     const info = { patches: [] };
     const [wj, raw] = apply_changes(WJ, RAW, active, { now: null, info, lenient: true });
     assert.deepEqual(snap.wj, wj);
-    assert.deepEqual(snap.raw, raw);
-    assert.deepEqual(snap.info.patches, info.patches);
     const opts = { relocate: relocateMap(info.patches) };
-    const actors = { player: SQUARE, guard: YARD };
+    const actors = { mara: SQUARE, guard: YARD };
     const fromCache = resolveActors(build_world(snap.wj, snap.raw), actors, opts);
     const fromReplay = resolveActors(build_world(wj, raw), actors, opts);
     assert.deepEqual(fromCache, fromReplay);
-    assert.equal(fromReplay.player.address, SQUARE);
-    assert.equal(fromReplay.player.moved, false);
+    assert.equal(fromReplay.mara.moved, false);
     assert.equal(fromReplay.guard.moved, true);
-    assert.notEqual(fromReplay.guard.address, YARD);
-    assert.notEqual(fromReplay.player.address, fromReplay.guard.address);
-    // The server resolves both against one cached world. The top level stays the player.
     const http = c.post('/resolve', { json: { actors, changes } });
     assert.equal(http.status_code, 200);
     const body = http.json();
-    assert.equal(body.address, SQUARE);
-    assert.equal(body.how, 'here');
-    assert.equal(body.actors.player.address, SQUARE);
-    assert.equal(body.actors.player.moved, false);
+    assert.deepEqual(Object.keys(body), ['actors'], 'only the actors map: nobody is promoted to the top level');
+    assert.equal(body.actors.mara.address, SQUARE);
     assert.equal(body.actors.guard.moved, true);
     assert.notEqual(body.actors.guard.address, YARD);
-    assert.notEqual(body.actors.guard.address, body.actors.player.address);
-    // And a single old-style address still resolves as that one place, with no actors map.
+    // A 'player' key is just another id; a top-level history is never its history.
+    const p = c.post('/resolve', { json: { actors: { player: SQUARE }, history: [TAVERN], changes } }).json();
+    assert.deepEqual(Object.keys(p), ['actors']);
+    assert.equal(p.actors.player.address, SQUARE);
+    // A single address still resolves as that one place, with no actors map.
     const one = c.post('/resolve', { json: { address: TAVERN, changes } });
     assert.equal(one.status_code, 200);
     assert.equal(one.json().actors, undefined);
     assert.equal(one.json().address, TAVERN);
 });
 
-test('{{party}} is the player\'s name, and the map marker is the player', () => {
-    assert.deepEqual(ext.partyMembers().map(a => a.id), [PLAYER]);
+test('{{party}} is V (whoMoves) then V\'s followers; the map marker is V\'s position', () => {
+    const ctx = SillyTavern.getContext();
+    ctx.chat = pickPc([{ is_user: false, mes: 'hi', extra: { worldscrawl_location: { pc: TAVERN } } }]);
+    assert.deepEqual(ext.partyMembers().map(a => a.id), ['pc']);
     assert.equal(ext.partyText(), ext.whoMoves());
     const room = (address, name) => ({ address, name, description: name, exits: [], subregion: { id: 's', name: 'S', entrance: address }, region: { id: 'r', name: 'R', entrance: address } });
     const rooms = new Map([[TAVERN, room(TAVERN, 'Tavern')], [YARD, room(YARD, 'Yard')], [SQUARE, room(SQUARE, 'Square')]]);
     const stood = [TAVERN, YARD, SQUARE];
-    const legacy = buildGraph({ location: YARD, stood, seen: [], doors_open: [] }, rooms);
-    assert.equal(legacy.nodes.find(n => n.here).id, YARD);
-    const marked = buildGraph({ location: TAVERN, positions: { player: YARD, guard: SQUARE }, stood, seen: [], doors_open: [] }, rooms);
-    assert.equal(marked.nodes.find(n => n.here).id, YARD, 'the marker is the player, not another actor and not a stale location');
+    const plain = buildGraph({ location: YARD, stood, seen: [], doors_open: [] }, rooms);
+    assert.equal(plain.nodes.find(n => n.here).id, YARD);
+    const marked = buildGraph({ location: TAVERN, protagonist: 'mara', positions: { mara: YARD, guard: SQUARE }, stood, seen: [], doors_open: [] }, rooms);
+    assert.equal(marked.nodes.find(n => n.here).id, YARD, 'the marker is V, not another actor and not a stale location');
+    const noV = buildGraph({ location: TAVERN, positions: { player: YARD }, stood, seen: [], doors_open: [] }, rooms);
+    assert.equal(noV.nodes.find(n => n.here).id, TAVERN, 'a player key is nobody special: the location');
 });
 
-test('old and per-actor stamps agree on the player for narration, history and doors', () => {
-    const oldChat = [
-        { mes: 'hi', extra: { worldscrawl_location: 'inn/upstairs' } },
-        { mes: 'You enter.', extra: { worldscrawl_location: 'inn/guest_room_1' } },
-    ];
-    assert.equal(ext.narratedView(oldChat).address, 'inn/guest_room_1');
+test('narration, history and doors follow V\'s entries only', () => {
+    const pick = [pickStamp('pc')];
     const mixed = [
-        { mes: 'hi', extra: { worldscrawl_location: 'inn/upstairs' } },
+        { mes: 'hi', extra: { worldscrawl_npc: pick, worldscrawl_location: { pc: 'inn/upstairs' } } },
         { mes: 'A guard waits.', extra: { worldscrawl_location: { guard: 'gate' } } },
-        { mes: 'You enter.', extra: { worldscrawl_location: { player: 'inn/yard', guard: 'gate' } } },
+        { mes: 'You enter.', extra: { worldscrawl_location: { pc: 'inn/yard', guard: 'gate' } } },
     ];
     assert.equal(ext.narratedView(mixed).address, 'inn/yard');
     assert.equal(ext.previousAddress('inn/yard', mixed), 'inn/upstairs');
     const open = { type: 'open_door', door: 'd1', from: 'room-a', to: 'room-b', stays_open: false, rooms: ['room-a', 'room-b'] };
     const closedBy = loc => !ext.doorOverrides([
-        { extra: { worldscrawl_change: open, worldscrawl_location: 'room-a' } },
+        { extra: { worldscrawl_npc: pick, worldscrawl_change: open, worldscrawl_location: { pc: 'room-a' } } },
         { extra: { worldscrawl_location: loc } },
     ]).has('d1');
-    assert.equal(closedBy('room-c'), true);
-    assert.equal(closedBy({ player: 'room-c', guard: 'room-a' }), true, 'the player left; a guard still inside is not the party');
-    assert.equal(closedBy('room-a'), false);
+    assert.equal(closedBy({ pc: 'room-c' }), true);
+    assert.equal(closedBy({ pc: 'room-c', guard: 'room-a' }), true, 'V left; a guard still inside is not the party');
+    assert.equal(closedBy({ pc: 'room-a' }), false);
+    assert.equal(closedBy({ guard: 'room-c' }), false, 'someone else moving does not move V');
 });

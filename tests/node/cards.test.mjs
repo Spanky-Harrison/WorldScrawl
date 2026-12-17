@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { clientDir, RIVERTON, SQUARE, TAVERN } from './helpers.mjs';
+import { clientDir, RIVERTON, SQUARE, TAVERN, pickPc } from './helpers.mjs';
 import { makeDoc } from './fakedom.mjs';
 import { createStamp } from './fixtures/hesk.v2.mjs';
 
@@ -45,7 +45,7 @@ function boot(chat, cast = [HESK]) {
     c.chatMetadata = { worldscrawl_enabled: true };
     c.saveChat = async () => {}; c.saveSettingsDebounced = () => {}; c.updateMessageBlock = () => {}; c.setExtensionPrompt = () => {};
     ext.settings().flagTags = true; ext.settings().flagNpcs = true; ext.settings().autoKeep = false;
-    c.chat = chat;
+    c.chat = pickPc(chat);
     return c;
 }
 function model(answers) {
@@ -745,9 +745,9 @@ test('a pending lasting fact is a review card: Edit → Approve edited adds it a
 test('committed notes: fact, bond, memory and disposition Edit → Approve edited → Turn off → Turn on → Undo through the card', async () => {
     for (const [s, re, typed, key] of [
         [{ type: 'npc_fact', v: 2, id: 'hesk', field: 'fact', text: 'owes a favor' }, /owes a favor/, 'owes two favors', 'text'],
-        [{ type: 'npc_bond', v: 2, id: 'hesk', who: 'player', text: 'her best customer' }, /her best customer/, 'her worst customer', 'text'], // M4b
-        [{ type: 'npc_memory', v: 2, id: 'hesk', note: 'she promised a room' }, /promised a room/, 'she promised the attic room', 'note'],
-        [{ type: 'npc_disposition', v: 2, id: 'hesk', who: 'player', value: 'friendly', reason: 'a kind word' }, /a kind word/, 'you tipped well', 'reason'],
+        [{ type: 'npc_bond', v: 2, id: 'hesk', who: 'pc', text: 'her best customer' }, /her best customer/, 'her worst customer', 'text'], // M4b
+        [{ who: 'pc', type: 'npc_memory', v: 2, id: 'hesk', note: 'she promised a room' }, /promised a room/, 'she promised the attic room', 'note'],
+        [{ type: 'npc_disposition', v: 2, id: 'hesk', who: 'pc', value: 'friendly', reason: 'a kind word' }, /a kind word/, 'you tipped well', 'reason'],
     ]) {
         const { c, st } = notes([s]);
         const stamp = st(s.type);
@@ -852,7 +852,7 @@ test('found: Edit opens the room box, Approve edited moves the find; a stale car
 });
 
 test('note stale: an edit from a card drawn before the note was edited elsewhere writes nothing', async () => {
-    const { c, st } = notes([{ type: 'npc_memory', v: 2, id: 'hesk', note: 'she promised a room' }]);
+    const { c, st } = notes([{ who: 'pc', type: 'npc_memory', v: 2, id: 'hesk', note: 'she promised a room' }]);
     const s = st('npc_memory');
     let doc = draw([0]);
     byText(noteEl(doc, /promised/), 'Edit').click();

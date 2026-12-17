@@ -6,13 +6,14 @@
         await page.evaluate(() => { const s = document.getElementById('worldscrawl_world'); s.value = 'riverton'; s.dispatchEvent(new Event('change')); });
         const was = await page.evaluate(() => { const s = SillyTavern.getContext().extensionSettings.worldscrawl; return { moveMode: s.moveMode, autoKeepWaits: s.autoKeepWaits }; });
         await page.evaluate(async () => { const s = await import('/script.js'); await s.doNewChat(); });
+        await settle(1500); await playAs();
         await settle(4000);
         await page.evaluate(async () => {
             const c = SillyTavern.getContext(), s = c.extensionSettings.worldscrawl, now = Date.now();
             s.moveMode = 'buttons'; s.autoKeepWaits = true; window.__wsSlow = 0;
             c.chat.push({ name: c.name1, is_user: true, mes: 'I come in out of the rain.', send_date: now, swipe_id: 0, extra: { worldscrawl_intent_checked: true } },
                 { name: c.name2, is_user: false, mes: 'The common room is warm.', send_date: now, swipe_id: 0, swipes: ['The common room is warm.'], swipe_info: [{ extra: {} }],
-                    extra: { worldscrawl_mid: `m${now}`, worldscrawl_location: 'riverton:drowned_rat/common_room' } });
+                    extra: { worldscrawl_mid: `m${now}`, worldscrawl_location: { pc: 'riverton:drowned_rat/common_room' } } });
             await c.saveChat(); await c.reloadCurrentChat();
             if (!window.__wsTurnSawWrap) { // what the turn saw when WorldScrawl's interceptor finished: did reply A carry its tracked wait?
                 window.__wsTurnSawWrap = true;

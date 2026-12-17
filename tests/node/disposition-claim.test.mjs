@@ -7,8 +7,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { RIVERTON, TAVERN, clientDir, isTrackerCall } from './helpers.mjs';
+import { RIVERTON, TAVERN, clientDir, isTrackerCall, pickPc } from './helpers.mjs';
 import { makeDoc } from './fakedom.mjs';
+(await import('../../plugin/ui/castdata.mjs')).setSelf('pc'); // P1b-2: the Cast pane's "you" is the fixture protagonist
 
 globalThis.getComputedStyle = () => ({ getPropertyValue: () => '' });
 const ext = await import('../../extension/index.js');
@@ -66,7 +67,7 @@ function boot({ time = '17:00', tracker = { place: null, people: [], wait: null 
     };
     globalThis.toastr = { info() {}, success() {}, warning() {}, error() {} };
     Object.assign(ext.settings(), { flagNpcs: true, flagTags: true, autoKeep: false, autoKeepWaits: true, moveMode: 'buttons' });
-    c.chat = [{ is_user: false, mes: 'Evening in the common room. The landlady pours ale.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_world: { id: 'riverton', name: 'Riverton' }, worldscrawl_location: TAVERN } }];
+    c.chat = pickPc([{ is_user: false, mes: 'Evening in the common room. The landlady pours ale.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_world: { id: 'riverton', name: 'Riverton' }, worldscrawl_location: { pc: TAVERN } } }]);
     return { c, calls, trackerCalls: () => calls.filter(a => isTrackerCall(a)) };
 }
 const say = (c, text, extra = {}) => { c.chat.push({ is_user: true, mes: text, swipe_id: 0, extra: { worldscrawl_intent_checked: true, ...extra } }); return c.chat.length - 1; };
@@ -101,8 +102,8 @@ test('a clamped disposition (indifferent -> hostile, not dramatic): no warning, 
     assert.equal(dispo(c), 'unfriendly', 'indifferent moves one step');
     assert.deepEqual(warnsOf(c.chat[id]), [], 'a clamped change is not a miss');
     const text = cardText(draw(c));
-    assert.match(text, /Character changed here: Hesk: toward the player: moved one step to unfriendly \(asked for hostile: Frankie assaulted her with magic and told her to leave\)/);
-    assert.doesNotMatch(text, /Hesk: toward the player: hostile/);
+    assert.match(text, /Character changed here: Hesk: toward pc: moved one step to unfriendly \(asked for hostile: Frankie assaulted her with magic and told her to leave\)/);
+    assert.doesNotMatch(text, /Hesk: toward pc: hostile/);
     const row = NPC.npcPlayState(c.chat, scene.castPack()?.npcs ?? [], env(c)).find(p => p.id === 'hesk').stamps.find(s => s.type === 'npc_disposition');
     assert.match(row.summary, /moved one step to unfriendly/, 'the Cast pane row says the same');
 });
@@ -115,7 +116,7 @@ test('a dramatic tracker change goes from indifferent straight to hostile: no wa
     assert.equal(stamps(c.chat[id], 'npc_disposition')[0]?.dramatic, true, 'the flag is on the stamp');
     assert.equal(dispo(c), 'hostile');
     assert.deepEqual(warnsOf(c.chat[id]), []);
-    assert.match(cardText(draw(c)), /Character changed here: Hesk: toward the player: hostile \(Frankie assaulted her/);
+    assert.match(cardText(draw(c)), /Character changed here: Hesk: toward pc: hostile \(Frankie assaulted her/);
 });
 
 test('the tracker reads dramatic as true or "true", only on a disposition item', () => {
@@ -130,23 +131,23 @@ test('the tracker reads dramatic as true or "true", only on a disposition item',
 });
 
 test('claimResult follows the ladder: the clamped value lands, the wrong value and a never-applied claim do not', () => {
-    const s = { type: 'npc_disposition', v: 2, who: 'player', value: 'hostile' };
-    const person = value => ({ id: 'hesk', name: 'Hesk', relations: { player: { attitude: value, reason: '' } } });
+    const s = { type: 'npc_disposition', v: 2, who: 'pc', value: 'hostile' };
+    const person = value => ({ id: 'hesk', name: 'Hesk', relations: { pc: { attitude: value, reason: '' } } });
     // Folded for real: the fold records where it started.
     return (async () => {
         const { c } = boot({});
-        const st = { type: 'npc_disposition', v: 2, id: 'hesk', who: 'player', value: 'hostile', reason: 'r' };
-        c.chat[0].extra[NPC_KEY] = [st];
+        const st = { type: 'npc_disposition', v: 2, id: 'hesk', who: 'pc', value: 'hostile', reason: 'r' };
+        c.chat[0].extra[NPC_KEY] = [{ v: 2, type: 'ws_control', control: 'pc', swipe: null }, st];
         const live = npcAt(c.chat, 0, scene.castPack()?.npcs ?? [], 'hesk');
-        assert.equal(live.relations.player.attitude, 'unfriendly');
+        assert.equal(live.relations.pc.attitude, 'unfriendly');
         assert.equal(NPC.dispositionFold(st)?.from, 'indifferent');
         assert.equal(NPC.claimResult(live, st), 'landed');
         assert.equal(NPC.claimResult(person('indifferent'), st), 'missed', 'nothing moved');
         assert.equal(NPC.claimResult(person('hostile'), st), 'missed', 'a jump the ladder did not allow');
         const dr = { ...st, dramatic: true };
-        c.chat[0].extra[NPC_KEY] = [dr];
+        c.chat[0].extra[NPC_KEY] = [{ v: 2, type: 'ws_control', control: 'pc', swipe: null }, dr];
         const jumped = npcAt(c.chat, 0, scene.castPack()?.npcs ?? [], 'hesk');
-        assert.equal(jumped.relations.player.attitude, 'hostile');
+        assert.equal(jumped.relations.pc.attitude, 'hostile');
         assert.equal(NPC.claimResult(jumped, dr), 'landed', 'a dramatic stamp is expected to jump');
         assert.equal(NPC.claimResult(person('unfriendly'), dr), 'missed', 'and a one-step result is then a miss');
         assert.equal(NPC.claimResult(person('unfriendly'), s), 'missed', 'a stamp the fold never saw is matched exactly');
@@ -169,7 +170,7 @@ test('a full turn (name, memory, disposition, appearance) leaves zero warnings a
     assert.equal(owner.target, 'appearance.features.hair');
     assert.ok(owner.candidate, 'the hair add waits as a card, which is not a miss');
     const text = cardText(draw(c));
-    assert.match(text, /Hesk: toward the player: hostile/);
+    assert.match(text, /Hesk: toward pc: hostile/);
     assert.doesNotMatch(text, /did not land/);
 });
 

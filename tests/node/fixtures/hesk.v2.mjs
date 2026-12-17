@@ -46,7 +46,7 @@ export function person(flat = {}) {
     const rel = clone(f.relations ?? {});
     if (f.attitude) {
         const a = typeof f.attitude === 'string' ? { value: f.attitude } : f.attitude;
-        rel.player = { ...(rel.player ?? {}), attitude: a.value, ...(a.reason ? { reason: a.reason } : {}) };
+        rel.pc = { ...(rel.pc ?? {}), attitude: a.value, ...(a.reason ? { reason: a.reason } : {}) };
     }
     if (Object.keys(rel).length) out.relations = rel;
     if (f.secrets) out.secrets = f.secrets.map(x => (typeof x === 'string' ? { text: x } : clone(x)));
@@ -60,7 +60,7 @@ export function person(flat = {}) {
 }
 export function createStamp(id, flat = {}, extra = {}) {
     const { schedule, ...record } = person({ id, ...flat });
-    return { type: 'npc_create', id, record, v: 2, ...extra };
+    return { type: 'npc_create', id, record, v: 2, knownBy: 'pc', ...extra }; // P1b-2: the writer stamps who made them up (V)
 }
 export const v2 = s => ({ ...s, v: 2 });
 

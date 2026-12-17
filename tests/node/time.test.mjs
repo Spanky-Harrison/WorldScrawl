@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { GREGORIAN, advanceStart, checkCalendar, dateAt, formatDuration, monthDays, parseDuration, partOfDay, secondsBetween, sumTravel, yearDays } from '../../plugin/shared/calendar.mjs';
 import { WorldError, load_world } from '../../plugin/world.mjs';
-import { RIVERTON, SQUARE, TestClient, copytree, makeWorld, read, tmpPath } from './helpers.mjs';
+import { RIVERTON, SQUARE, TestClient, copytree, makeWorld, read, tmpPath, pickPc } from './helpers.mjs';
 
 const D = (year, month, day, time = '00:00') => ({ year, month, day, time });
 const Y1 = D(1, 'January', 1);
@@ -60,7 +60,7 @@ test('durations', () => {
 
 test('clock = sum of stamps after the latest rebase', () => {
     const mv = s => ({ extra: { worldscrawl_move: { seconds: s } } });
-    const chat = [{}, mv(60), { extra: {} }, mv(7200), mv(180)];
+    const chat = pickPc([{}, mv(60), { extra: { } }, mv(7200), mv(180)]);
     assert.equal(sumTravel(chat), 7440);
     assert.equal(sumTravel(chat, 3), 180);
     assert.equal(sumTravel(chat.slice(0, 3)), 60); // deleting messages undoes their time

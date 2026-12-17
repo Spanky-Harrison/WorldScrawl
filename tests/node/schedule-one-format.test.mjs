@@ -9,7 +9,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { clientDir, RIVERTON } from './helpers.mjs';
+import { clientDir, RIVERTON, pickPc } from './helpers.mjs';
 import { createStamp, v2 } from './fixtures/hesk.v2.mjs';
 
 const ext = await import('../../extension/index.js');
@@ -25,7 +25,7 @@ const server = clientDir(path.dirname(RIVERTON));
 rememberWorlds(server.get('/worlds').json());
 const c = SillyTavern.getContext();
 c.chatMetadata = { worldscrawl_enabled: true };
-c.chat = [{ mes: 'x', is_user: false, swipe_id: 0, extra: {} }];
+c.chat = pickPc([{ mes: 'x', is_user: false, swipe_id: 0, extra: { } }]);
 
 const MASTER = {
     cast: { hesk: 'the landlady of the Drowned Rat' },

@@ -11,7 +11,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { RIVERTON, TAVERN, copytree, tmpPath, write, clientDir, isTrackerCall } from './helpers.mjs';
+import { RIVERTON, TAVERN, copytree, tmpPath, write, clientDir, isTrackerCall, pickPc } from './helpers.mjs';
 import { makeDoc } from './fakedom.mjs';
 import { createStamp } from './fixtures/hesk.v2.mjs';
 
@@ -50,7 +50,7 @@ const REMEMBER_KEY = scene.REMEMBER_KEY;
 
 const PROMPTS = JSON.parse(fs.readFileSync(new URL('../../plugin/prompts/default.json', import.meta.url), 'utf8'));
 const BAR = TAVERN, SQ = 'riverton:streets/square';
-const card = (id, name, schedule, more = {}) => ({ schema: 2, id, name, identity: { gist: `${name}, a local.` }, relations: { player: { attitude: 'indifferent' } }, schedule, ...more });
+const card = (id, name, schedule, more = {}) => ({ schema: 2, id, name, identity: { gist: `${name}, a local.` }, relations: { pc: { attitude: 'indifferent' } }, schedule, ...more });
 const CARDS = [
     card('bryn', 'Bryn', [{ might: [BAR], activity: 'waiting for the tide', from: '09:00', to: '12:00' }]),
     card('nell', 'Nell', [{ might: [`${BAR}(1)`], activity: 'drinking', from: '09:00', to: '12:00' }]),
@@ -120,7 +120,7 @@ function boot({ time = '10:00', here = BAR, mode = 'buttons', hide = 'slash', do
     };
     globalThis.toastr = { info: t => rec.toasts.push(t), success: t => rec.toasts.push(t), warning: t => rec.toasts.push(t), error: t => rec.toasts.push(t) };
     Object.assign(ext.settings(), { flagNpcs: true, flagTags: true, autoKeep: false, autoKeepWaits: true, moveMode: mode });
-    c.chat = [{ is_user: false, mes: 'A quiet morning in the common room.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_world: { id: 'riverton', name: 'Riverton' }, worldscrawl_location: here } }];
+    c.chat = pickPc([{ is_user: false, mes: 'A quiet morning in the common room.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_world: { id: 'riverton', name: 'Riverton' }, worldscrawl_location: { pc: here } } }]);
     return { c, rec };
 }
 const say = (c, text, extra = {}) => { c.chat.push({ is_user: true, mes: text, swipe_id: 0, extra }); return c.chat.length - 1; };
@@ -407,7 +407,7 @@ async function notFoundFor(c, rec, id, name) {
 test('identity: a known name gets "<name> is the landlady of the Drowned Rat." right after the not-found line; unknown name gets none and no real name', async () => {
     {
         const { c, rec } = boot({ time: '08:00' });
-        c.chat[0].extra[NPC_KEY] = [{ type: 'npc_name', v: 2, id: 'hesk', who: 'player', source: 'bracket' }];
+        c.chat[0].extra[NPC_KEY] = [{ v: 2, type: 'ws_control', control: 'pc', swipe: null }, { type: 'npc_name', v: 2, id: 'hesk', who: 'pc', source: 'bracket' }];
         const lines = await notFoundFor(c, rec, 'hesk', 'Hesk');
         const i = lines.findIndex(l => /looked for Hesk and did not find them/.test(l));
         assert.ok(i >= 0, lines.join('\n'));
@@ -423,7 +423,7 @@ test('identity: a known name gets "<name> is the landlady of the Drowned Rat." r
 });
 test('identity: the work place is read from the schedule entries (workPlaceOf); offmap job text; neither is the bare label; no doubled "of X"; no label, no line; an authored role is used as written', async () => {
     // v2 (LD-7 M1): no pick on a kept stamp and no job key; the entries a pick expands to carry the work place.
-    const make = (id, name, as, extra = [], flat = {}) => [createStamp(id, { name, gist: 'a local', ...(as ? { unknownAs: as } : {}), ...flat }), { type: 'npc_name', v: 2, id, who: 'player', source: 'bracket' }, ...extra];
+    const make = (id, name, as, extra = [], flat = {}) => [createStamp(id, { name, gist: 'a local', ...(as ? { unknownAs: as } : {}), ...flat }), { type: 'npc_name', v: 2, id, who: 'pc', source: 'bracket' }, ...extra];
     const sched = (id, job, area = false) => ({ type: 'npc_schedule', v: 2, id, schedule: NPC_SHARED.expandPattern({ pattern: 'day shift', job, job_activity: 'working', home: null, favorites: [], ...(area ? { job_area: true } : {}) }) });
     const cases = [
         ['ada', 'Ada', 'the cook', [sched('ada', 'riverton:general_store/shop')], {}, /^Ada is the cook of Marlow's General Store\.$/],
@@ -437,6 +437,7 @@ test('identity: the work place is read from the schedule entries (workPlaceOf); 
     for (const [id, name, as, extra, flat, want] of cases) {
         const { c, rec } = boot({ time: '10:00' });
         c.chat[0].extra[NPC_KEY] = make(id, name, as, extra, flat);
+        pickPc(c.chat);
         const lines = await notFoundFor(c, rec, id, name);
         const i = lines.findIndex(l => l.includes(`looked for ${name} and did not find them`));
         assert.ok(i >= 0, `${id}: ${lines.join(' | ')}`);
@@ -445,7 +446,7 @@ test('identity: the work place is read from the schedule entries (workPlaceOf); 
     }
     // Hesk's authored role already says where: a schedule edit to another work place adds no second "of X".
     const { c, rec } = boot({ time: '08:00' });
-    c.chat[0].extra[NPC_KEY] = [{ type: 'npc_name', v: 2, id: 'hesk', who: 'player', source: 'bracket' }, sched('hesk', 'offmap: the smithy')];
+    c.chat[0].extra[NPC_KEY] = [{ v: 2, type: 'ws_control', control: 'pc', swipe: null }, { type: 'npc_name', v: 2, id: 'hesk', who: 'pc', source: 'bracket' }, sched('hesk', 'offmap: the smithy')];
     const lines = await notFoundFor(c, rec, 'hesk', 'Hesk');
     assert.ok(lines.includes('Hesk is the landlady of the Drowned Rat.'), lines.join(' | '));
 });

@@ -23,6 +23,7 @@
 
     // Open a chat with the bundled default character.
     await page.evaluate(async () => { const c = SillyTavern.getContext(); await c.selectCharacterById(0); });
+    await settle(1500); await playAs();
     await settle(2500);
     await page.evaluate(() => jQuery('#worldscrawl_test').trigger('click'));
     await settle(1000);
@@ -40,7 +41,7 @@
         await page.waitForFunction(() => !jQuery('#mes_stop').is(':visible'), null, { timeout: 30000 });
         await settle(2000);
     };
-    const stored = () => page.evaluate(() => { const ch = SillyTavern.getContext().chat; for (let i = ch.length - 1; i >= 0; i--) if (ch[i]?.extra?.worldscrawl_location) return ch[i].extra.worldscrawl_location; return null; });
+    const stored = () => page.evaluate(() => { const ch = SillyTavern.getContext().chat; for (let i = ch.length - 1; i >= 0; i--) if (ch[i]?.extra?.worldscrawl_location?.pc) return ch[i].extra.worldscrawl_location.pc; return null; });
 
     await queue([{ tool_calls: [{ name: 'ws_look' }] }, { content: 'You are in the tavern.' }]);
     await send('Where am I?');
@@ -131,6 +132,7 @@
     // Survives reload (saved with the chat).
     await page.reload(); await page.waitForSelector('#send_textarea', { timeout: 60000 }); await settle(3000);
     await page.evaluate(async () => { await SillyTavern.getContext().selectCharacterById(0); });
+    await settle(1500); await playAs();
     await settle(3000);
     check('location persisted with chat', (await stored()) === 'riverton:streets/square', String(await stored()));
     check('footer re-rendered on chat load', ((await footer()) ?? '').startsWith('Exits:'), String(await footer()));

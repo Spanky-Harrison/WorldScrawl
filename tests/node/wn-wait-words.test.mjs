@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { RIVERTON, TAVERN, clientDir, isTrackerCall } from './helpers.mjs';
+import { RIVERTON, TAVERN, clientDir, isTrackerCall, pickPc } from './helpers.mjs';
 
 const ext = await import('../../extension/index.js');
 const D = await import('../../extension/discovery.mjs');
@@ -54,7 +54,7 @@ function boot({ tracker = { place: null, people: [], wait: null }, autoKeepWaits
     c.generate = async () => {};
     c.executeSlashCommandsWithOptions = async cmd => { c.chat.push({ is_user: true, mes: cmd.replace(/^\/send /, ''), swipe_id: 0, extra: {} }); };
     Object.assign(ext.settings(), { flagNpcs: true, flagTags: true, autoKeep: false, autoKeepWaits, moveMode: 'buttons' });
-    c.chat = [{ is_user: false, mes: 'Welcome.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_world: { id: 'riverton', name: 'Riverton' }, worldscrawl_location: TAVERN } }];
+    c.chat = pickPc([{ is_user: false, mes: 'Welcome.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_world: { id: 'riverton', name: 'Riverton' }, worldscrawl_location: { pc: TAVERN } } }]);
     return { c, calls };
 }
 const clock = c => { const t = worldTimes.get('riverton'); return calendarLib.dateAt(chatElapsed(c.chat), t?.start_date ?? null, t?.calendar ?? null).time; };

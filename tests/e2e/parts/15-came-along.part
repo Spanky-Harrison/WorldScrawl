@@ -6,13 +6,14 @@
         await page.evaluate(() => { const s = document.getElementById('worldscrawl_world'); s.value = 'riverton'; s.dispatchEvent(new Event('change')); });
         const was = await page.evaluate(() => SillyTavern.getContext().extensionSettings.worldscrawl.moveMode);
         await page.evaluate(async () => { const s = await import('/script.js'); await s.doNewChat(); });
+        await settle(1500); await playAs();
         await settle(4000);
         await page.evaluate(async () => {
             const c = SillyTavern.getContext(), now = Date.now();
             c.extensionSettings.worldscrawl.moveMode = 'buttons';
             c.chat.push({ name: c.name1, is_user: true, mes: 'I come in out of the rain.', send_date: now, swipe_id: 0, extra: { worldscrawl_intent_checked: true } },
                 { name: c.name2, is_user: false, mes: 'The common room is warm.', send_date: now, swipe_id: 0, swipes: ['The common room is warm.'], swipe_info: [{ extra: {} }],
-                    extra: { worldscrawl_mid: `m${now}`, worldscrawl_location: 'riverton:drowned_rat/common_room' } });
+                    extra: { worldscrawl_mid: `m${now}`, worldscrawl_location: { pc: 'riverton:drowned_rat/common_room' } } });
             await c.saveChat(); await c.reloadCurrentChat();
         });
         await settle(3000);
@@ -37,7 +38,7 @@
         const from = (await reqsOf()).length;
         await turn('I look around the square.', [{ content: 'Stalls are closing for the night.' }]);
         const told = (await narr(from)).map(r => r.messages.map(m => String(m.content)).join('\n')).join('\n');
-        check('came_along: the next narrator request has her under People here, with the player', /^The landlady: .*Now: with the player\./m.test(told), told.slice(told.indexOf('People here'), told.indexOf('People here') + 300));
+        check('came_along: the next narrator request has her under People here, with the player', /^The landlady: .*Now: with User./m.test(told), told.slice(told.indexOf('People here'), told.indexOf('People here') + 300));
         await page.evaluate(m => { SillyTavern.getContext().extensionSettings.worldscrawl.moveMode = m; }, was);
         await page.evaluate(id => { const s = document.getElementById('worldscrawl_world'); s.value = id; s.dispatchEvent(new Event('change')); }, pickedWorld ?? '');
         await settle(2000);

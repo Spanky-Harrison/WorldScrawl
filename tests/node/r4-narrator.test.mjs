@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { RIVERTON, TAVERN, copytree, tmpPath, clientDir } from './helpers.mjs';
+import { RIVERTON, TAVERN, copytree, tmpPath, clientDir, pickPc } from './helpers.mjs';
 
 const ext = await import('../../extension/index.js');
 const scene = await import('../../extension/scene.mjs');
@@ -125,7 +125,7 @@ function boot(who = '', srv = server) {
     c.generateRaw = async () => '';
     c.substituteParams = t => t;
     Object.assign(ext.settings(), { whoMoves: who, flagNpcs: false, flagTags: true, autoKeep: false, autoKeepWaits: true, weatherNumbers: false });
-    c.chat = [{ is_user: false, mes: 'Welcome to the Drowned Rat.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_world: { id: 'riverton', name: 'Riverton' }, worldscrawl_location: TAVERN } }];
+    c.chat = pickPc([{ is_user: false, mes: 'Welcome to the Drowned Rat.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_world: { id: 'riverton', name: 'Riverton' }, worldscrawl_location: { pc: TAVERN } } }]);
     return { c, blocks };
 }
 const say = (c, mes, extra = {}) => { c.chat.push({ is_user: true, mes, swipe_id: 0, extra }); return c.chat.length - 1; };

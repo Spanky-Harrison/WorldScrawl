@@ -7,7 +7,7 @@
     await queue([{ content: ROOMJ }]);
     const nDisc = await page.evaluate(async ([mod, UPST]) => {
         const m = await import(mod), c = SillyTavern.getContext();
-        c.chat.push({ name: 'User', is_user: true, mes: 'I try the door at the end of the hall.', extra: { worldscrawl_location: UPST, worldscrawl_intent_checked: true } },
+        c.chat.push({ name: 'User', is_user: true, mes: 'I try the door at the end of the hall.', extra: { worldscrawl_location: { pc: UPST }, worldscrawl_intent_checked: true } },
             { name: 'Narrator', is_user: false, mes: 'The door creaks open. [ws_flag: discover | the door at the end of the hall]', extra: {} });
         await c.saveChat();
         const id = c.chat.length - 1; await m.onReplyForFlags(id); return id;
@@ -26,7 +26,7 @@
     // Standing in the discovered room, then turning the discovery off: the party is moved back to the hallway.
     const offDisc = await page.evaluate(async ([mod, id, DROOM]) => {
         const m = await import(mod), c = SillyTavern.getContext();
-        c.chat.push({ name: 'User', is_user: true, mes: 'I step inside.', extra: { worldscrawl_location: DROOM, worldscrawl_intent_checked: true } }); await c.saveChat();
+        c.chat.push({ name: 'User', is_user: true, mes: 'I step inside.', extra: { worldscrawl_location: { pc: DROOM }, worldscrawl_intent_checked: true } }); await c.saveChat();
         const pid = c.chat[id].extra.worldscrawl_patches?.[0]?.id;
         if (!pid) return { r: null, loc: null, off: null, noPatch: true }; // no discovery stamped: the check below fails, the run goes on
         const r = await m.toggleChange(id, pid, { choice: 'one' });
@@ -39,8 +39,8 @@
     await queue([{ content: '{"rooms": [], "areas": []}' }]);
     const uf = await page.evaluate(async ([mod, UPST]) => {
         const m = await import(mod), c = SillyTavern.getContext();
-        c.chat.push({ name: 'User', is_user: true, mes: 'I kick the wall.', extra: { worldscrawl_location: UPST, worldscrawl_intent_checked: true } });
-        c.chat.push({ name: 'Narrator', is_user: false, mes: 'The plaster cracks.', extra: { worldscrawl_location: UPST } }); await c.saveChat();
+        c.chat.push({ name: 'User', is_user: true, mes: 'I kick the wall.', extra: { worldscrawl_location: { pc: UPST }, worldscrawl_intent_checked: true } });
+        c.chat.push({ name: 'Narrator', is_user: false, mes: 'The plaster cracks.', extra: { worldscrawl_location: { pc: UPST } } }); await c.saveChat();
         const u = c.chat.length - 2, n = u + 1; const t = await m.flagMessage(u);
         for (let k = 0; k < 40 && c.chat[n].extra.worldscrawl_flag?.status === 'working'; k++) await new Promise(r => setTimeout(r, 250));
         return { u, t, userFlag: !!c.chat[u].extra.worldscrawl_flag, reply: c.chat[n].extra.worldscrawl_flag };
@@ -50,7 +50,7 @@
     // The change call: "can't express this" is shown plainly; three new rooms off a hub come back as one reviewable change.
     const changeFlag = async (answers) => { await queue(answers); return page.evaluate(async ([mod, UPST]) => {
         const m = await import(mod), c = SillyTavern.getContext();
-        c.chat.push({ name: 'Narrator', is_user: false, mes: 'Magic reshapes the hallway.', extra: { worldscrawl_location: UPST } }); await c.saveChat();
+        c.chat.push({ name: 'Narrator', is_user: false, mes: 'Magic reshapes the hallway.', extra: { worldscrawl_location: { pc: UPST } } }); await c.saveChat();
         const id = c.chat.length - 1; await m.flagMessage(id, { note: 'magic', source: 'button' });
         for (let k = 0; k < 40 && c.chat[id].extra.worldscrawl_flag?.status === 'working'; k++) await new Promise(r => setTimeout(r, 250));
         const f = c.chat[id].extra.worldscrawl_flag;
@@ -80,7 +80,7 @@
         const m = await import(mod), c = SillyTavern.getContext(), seen = [], orig = console.info;
         m.settings().showEditMessages = true; console.info = (...a) => { seen.push(String(a[0])); orig(...a); };
         const gen = c.generateRaw; let threw = false;
-        c.chat.push({ name: 'Narrator', is_user: false, mes: 'A portal to a mind dimension opens for exactly 1 hour.', extra: { worldscrawl_location: UPST } }); await c.saveChat();
+        c.chat.push({ name: 'Narrator', is_user: false, mes: 'A portal to a mind dimension opens for exactly 1 hour.', extra: { worldscrawl_location: { pc: UPST } } }); await c.saveChat();
         const id = c.chat.length - 1;
         try {
             const t = await m.flagMessage(id, { source: 'button' });
@@ -113,8 +113,8 @@
     // "try another door", the narrator is told to open it only if it fits, and its flag adds the room.
     const mode0 = await page.evaluate(async ([mod, UPST]) => {
         const m = await import(mod), c = SillyTavern.getContext(), was = m.settings().moveMode; m.settings().moveMode = 'typed';
-        c.chat.push({ name: 'User', is_user: true, mes: 'I head up to the hallway.', extra: { worldscrawl_location: UPST, worldscrawl_intent_checked: true } });
-        c.chat.push({ name: 'Narrator', is_user: false, mes: 'You stand in the upstairs hallway.', extra: { worldscrawl_location: UPST } });
+        c.chat.push({ name: 'User', is_user: true, mes: 'I head up to the hallway.', extra: { worldscrawl_location: { pc: UPST }, worldscrawl_intent_checked: true } });
+        c.chat.push({ name: 'Narrator', is_user: false, mes: 'You stand in the upstairs hallway.', extra: { worldscrawl_location: { pc: UPST } } });
         await c.saveChat(); await c.reloadCurrentChat(); return { was, n: c.chat.length };
     }, [wsMod, UPST]);
     await settle(1500);
@@ -210,7 +210,7 @@
         const c = SillyTavern.getContext(), n0 = c.chat.length;
         const e = await globalThis.worldscrawlLiveEdit([{ op: 'remove_area', area: 'larkspur', contents: 'move', into: 'riverton' }], '', { separate: true });
         const mi = c.chat.length - 1, p = c.chat[mi].extra.worldscrawl_patches.at(-1), to = p.relocate?.['larkspur:green/green'];
-        const walk = { name: 'User', is_user: true, send_date: Date.now(), mes: 'I walk to the green.', extra: { worldscrawl_location: to, worldscrawl_move: { from: null, to, via: [to] } } };
+        const walk = { name: 'User', is_user: true, send_date: Date.now(), mes: 'I walk to the green.', extra: { worldscrawl_location: { pc: to }, worldscrawl_move: { from: null, to, via: [to] } } };
         c.chat.push(walk); c.addOneMessage(walk); await c.saveChat();
         await (await import('/scripts/extensions/third-party/WorldScrawl/index.js')).broadcastMapState();
         return { ok: e.ok, n0, mi, pid: p.id, to };
@@ -233,7 +233,7 @@
         const m = await import('/scripts/extensions/third-party/WorldScrawl/index.js'), c = SillyTavern.getContext(), wait = () => new Promise(r => setTimeout(r, 1500));
         const s0 = m.getStoredLocation();
         await m.toggleChange(mi, pid, { choice: 'one' }); await wait(); const off = m.getStoredLocation();
-        const to = 'larkspur:green/green', walk = { name: 'User', is_user: true, send_date: Date.now(), mes: 'I walk to the green.', extra: { worldscrawl_location: to, worldscrawl_move: { from: off, to, via: [to] } } };
+        const to = 'larkspur:green/green', walk = { name: 'User', is_user: true, send_date: Date.now(), mes: 'I walk to the green.', extra: { worldscrawl_location: { pc: to }, worldscrawl_move: { from: off, to, via: [to] } } };
         c.chat.push(walk); c.addOneMessage(walk); await c.saveChat();
         await m.toggleChange(mi, pid); await wait();
         return { s0, off, on: m.getStoredLocation() };

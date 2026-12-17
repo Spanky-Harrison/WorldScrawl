@@ -7,7 +7,8 @@ import path from 'node:path';
 import { NPC_KEY, fileDiff, npcPlayState } from '../../extension/npc.mjs';
 import { deleteCastNpc, loadCast, saveCastNpc } from '../../plugin/cast.mjs';
 import { cardAppearance, castRows, filterRows, formFromRecord, formProblems, markersAt, markersByPlace, recordFromForm, slugFor, stampRows, playSummary, within } from '../../plugin/ui/castdata.mjs';
-import { client, copytree, RIVERTON, tmpPath } from './helpers.mjs';
+import { client, copytree, RIVERTON, tmpPath, pickPc } from './helpers.mjs';
+(await import('../../plugin/ui/castdata.mjs')).setSelf('pc'); // P1b-2: the Cast pane's "you" is the fixture protagonist
 
 const BAR = 'riverton:drowned_rat/common_room';
 const UP = 'riverton:drowned_rat/upstairs';
@@ -17,7 +18,7 @@ const heskOf = dir => JSON.parse(fs.readFileSync(path.join(dir, 'cast', 'hesk.js
 
 test('castdata: rows, search and filters by place, status and disposition', () => {
     const cast = client(RIVERTON).get('/cast').json();
-    const play = [{ id: 'maren', name: 'Maren', gist: 'A knife-grinder.', position: { place: SQUARE }, relations: { player: { attitude: 'friendly' } } }];
+    const play = [{ id: 'maren', name: 'Maren', gist: 'A knife-grinder.', position: { place: SQUARE }, relations: { pc: { attitude: 'friendly' } } }];
     const broken = { ok: true, id: 'bad', name: 'Bad', gist: 'x', file: 'bad.json', schedule: [{ place: 'riverton:nowhere', broken: true }] };
     const rows = castRows([...cast.npcs, broken], play);
     assert.deepEqual(rows.map(r => [r.id, r.status]), [['bad', 'broken'], ['hesk', 'cast'], ['maren', 'play']]);
@@ -96,10 +97,10 @@ test('saveCastNpc / deleteCastNpc directly, and empty fields are dropped', () =>
 
 test('npcPlayState: stamps with message numbers, and an exportable record', () => {
     const msg = (text, stamps, extra = {}) => ({ mes: text, is_user: false, extra: { [NPC_KEY]: stamps }, ...extra });
-    const chat = [
+    const chat = pickPc([
         msg('Maren arrives.', [createStamp('maren', { name: 'Maren', gist: 'A knife-grinder.' })]),
         msg('She mentions her cart.', [{ type: 'npc_fact', v: 2, id: 'maren', field: 'fact', text: 'Her cart squeaks.' }]),
-    ];
+    ]);
     const play = npcPlayState(chat, [], {});
     const m = play.find(n => n.id === 'maren');
     assert.ok(m);
@@ -120,7 +121,7 @@ const inspEnv = (hour, at = BAR) => ({
 
 test('inspector: why someone is where they are, who is at a place, the narrator view and unsaved people', () => {
     const cast = client(RIVERTON).get('/cast').json().npcs;
-    const chat = [{ mes: 'You walk into the Drowned Rat.', is_user: true, extra: {} }, { mes: 'Hesk wipes the bar. A man called Bram Tull nods. Bram Tull drinks.', is_user: false, extra: { worldscrawl_npc_flags: [{ swipe: 0, names: ['Bram Tull'] }] } },
+    const chat = [{ mes: 'You walk into the Drowned Rat.', is_user: true, extra: { worldscrawl_npc: [{ v: 2, type: 'ws_control', control: 'pc', swipe: null }], } }, { mes: 'Hesk wipes the bar. A man called Bram Tull nods. Bram Tull drinks.', is_user: false, extra: { worldscrawl_npc_flags: [{ swipe: 0, names: ['Bram Tull'] }] } },
         { mes: 'Hello Hesk', is_user: true, extra: {} }, { mes: 'Bram Tull leaves. Hesk shrugs.', is_user: false, extra: { worldscrawl_npc_flags: [{ swipe: 0, names: ['Bram Tull', 'Hesk'] }] } }];
     const env = inspEnv(18); // 16:00–02:00 she is at the bar; the rest of the day she is off the map
     const hesk = framesOf(chat, 3, cast)[3].get('hesk');
@@ -150,7 +151,7 @@ test('inspector: why someone is where they are, who is at a place, the narrator 
 
 test('editor diffs: base record changes and "In this chat" stamps', () => {
     assert.deepEqual(recordChanges({ schema: 2, id: 'a', identity: { gist: 'x' } }, { schema: 2, id: 'a', identity: { gist: 'y' }, personality: { manner: 'calm' } }).map(x => x.field), ['identity.gist', 'personality.manner']);
-    const play = { record: { schema: 2, id: 'm', name: 'M', identity: { gist: 'old' }, facts: ['f1'], historical: ['m1'] }, relations: { player: { attitude: 'indifferent' } } };
+    const play = { record: { schema: 2, id: 'm', name: 'M', identity: { gist: 'old' }, facts: ['f1'], historical: ['m1'] }, relations: { pc: { attitude: 'indifferent' } } };
     const f = formFromPlay(play);
     f.gist = 'new'; f.facts = ['f1', 'f2']; f.memory = []; f.disposition = 'friendly'; f.reason = 'saved her cat';
     const { stamps, cannot } = chatStamps(play, f);
@@ -204,7 +205,7 @@ test('card appearance: the Summary reads this chat, not the cast file, after a r
     const outfit = 'A bright linen dress instead of widow\'s black.';
     const owner = { type: 'npc_appearance', v: 2, id: 'hesk', owner: 'o1', swipe: 0, start: 0, lasts: 60, contentId: 'c1', candidate: null, identity: { owner: 'o1', message: 'm', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, op: 'set', target: 'appearance.notes', text: notes, committed: { op: 'set', target: 'appearance.notes', text: notes, intent: 'magically young' } };
     const owner2 = { ...owner, owner: 'o2', contentId: 'c2', identity: { ...owner.identity, owner: 'o2' }, target: 'outfit.note', text: outfit, committed: { op: 'set', target: 'outfit.note', text: outfit, intent: 'magically young' } };
-    const chat = [{ mes: 'The beam hits Hesk.', is_user: false, swipe_id: 0, extra: { [NPC_KEY]: [owner, owner2] } }];
+    const chat = pickPc([{ mes: 'The beam hits Hesk.', is_user: false, swipe_id: 0, extra: { [NPC_KEY]: [owner, owner2] } }]);
     const play = npcPlayState(chat, cast, {}).find(n => n.id === 'hesk');
     const card = cardAppearance(hesk, play);
     assert.equal(card.body, notes);
@@ -227,7 +228,7 @@ test('person pane: pending is not narrator text, and a temporary transformation 
     const cast = client(RIVERTON).get('/cast').json().npcs;
     const hesk = cast.find(n => n.id === 'hesk');
     const tag = { type: 'npc_appearance', v: 2, id: 'hesk', owner: 'o1', swipe: 0, start: 0, lasts: 60, contentId: 'c1', candidate: null, identity: { owner: 'o1', message: 'm', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, op: 'full', target: 'appearance', committed: { op: 'full', target: 'appearance', intent: 'magically young' } };
-    const chat = [{ mes: 'The beam hits Hesk.', is_user: false, swipe_id: 0, extra: { [NPC_KEY]: [{ swipe: 0, ...tag }] } }];
+    const chat = pickPc([{ mes: 'The beam hits Hesk.', is_user: false, swipe_id: 0, extra: { [NPC_KEY]: [{ swipe: 0, ...tag }] } }]);
     const env = { exists: () => true, relocate: {}, names: a => a, playerAt: () => BAR, clock: () => ({ day: 1, hour: 18, minute: 0, minutes: 1080, elapsed: 0 }) };
     const pending = npcPlayState(chat, cast, env).find(n => n.id === 'hesk');
     const pendingRows = resolvedCard(hesk, pending);

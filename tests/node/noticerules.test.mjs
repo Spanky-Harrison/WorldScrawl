@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { clientDir, RIVERTON, SQUARE, TAVERN, REPO } from './helpers.mjs';
+import { clientDir, RIVERTON, SQUARE, TAVERN, REPO, pickPc } from './helpers.mjs';
 import { makeDoc } from './fakedom.mjs';
 
 const ext = await import('../../extension/index.js');
@@ -49,7 +49,7 @@ function boot(chat) {
     c.setExtensionPrompt = () => {};
     ext.settings().autoKeepWaits = false;
     c.generateRaw = async () => '{}';
-    c.chat = chat;
+    c.chat = pickPc(chat);
     globalThis.document = makeDoc(chat.map((_, i) => i));
     return c;
 }
@@ -223,10 +223,10 @@ test('a call no card shows (a loose wait amount) shows the busy line under the l
 });
 
 test('the who / disposition picks in prepareNpcs show on the busy line during the reply', async () => {
-    const c = boot([{ is_user: false, mes: 'Welcome.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_world: { id: 'riverton', name: 'Riverton' }, worldscrawl_location: TAVERN } },
+    const c = boot([{ is_user: false, mes: 'Welcome.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_world: { id: 'riverton', name: 'Riverton' }, worldscrawl_location: { pc: TAVERN } } },
         { is_user: true, mes: 'I wave at everyone in the room.', swipe_id: 0, extra: {} }]);
     const worlds = server.get('/worlds').json();
-    for (const w of worlds.worlds) for (const n of w.cast ?? []) if (n.id === 'hesk') { delete n.relations.player; n.schedule = [{ place: TAVERN, activity: 'pouring drinks', from: '00:00', to: '23:59', fromMin: 0, toMin: 1439, importance: 'high' }]; delete n.disposition; } // all day in the common room, a first meeting: her attitude is asked
+    for (const w of worlds.worlds) for (const n of w.cast ?? []) if (n.id === 'hesk') { delete n.relations.pc; n.schedule = [{ place: TAVERN, activity: 'pouring drinks', from: '00:00', to: '23:59', fromMin: 0, toMin: 1439, importance: 'high' }]; delete n.disposition; } // all day in the common room, a first meeting: her attitude is asked
     rememberWorlds(worlds); // Hesk pours drinks in the common room all day
     const seen = [];
     c.generateRaw = async () => { await flush(5); seen.push(globalThis.document.querySelector('.worldscrawl_busymark')?.textContent ?? ''); return 'friendly'; };

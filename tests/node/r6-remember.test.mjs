@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { RIVERTON, TAVERN, copytree, tmpPath, clientDir } from './helpers.mjs';
+import { RIVERTON, TAVERN, copytree, tmpPath, clientDir, pickPc } from './helpers.mjs';
 import { makeDoc } from './fakedom.mjs';
 
 const ext = await import('../../extension/index.js');
@@ -49,7 +49,7 @@ function boot() {
     c.setExtensionPrompt = () => {};
     c.registerFunctionTool = () => {}; c.unregisterFunctionTool = () => {};
     Object.assign(ext.settings(), { flagNpcs: true, flagTags: true, autoKeep: false });
-    c.chat = [{ is_user: false, mes: 'The common room is quiet.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_world: { id: 'riverton', name: 'Riverton' }, worldscrawl_location: BAR } }];
+    c.chat = pickPc([{ is_user: false, mes: 'The common room is quiet.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_world: { id: 'riverton', name: 'Riverton' }, worldscrawl_location: { pc: BAR } } }]);
     return c;
 }
 const reply = (c, text) => { const m = { is_user: false, mes: text, swipe_id: 0, swipes: [text], swipe_info: [{ extra: {} }], extra: {} }; c.chat.push(m); return m; };
@@ -274,6 +274,7 @@ test('R9: the exact Tessa answer arriving after the old 60 s timer but inside 18
         assert.equal(stampsOf(c.chat[1], 'npc_create').length, 1);
         assert.equal(stampsOf(c.chat[1], 'npc_create')[0].record.name, 'Tessa');
         assert.equal(stampsOf(c.chat[1], 'npc_create')[0].v, 2);
+        assert.equal(stampsOf(c.chat[1], 'npc_create')[0].knownBy, 'pc', 'P1b-2: the writer stamps who made them up: V');
         assert.deepEqual(failedReasons(c), [], 'no failed note');
     });
 });

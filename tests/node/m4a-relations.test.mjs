@@ -6,7 +6,7 @@ import './ststub.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { TAVERN, clientDir } from './helpers.mjs';
+import { TAVERN, clientDir, pickPc } from './helpers.mjs';
 import { hesk, person, worldsWith } from './fixtures/hesk.v2.mjs';
 
 const ext = await import('../../extension/index.js');
@@ -44,7 +44,7 @@ function boot(server) {
     c.setExtensionPrompt = (key, text) => { blocks[key] = String(text ?? ''); };
     c.generateRaw = async () => '{"place": null, "people": [], "wait": null}';
     Object.assign(ext.settings(), { flagNpcs: true, flagTags: true, autoKeep: false });
-    c.chat = [{ is_user: false, mes: 'Evening in the common room. The landlady pours ale.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_world: { id: 'riverton', name: 'Riverton' }, worldscrawl_location: TAVERN } }];
+    c.chat = pickPc([{ is_user: false, mes: 'Evening in the common room. The landlady pours ale.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_world: { id: 'riverton', name: 'Riverton' }, worldscrawl_location: { pc: TAVERN } } }]);
     return { c, text: () => Object.values(blocks).join('\n') };
 }
 async function narrate(h, said, reply = null) {
@@ -106,7 +106,7 @@ test('deep focus: the focus slice lists every relation through the portal, and h
 });
 
 test('relationsOf: one record per person (M4b); the player row and a first meeting default are not relations; a reason alone is no row', () => {
-    const p = { relations: { player: { attitude: 'friendly', knows: { state: 'named' } }, 'old-tom': { attitude: 'hostile', reason: 'he hit her', bond: 'owes him' }, Corran: { reason: 'only a reason' },
+    const p = { relations: { pc: { attitude: 'friendly', knows: { state: 'named' } }, 'old-tom': { attitude: 'hostile', reason: 'he hit her', bond: 'owes him' }, Corran: { reason: 'only a reason' },
         bryn: { attitude: 'indifferent', reason: 'just met', knows: { state: 'met' } }, ada: { knows: { state: 'met' } }, cy: { attitude: 'friendly', reason: 'kind' }, dot: { attitude: 'indifferent', reason: 'just met', bond: 'her niece' } } };
     assert.deepEqual(NPC.relationsOf(p), { 'old-tom': { attitude: 'hostile', reason: 'he hit her', bond: 'owes him' }, cy: { bond: '', attitude: 'friendly', reason: 'kind' }, dot: { attitude: '', reason: '', bond: 'her niece' } });
     assert.deepEqual(NPC.relationsOf({ relations: { bryn: { attitude: 'indifferent', reason: 'met at the docks' } } }), { bryn: { bond: '', attitude: 'indifferent', reason: 'met at the docks' } });
@@ -118,7 +118,7 @@ test("the inspector's What the narrator was told: each person's relation keys fe
     await narrate(h, 'I talk to Hesk about the old farmer.');
     h.c.chat.push({ is_user: false, mes: 'She scowls.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: {} });
     const c = h.c;
-    const env = { exists: a => !!a, relocate: {}, names: a => a, clock: k => scene.npcClock(c.chat, k), playerAt: k => positionOf(c.chat, Math.min(k, c.chat.length - 1))?.address ?? '' };
+    const env = { exists: a => !!a, relocate: {}, names: a => a, clock: k => scene.npcClock(c.chat, k), playerAt: k => positionOf(c.chat, Math.min(k, c.chat.length - 1), 'pc')?.address ?? '' };
     const v = NPC.narratorView(c.chat, c.chat.length - 1, scene.castPack().npcs, env);
     const her = v.listed.find(x => x.id === 'hesk');
     assert.deepEqual(her.relations, { present: [], named: ['old-tom'] });
@@ -131,7 +131,7 @@ test('npcTiers: a row keyed by the person themselves is never fed as a relation 
     assert.deepEqual(NPC.npcTiers([p, q], {}, {}).hesk.relations, { present: ['old-tom'], named: [] });
 });
 
-const viewEnv = c => ({ exists: a => !!a, relocate: {}, names: a => a, clock: k => scene.npcClock(c.chat, k), playerAt: k => positionOf(c.chat, Math.min(k, c.chat.length - 1))?.address ?? '' });
+const viewEnv = c => ({ exists: a => !!a, relocate: {}, names: a => a, clock: k => scene.npcClock(c.chat, k), playerAt: k => positionOf(c.chat, Math.min(k, c.chat.length - 1), 'pc')?.address ?? '' });
 const msg = (is_user, mes, extra = {}) => ({ is_user, mes, swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_intent_checked: true, ...extra } });
 
 test('T3 by the last reply when that reply is the first message of the chat', async () => {
@@ -145,13 +145,13 @@ test("the inspector: a chat that opens with the player's line, and a name learne
     const h = boot(AWAY);
     const c = h.c;
     const first = c.chat[0].extra;
-    c.chat = [msg(true, 'I ask Hesk about the old farmer.', first), msg(false, 'She scowls.')];
+    c.chat = pickPc([msg(true, 'I ask Hesk about the old farmer.', first), msg(false, 'She scowls.')]);
     let v = NPC.narratorView(c.chat, 1, scene.castPack().npcs, viewEnv(c));
     let her = v.listed.find(x => x.id === 'hesk');
     assert.deepEqual(her.relations, { present: [], named: ['old-tom'] });
     assert.match(v.npcs_present, /Attitude toward the player/);
     assert.doesNotMatch(v.npcs_present, /undefined/);
-    c.chat.push(msg(true, 'Who is the old farmer?'), msg(false, 'Hesk says his name is Old Tom.', { worldscrawl_npc: [{ swipe: 0, type: 'npc_name', v: 2, id: 'old-tom', who: 'player', source: 'bracket' }] }),
+    c.chat.push(msg(true, 'Who is the old farmer?'), msg(false, 'Hesk says his name is Old Tom.', { worldscrawl_npc: [{ swipe: 0, type: 'npc_name', v: 2, id: 'old-tom', who: 'pc', source: 'bracket' }] }),
         msg(true, 'I ask Hesk whether Old Tom is coming tonight.'), msg(false, 'She shrugs.'));
     v = NPC.narratorView(c.chat, 5, scene.castPack().npcs, viewEnv(c));
     her = v.listed.find(x => x.id === 'hesk');
@@ -167,7 +167,7 @@ test('portal words: a cast person with no unknownAs is named by name', () => {
 test("the inspector: a [look] in the chat's very first message (message 0) feeds the looked-at part, as the narrator got it", async () => {
     const h = boot(HERE);
     const c = h.c;
-    c.chat = [msg(true, 'I [look] at her hair.', { worldscrawl_location: TAVERN }), msg(false, 'Her sleeves are rolled to the elbow.')];
+    c.chat = pickPc([msg(true, 'I [look] at her hair.', { worldscrawl_location: { pc: TAVERN } }), msg(false, 'Her sleeves are rolled to the elbow.')]);
     await scene.applyFacts();
     const told = h.text();
     const v = NPC.narratorView(c.chat, 1, scene.castPack().npcs, viewEnv(c));
@@ -180,8 +180,8 @@ test("the inspector: a [look] in the chat's very first message (message 0) feeds
 test("relUp: a first meeting never overwrites a starting attitude from the cast file (only an unknown one becomes indifferent)", async () => {
     const h = boot(HERE);
     const c = h.c;
-    c.chat.push(msg(true, 'I nod.'), msg(false, 'She nods back.', { worldscrawl_npc: [{ swipe: 0, type: 'npc_memory', v: 2, id: 'hesk', note: 'The player nodded.' }] }));
+    c.chat.push(msg(true, 'I nod.'), msg(false, 'She nods back.', { worldscrawl_npc: [{ swipe: 0, who: 'pc', type: 'npc_memory', v: 2, id: 'hesk', note: 'The player nodded.' }] }));
     const her = NPC.npcAt(c.chat, c.chat.length - 1, scene.castPack().npcs, 'hesk');
-    assert.equal(her.relations.player.knows.state, 'met');
-    assert.deepEqual([her.relations.player.attitude, her.relations.player.reason], ['indifferent', 'Strangers are customers until they make trouble.']);
+    assert.equal(her.relations.pc.knows.state, 'met');
+    assert.deepEqual([her.relations.pc.attitude, her.relations.pc.reason], ['indifferent', 'Strangers are customers until they make trouble.']);
 });

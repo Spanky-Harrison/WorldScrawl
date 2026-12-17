@@ -59,7 +59,7 @@ function boot() {
     c.saveChat = async () => {}; c.saveSettingsDebounced = () => {}; c.updateMessageBlock = () => {}; c.setExtensionPrompt = () => {};
     ext.settings().flagTags = true; ext.settings().flagNpcs = true; ext.settings().autoKeep = false;
     c.chat = [
-        { is_user: true, mes: 'I kick the stool over.', swipe_id: 0, extra: { worldscrawl_move: { to: TAVERN } } },
+        { is_user: true, mes: 'I kick the stool over.', swipe_id: 0, extra: { worldscrawl_npc: [{ v: 2, type: 'ws_control', control: 'pc', swipe: null }], worldscrawl_move: { to: TAVERN } } },
         { is_user: false, mes: 'The stool splinters the floorboards near the bar.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: {} },
     ];
     return c;

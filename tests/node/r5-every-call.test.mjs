@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { RIVERTON, TAVERN, SQUARE, YARD, copytree, tmpPath, write, clientDir, MARK, markerPrompts, useLiveCalls, callKind } from './helpers.mjs';
+import { RIVERTON, TAVERN, SQUARE, YARD, copytree, tmpPath, write, clientDir, MARK, markerPrompts, useLiveCalls, callKind, pickPc } from './helpers.mjs';
 import { person } from './fixtures/hesk.v2.mjs';
 
 class Chan {
@@ -56,7 +56,7 @@ const HESK = person({
     schedule: [{ place: TAVERN, activity: 'pouring drinks', from: '06:00', to: '20:00', importance: 'high' }, { place: SQUARE, activity: 'walking the square', from: '20:00', to: '22:00' }, { activity: 'asleep', where: 'her own room', near: 'riverton:drowned_rat', from: '22:00', to: '06:00' }],
 });
 const LANE = 'riverton:streets/market_lane', BOOTH = 'riverton:streets/stall';
-const BRYN = { schema: 2, id: 'bryn', name: 'Bryn', kind: 'half-orc', identity: { role: 'a carter', gist: 'Bryn, a carter.' }, relations: { player: { attitude: 'indifferent' } },
+const BRYN = { schema: 2, id: 'bryn', name: 'Bryn', kind: 'half-orc', identity: { role: 'a carter', gist: 'Bryn, a carter.' }, relations: { pc: { attitude: 'indifferent' } },
     schedule: [{ might: [YARD, TAVERN], activity: 'loading a cart', from: '06:00', to: '09:00' }, { place: TAVERN, activity: 'drinking', from: '09:00', to: '23:00' },
         { might: [SQUARE, LANE], activity: 'wandering home', from: '23:00', to: '06:00' }] };
 let world = null;
@@ -119,7 +119,7 @@ function boot(prompts, { time = '10:00', here = TAVERN, mode = 'buttons', chat =
     };
     globalThis.toastr = { info() {}, success() {}, warning() {}, error() {} };
     Object.assign(ext.settings(), { flagNpcs: true, flagTags: true, autoKeep: false, autoKeepWaits: true, moveMode: mode, trackerRetry: 'auto', narrateExpiries: true, ...settings });
-    c.chat = [{ is_user: false, mes: 'A quiet morning in the common room.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_world: { id: 'riverton', name: 'Riverton' }, worldscrawl_location: here } }, ...(chat ?? [])];
+    c.chat = pickPc([{ is_user: false, mes: 'A quiet morning in the common room.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_world: { id: 'riverton', name: 'Riverton' }, worldscrawl_location: { pc: here } } }, ...(chat ?? [])]);
     return { c, rec };
 }
 const flush = (ms = 20) => new Promise(r => setTimeout(r, ms));
@@ -307,7 +307,7 @@ async function pass(prompts) {
     });
     // The party inside a stall that runs out: where they end up (the pick), narrated; then the same as a notice.
     for (const narrate of [true, false]) {
-        await run({ here: SQUARE, settings: { narrateExpiries: narrate }, chat: [user('I step into the stall.', { worldscrawl_patches: [STALL({ lasts: '1h' })], worldscrawl_move: mv(SQUARE, BOOTH, 'into the stall', 'Village Square', 'Stall') }), ai('Canvas flaps around you.', { worldscrawl_location: BOOTH })] }, async env => {
+        await run({ here: SQUARE, settings: { narrateExpiries: narrate }, chat: [user('I step into the stall.', { worldscrawl_patches: [STALL({ lasts: '1h' })], worldscrawl_move: mv(SQUARE, BOOTH, 'into the stall', 'Village Square', 'Stall') }), ai('Canvas flaps around you.', { worldscrawl_location: { pc: BOOTH } })] }, async env => {
             await turn(env, '[wait] 2h');
             await turn(env, 'I look around.');
         });
@@ -316,22 +316,22 @@ async function pass(prompts) {
     // so the narrator and the pick get the no-duration fact (narration.ended_unknown).
     const FAIR = patch('fair', 0, [{ op: 'create_subregion', region: 'riverton', id: 'fair', name: 'Fairground', lore: 'A travelling fair.', lasts: '1h',
         place: { id: 'tent', name: 'Big Tent', description: 'Striped canvas over trodden grass.', exits: [{ direction: 'tent', to: SQUARE, return_direction: 'square' }, { direction: 'lane', to: LANE, return_direction: 'tent' }] } }], 'A fair sets up');
-    await run({ here: SQUARE, chat: [user('I step into the tent.', { worldscrawl_patches: [FAIR], worldscrawl_move: mv(SQUARE, 'riverton:fair/tent', 'tent', 'Village Square', 'Big Tent') }), ai('Canvas flaps around you.', { worldscrawl_location: 'riverton:fair/tent' })] }, async env => {
+    await run({ here: SQUARE, chat: [user('I step into the tent.', { worldscrawl_patches: [FAIR], worldscrawl_move: mv(SQUARE, 'riverton:fair/tent', 'tent', 'Village Square', 'Big Tent') }), ai('Canvas flaps around you.', { worldscrawl_location: { pc: 'riverton:fair/tent' } })] }, async env => {
         await turn(env, '[wait] 2h');
     });
     // A change turned off under the party (relocation without expiry), and around it (aftermath: gone, lost exits).
-    await run({ here: SQUARE, chat: [user('A stall goes up.', { worldscrawl_patches: [STALL()], worldscrawl_move: mv(SQUARE, BOOTH, 'into the stall', 'Village Square', 'Stall') }), ai('You are in the stall.', { worldscrawl_location: BOOTH })] }, async env => {
+    await run({ here: SQUARE, chat: [user('A stall goes up.', { worldscrawl_patches: [STALL()], worldscrawl_move: mv(SQUARE, BOOTH, 'into the stall', 'Village Square', 'Stall') }), ai('You are in the stall.', { worldscrawl_location: { pc: BOOTH } })] }, async env => {
         await toggleChange(1, 'stall'); await settle();
         await turn(env, 'I look around.');
     });
-    await run({ here: SQUARE, chat: [user('A stall goes up.', { worldscrawl_patches: [STALL()] }), ai('You are in the square. A stall stands across the way.', { worldscrawl_location: SQUARE })] }, async env => {
+    await run({ here: SQUARE, chat: [user('A stall goes up.', { worldscrawl_patches: [STALL()] }), ai('You are in the square. A stall stands across the way.', { worldscrawl_location: { pc: SQUARE } })] }, async env => {
         await toggleChange(1, 'stall'); await settle();
         await turn(env, 'I look around.');
     });
     // The tool mode's rules line; people who follow, wait, came along and are overdue; arrivals and departures in a wait.
     await run({ mode: 'tools' }, async env => { await turn(env, 'I look around.'); });
     const stamps = list => ({ worldscrawl_npc: list.map(s => ({ v: 2, ...s })) });
-    await run({ chat: [user('Come with me, and you wait here.', stamps([{ type: 'npc_follow', v: 2, id: 'hesk', who: 'player' }, { type: 'npc_stay', v: 2, id: 'bryn', place: TAVERN }]))] }, async env => {
+    await run({ chat: [user('Come with me, and you wait here.', stamps([{ type: 'npc_follow', v: 2, id: 'hesk', who: 'pc' }, { type: 'npc_stay', v: 2, id: 'bryn', place: TAVERN }]))] }, async env => {
         await turn(env, 'I look around.');
         await turn(env, '[move] out');
     });
@@ -363,7 +363,7 @@ async function pass(prompts) {
     // Bryn passes through while the player waits (his might blocks): he comes and goes.
     await run({ time: '05:30', here: YARD }, async env => { await turn(env, '[wait] 4h'); });
     await run({ time: '22:30', here: SQUARE }, async env => { await turn(env, '[wait] 8h'); });
-    await run({ time: '23:30', chat: [user('She knows my name.', stamps([{ type: 'npc_rel', v: 2, id: 'hesk', who: 'player', state: 'named' }]))] }, async env => { await turn(env, '[find] Zqxhesk'); });
+    await run({ time: '23:30', chat: [user('She knows my name.', stamps([{ type: 'npc_rel', v: 2, id: 'hesk', who: 'pc', state: 'named' }]))] }, async env => { await turn(env, '[find] Zqxhesk'); });
     await run({ time: '19:40' }, async env => {
         await turn(env, '[move] up', { story: 'The landlady follows you up the stairs.', answers: { tracker: () => tracker({ people: [{ id: H(), action: 'came_along' }] }) } });
         await turn(env, '[wait] 30m');
@@ -374,7 +374,7 @@ async function pass(prompts) {
     await run({}, async env => { await turn(env, 'I look around.', { story: 'Zqxhesk polishes a glass. [ws_flag: lore | Zqxhesk]' }); await turn(env, 'I look around.'); await turn(env, 'I talk to Zqxhesk.'); });
     await run({ time: '21:00' }, async env => { await turn(env, '[lore] The Drowned Rat'); await turn(env, '[find] the landlady'); });
     await run({ time: '23:30' }, async env => { await turn(env, '[lore] The Drowned Rat'); await turn(env, '[find] the landlady'); await turn(env, '[find] Bryn'); await turn(env, '[find] Zqxhesk'); });
-    await run({ chat: [user('She knows my name.', stamps([{ type: 'npc_rel', v: 2, id: 'hesk', who: 'player', state: 'named' }]))] }, async env => {
+    await run({ chat: [user('She knows my name.', stamps([{ type: 'npc_rel', v: 2, id: 'hesk', who: 'pc', state: 'named' }]))] }, async env => {
         await turn(env, 'I talk to the landlady.', { answers: { 'pick: who': pickName('the landlady') } });
         await turn(env, 'I talk to Bryn.', { answers: { 'pick: who': pickName('Bryn') } });
     });
@@ -401,7 +401,7 @@ async function pass(prompts) {
         await settle();
     });
     // The room the narrator last saw is gone, the party already elsewhere (moved out, then the change turned off).
-    await run({ here: SQUARE, chat: [user('A stall goes up.', { worldscrawl_patches: [STALL()], worldscrawl_move: mv(SQUARE, BOOTH, 'into the stall', 'Village Square', 'Stall') }), ai('You are in the stall.', { worldscrawl_location: BOOTH })] }, async env => {
+    await run({ here: SQUARE, chat: [user('A stall goes up.', { worldscrawl_patches: [STALL()], worldscrawl_move: mv(SQUARE, BOOTH, 'into the stall', 'Village Square', 'Stall') }), ai('You are in the stall.', { worldscrawl_location: { pc: BOOTH } })] }, async env => {
         // The player walks on to Market Lane; no reply is written yet, so the last story is still the one told in the stall. Then
         // the stall is turned off: the party is not in it (no missing notice), and the narrator is told it is gone.
         say(env.c, '[move] lane');
@@ -679,6 +679,7 @@ test('R8 dump values', { skip: !DUMP }, async () => {
 const QUEUED = {
     party: [['You', 'and'], 'partyText: "You", "You and the landlady" (movement.mjs)'],
     pc: [['You'], 'partyText as the player character\'s name in the people lines'],
+    name: [['You'], 'P1b-2: "with {V}" names the controlled character; the fixture protagonist has no card, so it is the persona "You"'],
     arrival: [['You', 'arrived', 'the', 'of', 'and'], 'the arrival sentence " You arrived in the X of Y." (brackets.mjs / movement.mjs)'],
     where: [['the', 'of'], 'withArticle place phrase "the Common Room of The Drowned Rat" (brackets.mjs)'],
     role: [['of'], 'the person\'s role phrase "the landlady of the Drowned Rat" (npc.mjs)'],

@@ -3,6 +3,7 @@
 // model's why (or none), never "not judged"; the Cast pane credits the stamp that changed a plain row; and a lasting full and a
 // temporary full are two layers: the lasting one rewrites the pinned base (asked with its own descriptive text), the temporary
 // one overlays that result and leaves it when it ends.
+import { pickPc } from './helpers.mjs';
 import './ststub.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -47,7 +48,7 @@ function boot(reply = () => JSON.stringify(GNOLL)) {
     const calls = [];
     c.generateRaw = async args => { const p = String(args.prompt ?? ''); calls.push(p); return reply(p); };
     Object.assign(ext.settings(), { flagNpcs: true, flagTags: true });
-    c.chat = [{ mes: 'The landlady is at the bar.', is_user: false, swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_mid: 'm0' } }];
+    c.chat = pickPc([{ mes: 'The landlady is at the bar.', is_user: false, swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_mid: 'm0' } }]);
     return { c, calls };
 }
 const push = (c, n) => { c.chat.push({ mes: 'Time passes.', is_user: false, swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_mid: `m${n}` } }); return c.chat.length - 1; };

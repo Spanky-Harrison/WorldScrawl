@@ -2,6 +2,7 @@
 // reader: the fold, the inspector, the wore-off notices, the cards and the cards' names. Each case runs the same chat
 // with `v: 2` first (the control), so a pass means the v1 copy was skipped, not that the reader saw nothing anyway.
 import './ststub.mjs';
+import { pickPc } from './helpers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -27,7 +28,7 @@ const bot = (stamps, extra = {}) => ({ mes: 'x', is_user: false, swipe_id: 0, sw
 const both = (make, check) => { check(make(s => s), 'v2'); check(make(v1), 'v1'); };
 
 const FACT = { type: 'npc_fact', v: 2, id: 'hesk', field: 'identity.gist', text: 'jumpy tonight', swipe: 0 };
-const MEMORY = { type: 'npc_memory', v: 2, id: 'hesk', note: 'Mara paid in silver.', swipe: 0 };
+const MEMORY = { who: 'pc', type: 'npc_memory', v: 2, id: 'hesk', note: 'Mara paid in silver.', swipe: 0 };
 const MAREN = createStamp('maren', { name: 'Maren', gist: 'a knife-grinder' }, { swipe: 0 });
 const OWNER = { type: 'npc_appearance', v: 2, id: 'hesk', intent: 'soaked', owner: 'ow', start: 0, lasts: 60, contentId: 'cw', candidate: null,
     identity: { owner: 'ow', message: 'm', swipe: 0, npc: 'hesk', domain: 'appearance', chat: 'c' }, committed: { kind: 'appearance', intent: 'soaked to the skin', fields: 'outfit', layer: { outfit: 'dripping wool' } } };
@@ -77,7 +78,7 @@ function boot(chat) {
     rememberWorlds({ default: 'riverton', worlds: [{ id: 'riverton', name: 'Riverton', cast: [HESK] }] });
     const c = SillyTavern.getContext();
     Object.assign(c, { chatId: 'st1', getCurrentChatId: () => 'st1', chatMetadata: { worldscrawl_enabled: true }, saveChat: async () => {}, updateMessageBlock: () => {}, setExtensionPrompt: () => {} });
-    c.chat = chat;
+    c.chat = pickPc(chat);
     const doc = makeDoc(chat.map((_, i) => i));
     globalThis.document = doc;
     renderPatchCards();

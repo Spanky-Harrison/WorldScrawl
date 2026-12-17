@@ -27,13 +27,13 @@ const user = (c, mes) => { c.chat.push({ is_user: true, mes, swipe_id: 0, swipe_
 const ROBE = { id: 'r', garment: 'full_veil_robe', color: 'black' };
 const DRESS = { id: 'd', garment: 'peasant_dress', color: 'black' };
 const sil = (worn, appearance = {}, extra = {}, cat = CAT, anatomy = ANATOMY) => silhouetteOf({ appearance, ...extra }, outfitView({ worn, appearance, ...extra }, { catalog: cat, anatomy }), { catalog: cat, data: D });
-const posOf = c => k => positionOf(c.chat, Math.min(k, c.chat.length - 1))?.address ?? '';
+const posOf = c => k => positionOf(c.chat, Math.min(k, c.chat.length - 1), 'pc')?.address ?? '';
 const env = (c, at) => ({ exists: a => !!a, relocate: {}, names: a => a, clock: k => H.scene.npcClock(c.chat, k), playerAt: at ?? posOf(c) });
 const play = (c, at) => H.npcMod.npcPlayState(c.chat, [H.rec()], env(c, at)).find(n => n.id === 'hesk');
 const knownP = p => ({ ...p, known: { known: true } });
 /** Hesk in the inn, robed and blindfolded through the real tracker read and two approved cards (message i). */
 async function shrouded(second = 'blindfold') {
-    const h = H.inn(); h.c.chat[0].extra.worldscrawl_location = TAVERN;
+    const h = H.inn(); h.c.chat[0].extra.worldscrawl_location = { pc: TAVERN };
     const i = reply(h.c, 'Hesk pulls on a black full veil robe and covers her eyes.');
     await H.kept(h.c, i, { action: 'outfit', op: 'add', item: 'black full veil robe' });
     await H.kept(h.c, i, { action: 'outfit', op: 'add', item: second });

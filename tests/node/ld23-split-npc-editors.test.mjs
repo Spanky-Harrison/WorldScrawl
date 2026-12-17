@@ -8,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { RIVERTON, TAVERN, copytree, tmpPath, write, clientDir, isTrackerCall } from './helpers.mjs';
+import { RIVERTON, TAVERN, copytree, tmpPath, write, clientDir, isTrackerCall, pickPc } from './helpers.mjs';
 import { EDIT_PARTS, editPartOf, partForm, formFromRecord, chatStamps } from '../../plugin/ui/castdata.mjs';
 import { makeDoc } from './fakedom.mjs';
 
@@ -61,16 +61,16 @@ function boot({ time = '10:00', cards = [], here = BAR } = {}) {
     c.registerFunctionTool = () => {}; c.unregisterFunctionTool = () => {};
     c.generateRaw = async args => (isTrackerCall(args) ? '{"place": null, "people": [], "wait": null}' : '');
     Object.assign(ext.settings(), { flagNpcs: true, flagTags: true, autoKeep: false });
-    c.chat = [{ is_user: false, mes: 'A quiet morning.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_world: { id: 'riverton', name: 'Riverton' }, worldscrawl_location: here } }];
+    c.chat = pickPc([{ is_user: false, mes: 'A quiet morning.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_world: { id: 'riverton', name: 'Riverton' }, worldscrawl_location: { pc: here } } }]);
     return { c, blocks, server, dir };
 }
-const envOf = c => scene.npcEnv(c.chat, { address: c.chat.findLast?.(m => m.extra?.worldscrawl_location)?.extra.worldscrawl_location ?? BAR });
+const envOf = c => scene.npcEnv(c.chat, { address: c.chat.findLast?.(m => m.extra?.worldscrawl_location?.pc)?.extra.worldscrawl_location.pc ?? BAR });
 const cast = () => scene.castPack().npcs;
 const folded = (c, id) => framesOf(c.chat, c.chat.length - 1, cast(), envOf(c).clock).at(-1).get(id);
 const day0 = c => envOf(c).clock(0).day;
 const stampsOf = (m, type) => (m.extra?.[NPC_KEY] ?? []).filter(s => s.type === type);
 
-const allStamps = c => c.chat.flatMap(m => m.extra?.[NPC_KEY] ?? []);
+const allStamps = c => c.chat.flatMap(m => m.extra?.[NPC_KEY] ?? []).filter(s => s?.type !== 'ws_control'); // P1b-2: not the pick
 
 function panelFor(server, { outline = null, play = null, chatAt = null, chatEdit = null, picks = [] } = {}) {
     const doc = makeDoc();

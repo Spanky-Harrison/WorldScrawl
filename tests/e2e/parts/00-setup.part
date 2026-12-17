@@ -46,6 +46,27 @@ try {
         }
     };
     page.on('pageerror', e => console.log('[pageerror]', e.message));
+    // P1b-2: a story needs a pick (no pick, no turn). The E2E protagonist is the cast id 'pc', named "User" like the persona,
+    // so the prompts read as before; run.sh writes it into the scratch worlds (it is not shipped). Through the real picker
+    // handler (footer.mjs pickPlayAs); a chat that already has a pick is left alone.
+    const playAs = async (id = 'pc') => {
+        for (let i = 0; i < 60; i++) {
+            const r = await page.evaluate(async v => {
+                const c = SillyTavern.getContext();
+                if (!c.chat?.length) return 'empty';
+                if ((c.chat[0]?.extra?.worldscrawl_npc ?? []).some(s => s?.type === 'ws_control')) return 'has';
+                const base = '/scripts/extensions/third-party/WorldScrawl/';
+                const [f, ctl, sc] = await Promise.all([import(base + 'footer.mjs'), import(base + 'control.mjs'), import(base + 'scene.mjs')]);
+                if (!ctl.pickable(sc.castPack()?.npcs ?? []).some(p => p.id === v)) return 'not yet';
+                const r = await f.pickPlayAs(v);
+                return r?.ok ? 'ok' : (r?.error || 'no');
+            }, id).catch(e => String(e));
+            if (r === 'ok' || r === 'has') return r;
+            await page.waitForTimeout(250);
+        }
+        console.log('[e2e] playAs: no pick was made');
+        return 'failed';
+    };
     await page.goto(BASE);
     await page.waitForSelector('#send_textarea', { timeout: 90000 });
     const ok = page.locator('dialog[open] .popup-button-ok').first();

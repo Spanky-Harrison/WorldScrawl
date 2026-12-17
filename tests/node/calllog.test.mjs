@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { pickPc } from './helpers.mjs';
 import assert from 'node:assert/strict';
 import { addCallNote, callNotes, markCall, narratorNote, CALLS_KEY, CALL_CAP } from '../../extension/calllog.mjs';
 import { messageActivity } from '../../extension/activity.mjs';
@@ -55,7 +56,7 @@ test('game-time labels: live from the clock, day on rollover, elapsed over a few
 
 import { narratorStart, narratorFailure } from '../../extension/calllog.mjs';
 test('failed narrator generation: noted on the triggering message, per swipe', () => {
-    const chat = [{ mes: 'hi' }, { is_user: true, mes: 'I hum', extra: {} }];
+    const chat = pickPc([{ mes: 'hi' }, { is_user: true, mes: 'I hum', extra: { } }]);
     assert.equal(narratorStart(chat, 'quiet'), null);
     assert.equal(narratorStart(chat, 'normal', {}, true), null);
     const p = narratorStart(chat, 'normal');

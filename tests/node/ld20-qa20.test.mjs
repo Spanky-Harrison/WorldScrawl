@@ -3,6 +3,7 @@
 // text, then [wait] 30 minutes at #36. The chat up to #32 is used as it was recorded; the two appearance changes are replayed
 // through the real tracker handler and the card (fresh chat: the old stamps, compose records and warnings are not used), with
 // a model that gives the answers recorded in QA 20.
+import { pickPc } from './helpers.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -36,7 +37,7 @@ function qa20() {
         if (ex[NPC_KEY]) ex[NPC_KEY] = ex[NPC_KEY].filter(s => !(s.id === 'hesk' && (s.type === 'npc_appearance')));
         for (const si of chat[n].swipe_info ?? []) if (si?.extra) { delete si.extra.worldscrawl_compose; delete si.extra.worldscrawl_npcwarn; if (si.extra[NPC_KEY]) si.extra[NPC_KEY] = si.extra[NPC_KEY].filter(s => !(s.id === 'hesk' && s.type === 'npc_appearance')); }
     }
-    h.c.chat = chat;
+    h.c.chat = pickPc(chat);
     h.c.chatMetadata = { worldscrawl_enabled: true };
     return h;
 }

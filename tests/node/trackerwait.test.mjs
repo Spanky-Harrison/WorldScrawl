@@ -48,7 +48,7 @@ function boot({ answer = { place: null, people: [], wait: { duration: '2 hours',
     };
     Object.assign(ext.settings(), { flagNpcs: true, flagTags: true, autoKeep: false, autoKeepWaits: true, moveMode: 'buttons' });
     D.TRACKER_WAIT.cap = 25000;
-    c.chat = [{ is_user: false, mes: 'Welcome.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_world: { id: 'riverton', name: 'Riverton' }, [LOC]: TAVERN } },
+    c.chat = [{ is_user: false, mes: 'Welcome.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_npc: [{ v: 2, type: 'ws_control', control: 'pc', swipe: null }], worldscrawl_world: { id: 'riverton', name: 'Riverton' }, [LOC]: { pc: TAVERN } } },
         { is_user: true, mes: 'I sit by the window.', swipe_id: 0, extra: { worldscrawl_intent_checked: true } },
         { is_user: false, mes: 'Rain drums on the shutters. You sit and watch it for a long while.', swipe_id: 0, swipes: ['x'], swipe_info: [{ extra: {} }], extra: {} }];
     const tracking = D.onReplyForFlags(2); // the reply arrived: its tracker starts and is held

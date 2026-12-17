@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { clientDir, RIVERTON, TAVERN, isTrackerCall } from './helpers.mjs';
+import { clientDir, RIVERTON, TAVERN, isTrackerCall, pickPc } from './helpers.mjs';
 import { makeDoc } from './fakedom.mjs';
 import { createStamp } from './fixtures/hesk.v2.mjs';
 
@@ -79,7 +79,7 @@ function heskChat() {
 }
 test('a failed rebuild after an expiry: the notice shows the failure and Check again; no second card; Check again rebuilds and refreshes the facts', async () => {
     const { c, blocks } = boot();
-    c.chat = heskChat();
+    c.chat = pickPc(heskChat());
     let fail = true, calls = 0;
     c.generateRaw = async args => {
         const p = String(args?.prompt ?? '');
@@ -119,7 +119,7 @@ test('a failed rebuild after an expiry: the notice shows the failure and Check a
 
 test('a failed rebuild with no expiry notice after it keeps its own job card (Check again)', async () => {
     const { c } = boot();
-    c.chat = heskChat();
+    c.chat = pickPc(heskChat());
     c.generateRaw = async () => { throw new Error('backend down'); };
     await scene.ensureAppearanceRebuilds(2);
     assert.equal(scene.appearJobs(c.chat[2]).find(j => j.id === 'hesk')?.status, 'failed');
@@ -137,7 +137,7 @@ test('an appearance rebuild that times out: one call, the notice says so, Retry 
     globalThis.setTimeout = (f, ms, ...a) => realTimeout(f, ms === 180000 ? 150 : ms, ...a); // 180 s -> 150 ms
     try {
         const { c } = boot();
-        c.chat = heskChat();
+        c.chat = pickPc(heskChat());
         const emitted = [], signals = [], releases = [];
         c.eventTypes = { GENERATION_STOPPED: 'generation_stopped' };
         c.eventSource = { on() {}, emit: async ev => { emitted.push(ev); } };
@@ -217,7 +217,7 @@ test('trackingâ€¦ while the tracker reads, then tracked with nothing to add; onl
     let release;
     const gate = new Promise(r => { release = r; });
     trackerModel(c, () => gate.then(() => NOTHING));
-    c.chat = [user('I step in.', { worldscrawl_move: { to: TAVERN } }), reply('A smoky bar.')];
+    c.chat = pickPc([user('I step in.', { worldscrawl_move: { to: TAVERN } }), reply('A smoky bar.')]);
     const reading = onReplyForFlags(1);
     await flush(30);
     assert.equal(mark(draw(c), 1), 'trackingâ€¦');
@@ -244,7 +244,7 @@ test('a read in flight when the page reloads shows nothing afterwards (trackingâ
     let release;
     const gate = new Promise(r => { release = r; });
     trackerModel(c, () => gate.then(() => NOTHING));
-    c.chat = [user('I step in.', { worldscrawl_move: { to: TAVERN } }), reply('A smoky bar.')];
+    c.chat = pickPc([user('I step in.', { worldscrawl_move: { to: TAVERN } }), reply('A smoky bar.')]);
     const reading = onReplyForFlags(1);
     await flush(30);
     assert.equal(mark(draw(c), 1), 'trackingâ€¦');
@@ -257,7 +257,7 @@ test('a read in flight when the page reloads shows nothing afterwards (trackingâ
 test('a tracker card replaces the marker', async () => {
     const { c } = boot();
     trackerModel(c, '{"place": null, "people": [], "wait": {"duration": "45m", "reason": "a long meal"}}');
-    c.chat = [user('I eat.', { worldscrawl_move: { to: TAVERN } }), reply('You eat a long meal.')];
+    c.chat = pickPc([user('I eat.', { worldscrawl_move: { to: TAVERN } }), reply('You eat a long meal.')]);
     await onReplyForFlags(1);
     const doc = draw(c);
     assert.ok(c.chat[1].extra.worldscrawl_waitcard, 'the wait card');
@@ -268,11 +268,11 @@ test('a tracker card replaces the marker', async () => {
 test('skipped reads show nothing: a greeting, a slash command', async () => {
     const { c } = boot();
     const reads = trackerModel(c, NOTHING);
-    c.chat = [reply('Welcome, traveler.')];
+    c.chat = pickPc([reply('Welcome, traveler.')]);
     await onReplyForFlags(0);
     assert.equal(reads.length, 0);
     assert.equal(mark(draw(c), 0), '');
-    c.chat = [user('/sys hi', { worldscrawl_move: { to: TAVERN } }), reply('Hi.')];
+    c.chat = pickPc([user('/sys hi', { worldscrawl_move: { to: TAVERN } }), reply('Hi.')]);
     await onReplyForFlags(1);
     assert.equal(reads.length, 0);
     assert.equal(mark(draw(c), 1), '');
@@ -281,7 +281,7 @@ test('skipped reads show nothing: a greeting, a slash command', async () => {
 test('a failed read says so, muted', async () => {
     const { c } = boot();
     trackerModel(c, () => { throw new Error('backend down'); });
-    c.chat = [user('I step in.', { worldscrawl_move: { to: TAVERN } }), reply('A smoky bar.')];
+    c.chat = pickPc([user('I step in.', { worldscrawl_move: { to: TAVERN } }), reply('A smoky bar.')]);
     await onReplyForFlags(1);
     const doc = draw(c), el = mesEl(doc, 1).querySelector('.worldscrawl_trackmark');
     assert.match(el.textContent, /^tracking failed: backend down\./);
@@ -292,7 +292,7 @@ test('a swipe starts over: nothing while the new swipe is written, then its own 
     const { c } = boot();
     trackerModel(c, NOTHING);
     const r = reply('Old telling.');
-    c.chat = [user('I step in.', { worldscrawl_move: { to: TAVERN } }), r];
+    c.chat = pickPc([user('I step in.', { worldscrawl_move: { to: TAVERN } }), r]);
     await onReplyForFlags(1);
     assert.equal(mark(draw(c), 1), 'tracked');
     r.swipe_id = 1; // SillyTavern while it writes the new swipe
@@ -310,7 +310,7 @@ test('the Model call timeout setting is what an appearance rebuild waits: 45 s a
     try {
         const { c } = boot();
         ext.settings().callTimeoutSeconds = 45;
-        c.chat = heskChat();
+        c.chat = pickPc(heskChat());
         let calls = 0;
         c.generateRaw = async args => { if (isTrackerCall(args)) return '{"place": null, "people": [], "wait": null}'; calls++; return new Promise(() => {}); };
         await globalThis.worldscrawlInterceptor([], 0, () => {}, 'normal');

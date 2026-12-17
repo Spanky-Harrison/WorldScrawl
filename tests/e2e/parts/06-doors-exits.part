@@ -146,6 +146,17 @@
     await settle(3000);
     const g0 = await page.evaluate(() => ({ btn: document.querySelectorAll('#chat .mes[mesid="0"] .worldscrawl_start_button').length, txt: document.querySelector('#chat .mes[mesid="0"] .mes_text').textContent, mes: SillyTavern.getContext().chat[0].mes }));
     check('[ws-start] renders a Start your adventure button, marker hidden, stored text untouched', g0.btn === 1 && !g0.txt.includes('[ws-start]') && g0.txt.includes('Start your adventure') && g0.mes === 'Welcome, traveler. [ws-start]', JSON.stringify(g0));
+    // P1b-2: no pick, no story: Start refuses with a toast and sends nothing; then the E2E protagonist is picked in the greeting.
+    const rN = (await reqsOf('all')).length;
+    await page.click('#chat .worldscrawl_start_button');
+    await settle(1500);
+    const np = await page.evaluate(() => ({ n: SillyTavern.getContext().chat.length, toast: [...document.querySelectorAll('#toast-container .toast')].map(t => t.textContent).join(' | ') }));
+    check('P1b-2: with no pick the Start button sends nothing and says to pick who you play', np.n === 1 && (await reqsOf('all')).length === rN && /Pick who you play/.test(np.toast), JSON.stringify(np));
+    await page.selectOption('#chat .worldscrawl_play_as_select', 'pc');
+    await settle(1500);
+    const sp = await page.evaluate(() => SillyTavern.getContext().chat[0].extra?.worldscrawl_location ?? null);
+    check('P1b-2: picking stamps the start room on the greeting keyed by the picked id', sp && typeof sp === 'object' && Object.keys(sp).join() === 'pc' && /^riverton:/.test(sp.pc), JSON.stringify(sp));
+    await page.evaluate(() => { globalThis.toastr?.clear?.(); document.querySelectorAll('#toast-container .toast').forEach(t => t.remove()); }); // the refusal toast covers the button
     const rS = (await reqsNow()).length;
     await queue([{ content: 'stay' }, { content: 'You look around the tavern.' }, { content: 'You look around the tavern.' }]);
     await page.click('#chat .worldscrawl_start_button');
@@ -196,6 +207,12 @@
     await settle(3000);
     await page.evaluate(async () => { const c = SillyTavern.getContext(); c.chat[0].mes = 'Welcome, traveler. [ws-start]'; if (c.chat[0].swipes) c.chat[0].swipes[c.chat[0].swipe_id ?? 0] = c.chat[0].mes; await c.saveChat(); await c.reloadCurrentChat(); });
     await settle(3000);
+    // P1b-2: a typed line with no pick runs no turn: the generation is stopped with a toast; nothing goes to the model.
+    const rT = (await reqsOf('all')).length;
+    await page.fill('#send_textarea', 'I look around.'); await page.click('#send_but');
+    await settle(3000);
+    const tp = await page.evaluate(() => ({ toast: [...document.querySelectorAll('#toast-container .toast')].map(t => t.textContent).join(' | '), loc: SillyTavern.getContext().chat.some(m => m.extra?.worldscrawl_location) }));
+    check('P1b-2: a typed line with no pick sends nothing to the model, stamps no place, and says to pick who you play', (await reqsOf('all')).length === rT && !tp.loc && /Pick who you play/.test(tp.toast), JSON.stringify(tp));
     const sentMarker = (await reqsOf('all')).some(r => JSON.stringify(r.messages ?? r.prompt ?? '').includes('[ws-start]')); // the tracker too: it never reads the greeting
     check('model never saw the [ws-start] marker', !sentMarker);
     await page.evaluate(() => SillyTavern.getContext().executeSlashCommandsWithOptions('/ws-off')); await settle(1000);

@@ -19,7 +19,7 @@ test('someone who follows the player but then leaves the scene is not listed as 
         worldCasts.get('riverton').npcs.push(BO({ schedule: [{ activity: 'asleep', where: 'his own room', near: 'riverton:drowned_rat', from: '00:00', to: '23:59' }] }));
         const start = h.c.chat[1].extra[NPC_KEY];
         start.push({ swipe: 0, v: 2, type: 'npc_appear', id: 'bo', at: 'riverton:drowned_rat/common_room' });
-        if (follow) start.push({ swipe: 0, v: 2, type: 'npc_follow', id: 'bo' });
+        if (follow) start.push({ swipe: 0, v: 2, type: 'npc_follow', id: 'bo', who: 'pc' });
         user(h.c, 'Bo?');
         reply(h.c, 'Bo heads out the door.', [{ swipe: 0, v: 2, type: 'npc_leave', id: 'bo' }]);
         out[follow] = boLines(await narrate(h));

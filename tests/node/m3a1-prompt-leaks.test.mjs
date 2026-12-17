@@ -1,5 +1,6 @@
 // LD-7 M3a slice 1: a zone id (marks[].at) and gistFrom never go into a prompt, and a full rewrite's reply cannot overwrite them.
 // Drives the real handlers (applyTrackerResult -> askFull, decideNpc, npcAt, askRewriteGist, askSplitFeatures, npcSlices) with Hesk's shipped file.
+import { pickPc } from './helpers.mjs';
 import './ststub.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -41,7 +42,7 @@ function boot(reply) {
     const calls = [];
     c.generateRaw = async args => { calls.push(args); return reply; };
     Object.assign(ext.settings(), { flagNpcs: true, flagTags: true });
-    c.chat = [{ mes: 'The landlady is at the bar.', is_user: false, swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_mid: 'm3a1' } }];
+    c.chat = pickPc([{ mes: 'The landlady is at the bar.', is_user: false, swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_mid: 'm3a1' } }]);
     return { c, calls };
 }
 const GNOLL = JSON.stringify({ appearance: {

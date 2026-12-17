@@ -9,7 +9,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { RIVERTON, TAVERN, copytree, tmpPath, write, clientDir, isTrackerCall } from './helpers.mjs';
+import { RIVERTON, TAVERN, copytree, tmpPath, write, clientDir, isTrackerCall, pickPc } from './helpers.mjs';
 import { validateRecord } from '../../plugin/npc.mjs';
 import { mightTable } from '../../plugin/shared/npc.mjs';
 import { formWarnings, formProblems, formFromRecord, formFromPlay, recordFromForm, placeResolver, MIGHT_HELP, IMPORTANCE_HELP, splitOptions } from '../../plugin/ui/castdata.mjs';
@@ -68,10 +68,10 @@ function boot({ time = '10:00', cards = [], here = BAR } = {}) {
     c.registerFunctionTool = () => {}; c.unregisterFunctionTool = () => {};
     c.generateRaw = async args => (isTrackerCall(args) ? '{"place": null, "people": [], "wait": null}' : '');
     Object.assign(ext.settings(), { flagNpcs: true, flagTags: true, autoKeep: false });
-    c.chat = [{ is_user: false, mes: 'A quiet morning.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_world: { id: 'riverton', name: 'Riverton' }, worldscrawl_location: here } }];
+    c.chat = pickPc([{ is_user: false, mes: 'A quiet morning.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_world: { id: 'riverton', name: 'Riverton' }, worldscrawl_location: { pc: here } } }]);
     return { c, blocks, server, dir };
 }
-const envOf = c => scene.npcEnv(c.chat, { address: c.chat.findLast?.(m => m.extra?.worldscrawl_location)?.extra.worldscrawl_location ?? BAR });
+const envOf = c => scene.npcEnv(c.chat, { address: c.chat.findLast?.(m => m.extra?.worldscrawl_location?.pc)?.extra.worldscrawl_location.pc ?? BAR });
 const cast = () => scene.castPack().npcs;
 const folded = (c, id) => framesOf(c.chat, c.chat.length - 1, cast(), envOf(c).clock).at(-1).get(id);
 const day0 = c => envOf(c).clock(0).day;
@@ -643,7 +643,7 @@ test('Remember with an area job -> Approve -> the chat editor shows the work blo
     assert.ok(sch.schedule.some(e => e.importance === 'high' && e.wandering && (e.might ?? []).includes(`${SMITHY}(100)`)), 'the area job is in the entries');
     const p = chatPanel({ c, server, outline: outlineOf(server) });
     // The panel's chat form for the new person.
-    c.chat[1].extra.worldscrawl_location = FORGE;
+    c.chat[1].extra.worldscrawl_location = { pc: FORGE };
     await p.panel.refresh();
     p.panel.selectId(id, 'resolved');
     click(p.panel.el.querySelectorAll('.cast-editsched')[0]);

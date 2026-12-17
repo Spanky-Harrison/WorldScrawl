@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { clientDir, RIVERTON, TAVERN, isTrackerCall } from './helpers.mjs';
+import { clientDir, RIVERTON, TAVERN, isTrackerCall, pickPc } from './helpers.mjs';
 import { makeDoc } from './fakedom.mjs';
 
 const ext = await import('../../extension/index.js');
@@ -103,7 +103,7 @@ const SCARRED = '{"body":"sturdy, a scar across her cheek","outfit":"wool"}';
 // ---- 1. people: visible while working
 test('an expiry of a temporary set: the notice comes first; Looks is assembled; no model and no job card', async () => {
     const { c } = boot();
-    c.chat = heskChat();
+    c.chat = pickPc(heskChat());
     const m = model(c, {});
     await narrate();
     const at = noticeOf(c, EXPIRED_KIND);
@@ -120,7 +120,7 @@ test('an expiry of a temporary set: the notice comes first; Looks is assembled; 
 
 test('Turn off on a kept set is engine-only: no model, no job card; the remaining phrase stays', async () => {
     const { c } = boot();
-    c.chat = heskChat();
+    c.chat = pickPc(heskChat());
     c.chat[2] = user('I look at her.'); // no wait: the gnoll is still on
     const m = model(c, {});
     let doc = draw(c);
@@ -135,7 +135,7 @@ test('Turn off on a kept set is engine-only: no model, no job card; the remainin
 
 test('a proposal\'s own rewrite shows on the proposal card (preparing), never a job card; a failure shows its reason there', async () => {
     const { c } = boot();
-    c.chat = heskChat([]);
+    c.chat = pickPc(heskChat([]));
     c.chat[2] = user('I look at her.');
     const cand = { token: 't1', epoch: 0, proposedLasts: null, kind: 'appearance', op: 'full', target: 'appearance', intent: 'paint on her face', text: '', scope: 'full', phase: 'failed', lastingKey: '', liveKey: '', lastingPreview: null, livePreview: null };
     c.chat[1].extra[NPC_KEY].push({ ...own('op', 'paint on her face', null, { op: 'full', target: 'appearance', text: '' }), committed: null, candidate: cand });
@@ -167,7 +167,7 @@ test('a proposal\'s own rewrite shows on the proposal card (preparing), never a 
 // ---- 2. no raw ids in titles
 test('job titles: the person\'s name, the place text\'s label, or a plain phrase; never an id', async () => {
     const { c } = boot();
-    c.chat = [user('I step in.', { worldscrawl_move: { to: TAVERN } }), reply('Quiet.'), user('I wait.')];
+    c.chat = pickPc([user('I step in.', { worldscrawl_move: { to: TAVERN } }), reply('Quiet.'), user('I wait.')]);
     c.chat[2].extra.worldscrawl_appearance = { swipe: 0, jobs: [
         { id: 'hesk', npc: 'hesk', key: 'k1', part: 'fields', status: 'failed', reason: 'backend down' }, // no stored name
         { id: 'zz9', npc: 'zz9', key: 'k2', part: 'looks', name: 'zz9', status: 'failed', reason: 'x' }, // nobody known
@@ -199,7 +199,7 @@ function steamChat() {
 }
 test('a place rebuild that fails before the call: a plain title, no ids, on the expiry card', async () => {
     const { c } = boot();
-    c.chat = steamChat();
+    c.chat = pickPc(steamChat());
     failContext = true;
     const m = model(c, {});
     await narrate();
@@ -213,7 +213,7 @@ test('a place rebuild that fails before the call: a plain title, no ids, on the 
 // ---- 3. one rebuild, one card
 test('two place changes that wrote the same text run out together: one card, one status, one Check again; Edit starts from both', async () => {
     const { c, blocks } = boot();
-    c.chat = steamChat();
+    c.chat = pickPc(steamChat());
     let fail = true;
     const m = model(c, { revert: () => { if (fail) throw new Error('backend down'); return JSON.stringify({ text: BOARDS }); } });
     await narrate();
@@ -255,7 +255,7 @@ test('two place changes that wrote the same text run out together: one card, one
 
 test('two of a person\'s temporary sets run out together: one notice, no rebuild, Edit names both', async () => {
     const { c } = boot();
-    c.chat = heskChat([['og', 'turned into a gnoll', { text: 'a gnoll frame' }], ['oh', 'grew horns', { text: 'horns on her brow' }]]);
+    c.chat = pickPc(heskChat([['og', 'turned into a gnoll', { text: 'a gnoll frame' }], ['oh', 'grew horns', { text: 'horns on her brow' }]]));
     const m = model(c, {});
     await narrate();
     assert.equal(m.count('full') + m.count('notes') + m.count('other'), 0, 'deleted: expiry of a set is engine-only');
@@ -288,7 +288,7 @@ test('the collapse rule is one shared function: groups by any shared key, in ord
 test('a narrator wait kept on its card: the person notice comes at once; a set expiry is engine-only', async () => {
     const { c } = boot();
     const { proposeWait, keepWait } = await import('../../extension/waits.mjs');
-    c.chat = heskChat();
+    c.chat = pickPc(heskChat());
     c.chat[2] = user('I sit down.');
     c.chat.push(reply('You wait as the hours pass.'));
     proposeWait(c.chat[3], { seconds: 7200, label: '2 hours', sleep: false, reason: 'waiting' });
