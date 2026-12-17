@@ -582,8 +582,8 @@
     const p1cFields = async () => {
         await cw.reload(); await cw.waitForSelector('#castToggle', { timeout: 15000 }).catch(() => {});
         await page.evaluate(async () => (await import('/scripts/extensions/third-party/WorldScrawl/index.js')).broadcastMapState()); await cw.waitForTimeout(1500);
-        await cw.locator('#castToggle').click();
-        await cw.waitForSelector('.castpanel .cast-new', { timeout: 10000 }).catch(() => {});
+        if (!(await cw.locator('.castpanel .cast-new').isVisible().catch(() => false))) await cw.locator('#castToggle').click(); // the pane may reopen by itself after a reload
+        await cw.waitForSelector('.castpanel .cast-new', { state: 'visible', timeout: 10000 }).catch(() => {});
         await cw.locator('.cast-new').click(); await cw.waitForTimeout(500);
         return cw.evaluate(() => Object.fromEntries([...document.querySelectorAll('.castform .cf-row')].map(r => [r.dataset.field, r.querySelector('.pf-label')?.textContent ?? ''])));
     };
