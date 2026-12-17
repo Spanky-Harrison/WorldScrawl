@@ -131,3 +131,22 @@ test('selfFieldLabels: null with no V; chat mode reads "Toward"; an uncarded V f
         assert.equal(castdata.selfFieldLabels(false, undefined).name, 'pc');
     } finally { castdata.setSelf('pc'); }
 });
+
+test('P1c mutants: identity, blank gist, folded description spaces, exact-cap names, and the route checks old schedule places', () => {
+    const r = personaRecord({ identity: 'bad' }, { name: 'W', description: 'A   wandering\n tinker.  Sharp   eyes.' });
+    assert.deepEqual(Object.keys(r.identity), ['gist'], 'a non-object identity is replaced, not spread');
+    assert.equal(r.identity.gist, 'A wandering tinker.');
+    assert.deepEqual(r.facts, ['A wandering tinker.', 'Sharp eyes.']);
+    assert.equal(personaRecord({ identity: { gist: '   ' } }, { name: 'W' }).identity.gist, "the player's own character", 'a blank old gist gets the default');
+    const n80 = 'N'.repeat(80);
+    assert.equal(personaRecord(null, { name: n80 }).name, n80, 'exactly the cap is not clipped');
+    const g160 = 'g'.repeat(160);
+    assert.equal(personaRecord(null, { name: 'W', description: g160 }).identity.gist, g160);
+    const dir = temp(), c = client(dir);
+    post(c, { name: 'Wren', description: 'A tinker.' });
+    const bad = { ...readPc(dir), schedule: [{ place: 'riverton:nowhere', activity: 'lost' }] };
+    fs.writeFileSync(pcFile(dir), JSON.stringify(bad, null, 2));
+    assert.equal(post(c, { name: 'Wren Ash', description: 'A tinker.' }).status_code, 422, 'the old file\'s schedule places are checked like any cast save');
+    assert.equal(readPc(dir).name, 'Wren', 'a refused refresh leaves the file as it was');
+});
+
