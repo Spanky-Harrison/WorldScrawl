@@ -15,7 +15,7 @@ import { ANATOMY } from './anatomy.mjs';
 import { CatalogError, SILHOUETTE, checkCustomGarment, deleteGarment, loadCatalog, saveGarment, worldCatalogFiles } from './catalog.mjs';
 import { LAYERS, TIGHTNESS, TRANSPARENCY } from './shared/outfit.mjs';
 import { CLASS_ORDER, TAG_FACETS, outfitSeed, rollOutfit, styleOf } from './shared/outfit-roller.mjs';
-import { castFiles, deleteCastNpc, loadCast, saveCastNpc, worldPlaces, writeCastNpc } from './cast.mjs';
+import { castFiles, deleteCastNpc, loadCast, saveCastNpc, savePersonaCard, worldPlaces, writeCastNpc } from './cast.mjs';
 import { nearIndexFrom } from './npc.mjs';
 import { GREGORIAN, advanceStart, checkCalendar, checkStart, dateAt, shortDate } from './shared/calendar.mjs';
 import { opActive, parseLasts } from './shared/patches.mjs';
@@ -379,6 +379,18 @@ export function createServer({ worldDir = null, worldsDir = null, env = process.
             const fresh = new LoadedWorld(lw.id, lw.root);
             worlds.set(lw.id, fresh);
             return { ok: true, id: wrote.id, file: wrote.file, record: wrote.record, warnings: wrote.warnings ?? [], map_version: fresh.version };
+        },
+        // P1c: "Play as my persona" (the Start button's popup): the persona's cast card, whose id is the persona's name slugged,
+        // from the SillyTavern persona's name and description. An existing card with that id is returned untouched, never edited.
+        // A saved world with no cast folder gets one.
+        'POST /cast/persona': ({ q, body }) => {
+            needBody(body);
+            const lw = get_world(q('world'));
+            let wrote;
+            try { wrote = savePersonaCard(lw.root, { name: typeof body.name === 'string' ? body.name : '', description: typeof body.description === 'string' ? body.description : '' }, { places: worldPlaces(lw.world).addresses, nearIndex: nearIndexFrom(lw.world) }); } catch (e) { throw new HttpError(422, e.message); }
+            const fresh = new LoadedWorld(lw.id, lw.root);
+            worlds.set(lw.id, fresh);
+            return { ok: true, id: wrote.id, file: wrote.file, created: wrote.created, record: wrote.record, map_version: fresh.version };
         },
         'POST /cast/delete': ({ q, body }) => {
             needBody(body);

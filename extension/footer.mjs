@@ -2,7 +2,7 @@
 import { timeLabel } from './timelabels.mjs';
 import { positionOf } from './actors.mjs';
 import { presentAt } from './npc.mjs';
-import { applyChanges, calendarLib, chatChanges, clockAt, defaultWorldId, gameDate, loadCalendar, placeWeatherNow, worldTimes } from './clock.mjs';
+import { applyChanges, calendarLib, chatChanges, clockAt, defaultWorldId, gameDate, loadCalendar, placeWeatherNow, rememberWorlds, worldTimes } from './clock.mjs';
 import { api, roomTokens } from './doors.mjs';
 import { WORLD_KEY, activeWorld, broadcastMapState, ctx, goTarget, isOn, moveChatToWorld, settings, syncWorld } from './index.js';
 import { applyReveals, chatAddresses, exitLabels, placeLabel, syncDoors } from './movement.mjs';
@@ -207,7 +207,7 @@ function renderStartButton() {
         b.textContent = '';
         if (!active) { b.style.display = 'none'; continue; }
         b.style.display = '';
-        const btn = makeButton('Start your adventure', 'Send "I look around"', startAdventure);
+        const btn = makeButton('Start your adventure', 'Choose who you play, then send "I look around"', () => { startAdventure().catch(e => console.error('[WorldScrawl] start', e)); });
         btn.classList.add('worldscrawl_start_button', 'menu_button');
         btn.style.cssText = 'cursor:pointer;display:inline-block;width:auto;white-space:nowrap;padding:4px 10px;';
         b.appendChild(btn);
@@ -251,8 +251,17 @@ export async function pickPlayAs(id) {
     renderStartButton();
     return r;
 }
-function startAdventure() {
+/** The Start button (P1c): with a pick already made (the Play-as select), send "I look around"; with none, ask "Who are you
+ *  playing?" first. Picking a cast character picks it, then sends; picking the persona makes its cast card (id from the persona's
+ *  name) if the world has none, or uses the existing one untouched, picks it, then sends. Closing the popup sends nothing and leaves the button. */
+export async function startAdventure() {
     if ((ctx().chat?.length ?? 0) > 1) return renderStartButton();
+    if (!viewpointNow(ctx().chat ?? [])) {
+        const choice = await askWhoToPlay();
+        if (!choice) return; // cancelled: nothing sent, the button stays
+        const r = choice.persona ? await playAsPersona() : await pickPlayAs(choice.id);
+        if (!r?.ok) return;
+    }
     const why = noPickReason(ctx().chat ?? [], castPack()?.npcs ?? []);
     if (why) { globalThis.toastr?.warning?.(`WorldScrawl: ${why}`); return; } // P1b-2: no story without a pick
     const ta = document.getElementById('send_textarea');
@@ -260,7 +269,50 @@ function startAdventure() {
     ta.dispatchEvent(new Event('input', { bubbles: true }));
     document.getElementById('send_but')?.click();
 }
-
+/** The SillyTavern persona: {name, description}. */
+export function personaNow() {
+    const c = ctx();
+    return { name: String(c.name1 ?? '').trim(), description: String(c.powerUserSettings?.persona_description ?? '') };
+}
+/** "Play as my persona": find or make the persona's cast card in this chat's world (POST /cast/persona; an existing card is left
+ *  as it is), reload the cast, then pick it like any cast character. A blank persona name is "User", as the popup button says. */
+export async function playAsPersona() {
+    const p = personaNow();
+    const r = await api('/cast/persona', { method: 'POST', body: JSON.stringify({ ...p, name: p.name || 'User' }) }).catch(e => ({ ok: false, body: { detail: e.message } }));
+    if (!r?.ok) { const d = r?.body?.detail; globalThis.toastr?.error?.(`WorldScrawl could not make your persona's cast card: ${typeof d === 'string' ? d : d?.error ?? r?.status ?? 'no answer'}`); return { ok: false }; }
+    rememberWorlds((await api('/worlds').catch(() => null))?.body);
+    return pickPlayAs(r.body.id);
+}
+/** The "Who are you playing?" popup: the world's cast characters (playable first) and "Play as my persona (<name>)".
+ *  Resolves {id} or {persona: true}, or null when closed (Cancel, Escape, a click outside). Director comes later. */
+export function askWhoToPlay() {
+    document.querySelectorAll('.worldscrawl_who').forEach(n => n.remove());
+    return new Promise(resolve => {
+        const back = document.createElement('div');
+        back.className = 'worldscrawl_who';
+        back.style.cssText = 'position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;';
+        const box = document.createElement('div');
+        box.className = 'worldscrawl_who_box';
+        box.setAttribute('role', 'dialog');
+        box.style.cssText = 'background:var(--SmartThemeBlurTintColor,#222);color:var(--SmartThemeBodyColor,#ddd);border:1px solid var(--SmartThemeBorderColor,#555);border-radius:8px;padding:14px;min-width:260px;max-width:90vw;display:flex;flex-direction:column;gap:6px;';
+        const h = document.createElement('h3');
+        h.textContent = 'Who are you playing?';
+        h.style.margin = '0 0 6px';
+        box.appendChild(h);
+        let done = false;
+        const finish = v => { if (done) return; done = true; document.removeEventListener('keydown', onKey, true); back.remove(); resolve(v); };
+        const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); finish(null); } };
+        const btn = (cls, text, v) => { const b = document.createElement('div'); b.className = `menu_button ${cls}`; b.textContent = text; b.style.cssText = 'width:auto;text-align:left;padding:6px 10px;'; b.addEventListener('click', () => finish(v)); box.appendChild(b); return b; };
+        for (const p of pickable(castPack()?.npcs ?? [])) btn('worldscrawl_who_pick', p.name, { id: p.id }).dataset.id = p.id;
+        const pn = personaNow().name || 'User'; // playAsPersona uses the same 'User' fallback
+        btn('worldscrawl_who_persona', `Play as my persona (${pn})`, { persona: true });
+        btn('worldscrawl_who_cancel', 'Cancel', null).style.opacity = '0.75';
+        back.addEventListener('click', e => { if (e.target === back) finish(null); });
+        document.addEventListener('keydown', onKey, true);
+        back.appendChild(box);
+        document.body.appendChild(back);
+    });
+}
 /** Game-time labels on every narrator message: live from clockAt, never stored. */
 async function renderTimeLabels() {
     document.querySelectorAll('#chat .worldscrawl_time').forEach(e => e.remove());

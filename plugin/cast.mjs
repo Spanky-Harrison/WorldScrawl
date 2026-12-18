@@ -2,7 +2,8 @@
 // and skipped. The world still loads.
 import fs from 'node:fs';
 import path from 'node:path';
-import { NPC_ID, NPC_TOKEN, exportRecord, freeId, nameIn, npcTokenIds } from './shared/npc.mjs';
+import { slug } from './shared/ids.mjs';
+import { CAPS, NPC_ID, NPC_TOKEN, exportRecord, freeId, nameIn, npcTokenIds } from './shared/npc.mjs';
 import { nearIndexFrom, validateRecord } from './npc.mjs';
 import { loadCatalog } from './catalog.mjs';
 import { isDir, isFile, isObj, loadJson } from './world.mjs';
@@ -235,6 +236,53 @@ export function saveCastNpc(root, raw, { original = null, originalFile = null, p
     fs.writeFileSync(file, JSON.stringify(record, null, 2) + '\n');
     if (oldFile && oldFile !== file) fs.rmSync(oldFile);
     return { id: record.id, file: path.basename(file), record, warnings: [...warnings] };
+}
+
+// P1c (R2): the player's persona as a cast card. The card's id is the persona's name slugged the way every cast id made from a
+// name is (freeId's base slug). Once made, the card is an ordinary character of the world: a later "Play as my persona" with the
+// same name finds it and leaves it completely untouched. A different persona name makes its own, separate card.
+/** The cast id for a persona name: lowercase, apostrophes dropped, other runs one "-", at most 48; 'npc' if nothing is left. */
+export function personaCardId(name) {
+    const id = slug(name, { max: 48, fallback: 'npc' });
+    return NPC_ID.test(id) ? id : 'npc';
+}
+const clip = (t, n) => (t.length <= n ? t : t.slice(0, n - 1).trimEnd() + '…');
+/** The persona card's new record: id from the name, the persona's name, playable. The description's first sentence is the gist;
+ *  the description, sentence by sentence, is the facts. No description (or one with no sentence, like "...") gets the default
+ *  gist. {{user}} becomes the name. */
+export function personaRecord({ name, description } = {}) {
+    const nm = String(name ?? '').replace(/\s+/g, ' ').trim();
+    if (!nm) throw new Error('the persona has no name');
+    const desc = String(description ?? '').replace(/\{\{user\}\}/gi, nm).replace(/\s+/g, ' ').trim();
+    const out = { schema: 2, id: personaCardId(nm), name: clip(nm, 80), playable: true };
+    const identity = {};
+    if (desc) {
+        const sentences = (desc.match(/[^.!?]+[.!?]*/g) ?? []).map(x => x.trim()).filter(Boolean);
+        if (sentences.length) {
+            identity.gist = clip(sentences[0], CAPS.gist);
+            out.facts = sentences.slice(0, CAPS.facts).map(x => clip(x, CAPS.fact));
+        }
+    }
+    if (typeof identity.gist !== 'string' || !identity.gist.trim()) identity.gist = 'the player\'s own character';
+    out.identity = identity;
+    return out;
+}
+/** P1c: find the persona's card (by its name's id) in this world, or create it when none exists. An existing card is never
+ *  edited or rewritten. Saved worlds with no cast folder get one. Returns {id, file, record, created}. */
+export function savePersonaCard(root, persona, opts = {}) {
+    const record = personaRecord(persona);
+    const id = record.id;
+    const idx = castIndex(root);
+    const named = path.join(root, 'cast', id + '.json');
+    const f = idx.byId.get(id) ?? (isFile(named) ? named : null);
+    if (f) {
+        let old;
+        try { old = JSON.parse(fs.readFileSync(f, 'utf8')); } catch { throw new Error('the cast file ' + path.basename(f) + ' for id ' + id + ' is not valid JSON; fix or delete it first'); }
+        const oid = isObj(old) && typeof old.id === 'string' && old.id ? old.id : id; // a file <id>.json may hold another id
+        return { id: oid, file: path.basename(f), record: old, created: false };
+    }
+    const wrote = saveCastNpc(root, record, { ...opts, original: null, originalFile: null });
+    return { ...wrote, created: true };
 }
 
 /** Delete one cast file, by the id inside it or (for a broken file) by its file name. */

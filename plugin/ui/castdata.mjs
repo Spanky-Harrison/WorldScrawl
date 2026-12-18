@@ -7,6 +7,13 @@ import { BUILDS, CAPS, GIST_FIELDS, formatHeight, parseHeight, NPC_ID, RESERVED_
 let SELF = null;
 export const setSelf = id => { SELF = typeof id === 'string' && id ? id : null; };
 export const selfOf = () => SELF;
+/** P1c: the editor labels for the fields toward V (the character the player controls), named after V; null when there is no V
+ *  (no chat open, or no Play-as pick yet): recordFromForm only writes those fields to relations[V], so they are hidden then. */
+export function selfFieldLabels(chatMode, nameOf) {
+    if (!SELF) return null;
+    const name = String(nameOf?.(SELF) ?? '').trim() || SELF;
+    return { name, disposition: chatMode ? 'Toward ' + name : 'Starts toward ' + name, reason: 'Because', bond: 'Bond with ' + name };
+}
 export { suggestGistFrom, renameGistKey };
 import * as C from '../shared/cards.mjs';
 import { ITEM_KEYS, itemLabel } from '../shared/outfit.mjs';
