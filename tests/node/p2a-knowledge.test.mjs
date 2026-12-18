@@ -6,6 +6,7 @@ import path from 'node:path';
 import { makeDoc } from './fakedom.mjs';
 import { clientDir, RIVERTON, TAVERN, SQUARE, tmpPath, copytree, write } from './helpers.mjs';
 import { person } from './fixtures/hesk.v2.mjs';
+import { NPC_FLAG_KEY } from '../../extension/npc.mjs';
 import * as ext from '../../extension/index.js';
 import * as NPC from '../../extension/npc.mjs';
 import * as N from '../../extension/names.mjs';
@@ -310,4 +311,207 @@ test('P2a Cast pane: playSummary/whyRows show You know them, chatStamps emits se
     sel.dispatchEvent({ type: 'change', target: sel });
     await new Promise(r => setTimeout(r, 10));
     assert.equal(calls.at(-1).viewer, 'bryn');
+});
+
+// ---- 6. P2a mutant follow-up: folded stamps, real handlers, Cast pane controls
+const stateOf = (chat, cast) => NPC.framesOf(chat, chat.length - 1, cast).at(-1);
+const ctlMara = { type: 'ws_control', control: 'mara', swipe: null };
+const kOf = (s, a, b) => s.get(a)?.relations?.[b]?.knows?.state ?? 'unmet';
+
+test('P2a mutant follow-up: starting knowledge for uncarded ids, self rows never seeded', () => {
+    const cast = [
+        { ...person({ id: 'mara', name: 'Mara', unknownAs: 'a young woman', relations: { pc: { attitude: 'warm' }, mara: { attitude: 'warm' } } }), ok: true },
+        { ...person({ id: 'hesk', name: 'Hesk', unknownAs: 'the landlady', relations: { pc: { knows: 'met' } } }), ok: true },
+    ];
+    const s = stateOf([stampMsg([ctlMara])], cast);
+    const people = [...s.values()];
+    // An authored row toward an id with no card (pc) seeds that id's knowledge on knownBy.
+    assert.equal(s.get('mara').knownBy?.pc?.state, 'named', 'uncarded pc: row without knows implies named');
+    assert.equal(s.get('hesk').knownBy?.pc?.state, 'met', 'uncarded pc: authored knows kept');
+    assert.equal(N.knows(s.get('mara'), 'pc', people).known, true);
+    assert.equal(N.knows(s.get('hesk'), 'pc', people).known, false);
+    // A row toward oneself is never seeded with a starting knows.
+    assert.equal(s.get('mara').relations.mara?.knows, undefined, JSON.stringify(s.get('mara').relations.mara));
+});
+
+test('P2a mutant follow-up: meetings mark both directions; nobody meets themselves; uncarded ids recorded on knownBy', () => {
+    const cast = ['mara', 'hesk', 'bryn'].map(id => ({ ...person({ id, name: id, unknownAs: 'a ' + id }), ok: true }));
+    let s = stateOf([stampMsg([ctlMara, { type: 'npc_disposition', id: 'hesk', who: 'bryn', value: 'warm' }])], cast);
+    assert.equal(kOf(s, 'hesk', 'bryn'), 'met'); assert.equal(kOf(s, 'bryn', 'hesk'), 'met', 'disposition: both directions');
+    s = stateOf([stampMsg([ctlMara, { type: 'npc_follow', id: 'hesk', who: 'bryn' }])], cast);
+    assert.equal(kOf(s, 'hesk', 'bryn'), 'met'); assert.equal(kOf(s, 'bryn', 'hesk'), 'met', 'follow: both directions');
+    s = stateOf([stampMsg([ctlMara, { type: 'npc_memory', id: 'hesk', who: 'pc', note: 'met a stranger' }])], cast);
+    assert.equal(s.get('hesk').knownBy?.pc?.state, 'met', 'uncarded pc meeting hesk recorded on hesk.knownBy');
+    s = stateOf([stampMsg([ctlMara, { type: 'npc_disposition', id: 'hesk', who: 'hesk', value: 'warm' }])], cast);
+    assert.equal(s.get('hesk').relations.hesk?.knows, undefined, 'relUp never writes a self knows');
+    s = stateOf([stampMsg([ctlMara, { type: 'npc_memory', id: 'hesk', who: 'hesk', note: 'x' }])], cast);
+    assert.equal(s.get('hesk').relations.hesk?.knows, undefined, 'meetBoth never writes a self knows');
+    assert.equal(s.get('hesk').knownBy?.hesk, undefined);
+    // Flags: co-flagged people meet each other, and V meets a flagged person both ways.
+    const flagged = msg(false, 'x', { [NPC.NPC_KEY]: [{ swipe: 0, v: 2, ...ctlMara }], [NPC_FLAG_KEY]: [{ swipe: 0, names: ['hesk', 'bryn'] }] });
+    s = stateOf([flagged], cast);
+    assert.equal(kOf(s, 'hesk', 'bryn'), 'met', 'co-flagged hesk knows bryn met'); assert.equal(kOf(s, 'bryn', 'hesk'), 'met', 'co-flagged bryn knows hesk met');
+    assert.equal(kOf(s, 'mara', 'hesk'), 'met', 'V met flagged hesk'); assert.equal(kOf(s, 'hesk', 'mara'), 'met');
+    assert.equal(kOf(s, 'mara', 'bryn'), 'met', 'V met flagged bryn');
+});
+
+test('P2a mutant follow-up: npc_create, the rememberer learns the new name; self npc_name writes nothing', () => {
+    const createStamp = (id, flat, extra) => ({ type: 'npc_create', id, v: 2, record: (({ schedule, ...r }) => r)(person({ id, ...flat })), ...extra });
+    const cast = ['mara', 'hesk'].map(id => ({ ...person({ id, name: id, unknownAs: 'a ' + id }), ok: true }));
+    const s = stateOf([stampMsg([ctlMara, { ...createStamp('nell', { name: 'Nell', unknownAs: 'a stranger' }), knownBy: 'mara' }])], cast);
+    assert.equal(kOf(s, 'mara', 'nell'), 'named', 'the rememberer knows the new name');
+    assert.equal(kOf(s, 'nell', 'mara'), 'met', 'the new person has met the rememberer');
+    const s2 = stateOf([stampMsg([ctlMara, { type: 'npc_name', id: 'hesk', who: 'hesk', source: 'bracket' }])], cast);
+    assert.equal(s2.get('hesk').relations.hesk?.knows, undefined);
+    assert.equal(s2.get('hesk').knownBy?.hesk, undefined);
+});
+
+test('P2a mutant follow-up: viewer resolution (object viewer, stamped known only for the default viewer)', () => {
+    const hesk = { id: 'hesk', name: 'Hesk', unknownAs: 'the landlady', relations: {}, known: { known: true, reason: 'known: stamped for V' } };
+    const bryn = { id: 'bryn', name: 'Bryn', relations: {} };
+    const mara = { id: 'mara', name: 'Mara', relations: { hesk: { knows: { state: 'named', at: 1, by: 'x' } } } };
+    const people = [hesk, bryn, mara];
+    assert.equal(N.shownName(hesk, { id: 'mara', relations: mara.relations }, []), 'Hesk', 'an object viewer is read as a carded record');
+    assert.equal(N.shownName(hesk, { id: 'bryn', relations: {} }, []), 'the landlady');
+    assert.equal(N.shownName(hesk), 'Hesk', 'default viewer uses the stamped known');
+    assert.equal(N.shownName(hesk, 'bryn', people), 'the landlady', "another viewer's knowledge is not the stamped one");
+    assert.equal(N.shownName(hesk, 'mara', people), 'Hesk');
+    assert.deepEqual(N.spokenParts('“Hello\nHesk” said'), ['Hello'], 'curly quotes do not cross lines');
+    const j = N.judgeLearn({ person: hesk, learner: 'hesk', v: 'mara', people, present: people, heard: 'Hesk', said: '"Hesk"' });
+    assert.equal(j.ok, false); assert.match(j.reason, /their own name/);
+});
+
+test('P2a mutant follow-up: real handlers, dialogue credits everyone present with a learner on each stamp, listeners hear quoted names V knows, /ws-know refuses self, preview viewer', async () => {
+    const d = tmpPath();
+    copytree(path.dirname(RIVERTON), d);
+    const all = [{ place: TAVERN, activity: 'x', from: '00:00', to: '23:59' }];
+    const cast = [
+        person({ id: 'mara', name: 'Mara', unknownAs: 'a young woman', schedule: all }),
+        person({ id: 'hesk', name: 'Zqxhesk', unknownAs: 'the landlady', schedule: all }),
+        person({ id: 'bryn', name: 'Bryn', unknownAs: 'a carter', schedule: all }),
+    ];
+    for (const p of cast) write(path.join(d, 'riverton', 'cast', p.id + '.json'), JSON.stringify(p));
+    const sv = clientDir(d);
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = async (url, opt = {}) => {
+        const u = String(url).replace(/^\/api\/plugins\/worldscrawl/, '');
+        const r = opt.method === 'POST' ? sv.post(u, opt.body ? JSON.parse(opt.body) : {}) : sv.get(u);
+        return { ok: r.status_code < 400, status: r.status_code, headers: { get: k => r.headers.get(k) }, json: async () => r.json() };
+    };
+    rememberWorlds(sv.get('/worlds').json());
+    const c = SillyTavern.getContext();
+    c.chatId = 'p2a-mut'; c.getCurrentChatId = () => 'p2a-mut'; c.name1 = 'Mara';
+    c.chatMetadata = { worldscrawl_enabled: true };
+    c.saveChat = async () => {}; c.saveSettingsDebounced = () => {}; c.updateMessageBlock = () => {};
+    c.generateRaw = async () => '{"place":null,"people":[],"wait":null}';
+    ext.settings().flagNpcs = true;
+    const reset = () => {
+        c.chat = [msg(false, 'Welcome.', {
+            worldscrawl_world: { id: 'riverton', name: 'Riverton' },
+            worldscrawl_location: { mara: TAVERN },
+            worldscrawl_time: { day: 1, elapsed: 10 * 3600 },
+            [NPC.NPC_KEY]: [{ v: 2, type: 'ws_control', control: 'mara', swipe: null }],
+        })];
+    };
+    const now = () => NPC.framesOf(c.chat, c.chat.length - 1, scene.castPack().npcs).at(-1);
+    const knowsAs = (s, n, v) => N.knows(s.get(n), v, [...s.values()]).known;
+    const nameStamps = i => (c.chat[i].extra?.[NPC.NPC_KEY] ?? []).filter(s => s.type === 'npc_name');
+    try {
+        // Dialogue (tracker and flag) credits V and everyone present, each stamp naming its learner.
+        for (const source of ['tracker', 'flag']) {
+            reset();
+            c.chat.push(msg(true, 'I look around.'));
+            const i = c.chat.push(msg(false, '“Zqxhesk,” says the carter.')) - 1;
+            const r = await scene.learnName(c.chat[i], { target: 'hesk', heard: 'Zqxhesk', source });
+            assert.equal(r.ok, true, `${source}: ${r.reason}`);
+            assert.deepEqual(nameStamps(i).map(s => s.who).sort(), ['bryn', 'mara'], `${source}: one stamp per learner, with who`);
+            const s = now();
+            assert.equal(knowsAs(s, 'hesk', 'mara'), true, `${source}: Mara learned`);
+            assert.equal(knowsAs(s, 'hesk', 'bryn'), true, `${source}: Bryn (present) learned`);
+            assert.equal(s.get('hesk').relations.hesk?.knows, undefined, 'the person is never credited with their own name');
+        }
+        // Listeners present hear a quoted name even when V already knows it and no earlier story reply wrote it.
+        reset();
+        c.chat.push(msg(true, 'I look around.'));
+        c.chat.push(stampMsg([{ type: 'npc_name', id: 'hesk', who: 'mara', source: 'bracket' }], {}));
+        c.chat[c.chat.length - 1].mes = 'The landlady pours.';
+        c.chat.push(msg(true, 'I say, "Zqxhesk, two ales!"'));
+        let i = c.chat.push(msg(false, 'She nods.')) - 1;
+        await onReplyForFlags(i);
+        assert.equal(knowsAs(now(), 'hesk', 'bryn'), true, 'Bryn heard the quoted name V already knew');
+        // Unquoted, the listeners do not learn it.
+        reset();
+        c.chat.push(msg(true, 'I look around.'));
+        c.chat.push(stampMsg([{ type: 'npc_name', id: 'hesk', who: 'mara', source: 'bracket' }], {}));
+        c.chat[c.chat.length - 1].mes = 'The landlady pours.';
+        c.chat.push(msg(true, 'I wave at Zqxhesk.'));
+        i = c.chat.push(msg(false, 'She nods.')) - 1;
+        await onReplyForFlags(i);
+        assert.equal(knowsAs(now(), 'hesk', 'bryn'), false, 'Bryn did not hear an unquoted name');
+
+        // /ws-know refuses a person knowing themselves.
+        const k = c.chat.push(msg(true, 'x')) - 1;
+        const self = await scene.setRelOn(c.chat[k], 'Zqxhesk knows Zqxhesk | named');
+        assert.equal(self.ok, false); assert.match(self.reason, /always knows their own name/);
+        assert.equal((c.chat[k].extra?.[NPC.NPC_KEY] ?? []).filter(s => s.type === 'npc_rel').length, 0);
+
+        // Narrator preview: viewer picks whose knowledge is shown; an unknown viewer falls back to V; known/unknown override the chosen viewer.
+        reset();
+        c.chat.push(msg(true, 'I look around.'));
+        c.chat.push(stampMsg([{ type: 'npc_name', id: 'hesk', who: 'mara', source: 'bracket' }]));
+        const pv = (viewer, nameKnown) => scene.npcPreview({ chatId: 'p2a-mut', id: 'hesk', viewer, nameKnown });
+        let p = await pv(undefined, 'chat');
+        assert.equal(p.viewer, 'mara'); assert.equal(p.concealment.shownAs, 'Zqxhesk');
+        p = await pv('bryn', 'chat');
+        assert.equal(p.viewer, 'bryn'); assert.equal(p.concealment.shownAs, 'the landlady', 'Bryn does not know the name');
+        p = await pv('nosuch', 'chat');
+        assert.equal(p.viewer, 'mara', 'unknown viewer falls back to V'); assert.equal(p.concealment.shownAs, 'Zqxhesk');
+        p = await pv('bryn', 'known');
+        assert.equal(p.concealment.shownAs, 'Zqxhesk', 'known override applies to the chosen viewer');
+        p = await pv('mara', 'unknown');
+        assert.equal(p.concealment.shownAs, 'the landlady', 'unknown override applies to V');
+    } finally {
+        globalThis.fetch = origFetch;
+    }
+});
+
+test('P2a mutant follow-up: Cast pane saves authored knows on rows, chat edit shows knows-only rows, editor shows selfKnows and the knows column', async () => {
+    setSelf('mara');
+    const heskRec = person({ id: 'hesk', name: 'Hesk', unknownAs: 'the landlady', relations: { mara: { attitude: 'warm' }, bryn: { knows: 'met' } } });
+    const f = formFromRecord(heskRec);
+    assert.equal(f.relations.find(r => r.who === 'bryn')?.knows, 'met');
+    f.relations = [{ who: 'bryn', attitude: '', reason: '', bond: '', knows: 'named' }, { who: 'tom', attitude: '', reason: '', bond: '', knows: 'met' }];
+    const { recordFromForm } = await import('../../plugin/ui/castdata.mjs');
+    const rec = recordFromForm(f);
+    assert.equal(rec.relations.bryn.knows, 'named', 'row knows saved');
+    assert.equal(rec.relations.tom.knows, 'met', 'knows-only row saved');
+
+    const heskPlay = { id: 'hesk', name: 'Hesk', record: heskRec, relations: { mara: { knows: { state: 'met' } }, nell: { knows: { state: 'met', at: 3, by: 'memory' } } }, stamps: [] };
+    const maraPlay = { id: 'mara', name: 'Mara', record: person({ id: 'mara', name: 'Mara' }), relations: {}, stamps: [] };
+    const pf = formFromPlay(heskPlay, { selfPlay: maraPlay });
+    assert.equal(pf.relations.find(r => r.who === 'nell')?.knows, 'met', 'chat overlay keeps a knows-only row');
+
+    const doc = makeDoc(); globalThis.document = doc;
+    const brynPlay = { id: 'bryn', name: 'Bryn', record: person({ id: 'bryn', name: 'Bryn' }), relations: {}, stamps: [] };
+    const panel = castPanel(doc, {
+        load: async () => ({ world: 'riverton', npcs: [
+            { id: 'hesk', name: 'Hesk', ok: true, record: heskRec, schedule: [] },
+            { id: 'mara', name: 'Mara', ok: true, record: maraPlay.record, schedule: [] },
+            { id: 'bryn', name: 'Bryn', ok: true, record: brynPlay.record, schedule: [] },
+        ] }),
+        outline: async () => null,
+        play: () => [heskPlay, maraPlay, brynPlay],
+        placeName: a => a,
+        preview: async () => ({ ok: true }),
+    });
+    await panel.refresh();
+    panel.selectId('hesk', 'state');
+    panel.el.querySelectorAll('.cast-edit')[0].click();
+    assert.equal(panel.el.querySelectorAll('.cf-self-knows').length, 1, 'selfKnows select shown for another person');
+    const opts = [...panel.el.querySelectorAll('.cf-relations-knows option')].map(o => o.getAttribute('value')).join();
+    assert.equal(opts, ',unmet,met,named', 'relation knows column');
+    panel.el.querySelectorAll('.cast-cancel')[0]?.click();
+    panel.selectId('mara', 'state');
+    panel.el.querySelectorAll('.cast-edit')[0].click();
+    assert.equal(panel.el.querySelectorAll('.cf-self-knows').length, 0, 'no selfKnows when editing V themself');
 });
