@@ -788,6 +788,9 @@ export function castPanel(doc, io) {
         knowsSel.value = f.knows || 'unmet'; knowsSel.addEventListener('change', () => { f.knows = knowsSel.value; check(); });
         const selfKnowsSel = $('select', { class: 'pf-input cf-self-knows' }, ...Object.entries(REL_SHOWN).map(([v, t]) => $('option', { value: v }, t)));
         selfKnowsSel.value = f.selfKnows || 'unmet'; selfKnowsSel.addEventListener('change', () => { f.selfKnows = selfKnowsSel.value; check(); });
+        // P2a R1 (Ast): file-edit mode can set this person's starting knows toward V (relations[V].knows).
+        const playerKnowsSel = $('select', { class: 'pf-input cf-player-knows' }, ...['', 'unmet', 'met', 'named'].map(v => $('option', { value: v }, v || '(knows)')));
+        playerKnowsSel.value = ['unmet', 'met', 'named'].includes(f.playerKnows) ? f.playerKnows : ''; playerKnowsSel.addEventListener('change', () => { f.playerKnows = playerKnowsSel.value; check(); });
         const castList = () => $('datalist', { id: 'cf-cast-people' }, ...rows.filter(x => x.id).map(x => $('option', { value: x.id }, x.name)));
         const dsel = $('select', { class: 'pf-input' }, $('option', { value: '' }, 'unknown'), ...DISPOSITIONS.map(d => $('option', { value: d }, d)));
         dsel.value = f.disposition; dsel.addEventListener('change', () => { f.disposition = dsel.value; check(); });
@@ -820,7 +823,7 @@ export function castPanel(doc, io) {
         // P1c: the fields toward V are named after V, and hidden with no V (no chat, or no Play-as pick): they are V's row.
         const selfL = selfFieldLabels(chatMode, id => rows.find(r => r.id === id)?.name);
         if (shows('profile')) form.append(...kept(section('relations', 'Relations', (chatMode ? 'This chat as it stands. An attitude you change is stamped as a dramatic change (it lands as chosen); clearing one or a bond cannot be stamped. Setting an attitude marks them as having met.' : selfL ? 'Toward ' + selfL.name + ' is fed while they are here; bonds are fed when they are the focus of a deep question.' : 'Bonds are fed when they are the focus of a deep question.') + (selfL ? '' : ' Pick who you play in a chat to set how they feel toward your character.')),
-            ...(selfL ? [fieldRow('disposition', selfL.disposition, dsel), fieldRow('reason', selfL.reason, text('reason')), fieldRow('playerBond', selfL.bond, text('playerBond'))] : []),
+            ...(selfL ? [fieldRow('disposition', selfL.disposition, dsel), fieldRow('reason', selfL.reason, text('reason')), fieldRow('playerBond', selfL.bond, text('playerBond')), ...(!chatMode ? [fieldRow('playerKnows', 'Knows ' + selfL.name, playerKnowsSel)] : [])] : []),
             labelled('relations', 'Others', $('div', {}, rowList('relations', [{ k: 'who', ph: 'who (a cast id, or a name)', list: 'cf-cast-people', title: 'A cast id is named only as the player knows them. A plain name is fed as written.' }, { k: 'attitude', kind: 'select', options: ['', ...DISPOSITIONS], blank: '(attitude)' }, { k: 'reason', ph: 'because' }, { k: 'bond', ph: 'bond (late husband…)' }, { k: 'knows', kind: 'select', options: ['', 'unmet', 'met', 'named'], blank: '(knows)' }], { who: '', attitude: '', reason: '', bond: '', knows: '' }, 'Add relation'), warnEl('relations.warn'), castList())), ...(chatMode ? [fieldRow('knows', 'Knows you', knowsSel), ...(selfL && f.id !== selfOf() ? [fieldRow('selfKnows', `${selfL.name} knows them`, selfKnowsSel)] : [])] : []),
             section('secrets', 'Secrets', 'The truth is fed only when they are the focus of a deep question.'),
             labelled('secrets', 'Secrets', rowList('secrets', [{ k: 'text', ph: 'the truth' }, { k: 'cover', ph: 'what they say instead' }], { id: '', text: '', cover: '' }, 'Add secret')),
