@@ -605,7 +605,7 @@
     if (!(await cw.locator('.castform .cf-relationsrow').count())) await cw.locator('.castform .cf-addrelations').click();
     const p2aEdit = await cw.evaluate(() => ({
         knowsCol: [...document.querySelectorAll('.castform .cf-relations-knows option')].map(o => o.value).join(),
-        selfKnows: document.querySelectorAll('.castform .cf-selfknows').length,
+        selfKnows: document.querySelectorAll('.castform .cf-self-knows').length,
     }));
     check('P2a: Cast editor has relation knows select (unmet, met, named) and selfKnows select', p2aEdit.knowsCol === ',unmet,met,named' && p2aEdit.selfKnows === 1, JSON.stringify(p2aEdit));
     await cw.locator('.castform .cast-cancel').click(); await cw.waitForTimeout(300);
