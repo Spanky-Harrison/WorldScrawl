@@ -515,3 +515,104 @@ test('P2a mutant follow-up: Cast pane saves authored knows on rows, chat edit sh
     panel.el.querySelectorAll('.cast-edit')[0].click();
     assert.equal(panel.el.querySelectorAll('.cf-self-knows').length, 0, 'no selfKnows when editing V themself');
 });
+
+// ---- P2a R1 (Ast): room listeners learn a spoken name only for someone who is here
+test('P2a R1: a room listener is not credited with an absent person\'s name spoken by V, but is when that person is present', async () => {
+    const run = async (heskPlace, vKnows = true) => {
+        const d = tmpPath();
+        copytree(path.dirname(RIVERTON), d);
+        const all = place => [{ place, activity: 'x', from: '00:00', to: '23:59' }];
+        const cast = [
+            person({ id: 'mara', name: 'Mara', unknownAs: 'a young woman', schedule: all(TAVERN) }),
+            person({ id: 'hesk', name: 'Zqxhesk', unknownAs: 'the landlady', schedule: all(heskPlace) }),
+            person({ id: 'bryn', name: 'Bryn', unknownAs: 'a carter', schedule: all(TAVERN) }),
+        ];
+        for (const p of cast) write(path.join(d, 'riverton', 'cast', p.id + '.json'), JSON.stringify(p));
+        const sv = clientDir(d);
+        const origFetch = globalThis.fetch;
+        globalThis.fetch = async (url, opt = {}) => {
+            const u = String(url).replace(/^\/api\/plugins\/worldscrawl/, '');
+            const r = opt.method === 'POST' ? sv.post(u, opt.body ? JSON.parse(opt.body) : {}) : sv.get(u);
+            return { ok: r.status_code < 400, status: r.status_code, headers: { get: k => r.headers.get(k) }, json: async () => r.json() };
+        };
+        rememberWorlds(sv.get('/worlds').json());
+        const c = SillyTavern.getContext();
+        c.chatId = 'p2a-r1-' + heskPlace; c.getCurrentChatId = () => c.chatId; c.name1 = 'Mara';
+        c.chatMetadata = { worldscrawl_enabled: true };
+        c.saveChat = async () => {}; c.saveSettingsDebounced = () => {}; c.updateMessageBlock = () => {};
+        c.generateRaw = async () => '{"place":null,"people":[],"wait":null}';
+        ext.settings().flagNpcs = true;
+        try {
+            // V (Mara) already knows Zqxhesk; Bryn does not.
+            c.chat = [msg(false, 'Welcome.', {
+                worldscrawl_world: { id: 'riverton', name: 'Riverton' },
+                worldscrawl_location: { mara: TAVERN },
+                worldscrawl_time: { day: 1, elapsed: 10 * 3600 },
+                [NPC.NPC_KEY]: [{ v: 2, type: 'ws_control', control: 'mara', swipe: null }, ...(vKnows ? [{ v: 2, type: 'npc_name', id: 'hesk', who: 'mara', source: 'bracket', swipe: 0 }] : [])],
+            })];
+            c.chat.push(msg(true, 'I look around.'));
+            c.chat.push(msg(false, vKnows ? 'The carter drinks quietly.' : 'Zqxhesk is mentioned by the carter.'));
+            c.chat.push(msg(true, 'I tell the carter, "Zqxhesk owes me silver."'));
+            const i = c.chat.push(msg(false, 'The carter raises an eyebrow.')) - 1;
+            await onReplyForFlags(i);
+            const s = NPC.framesOf(c.chat, i, scene.castPack().npcs).at(-1);
+            const stamps = (c.chat[i].extra?.[NPC.NPC_KEY] ?? []).filter(x => x.type === 'npc_name' && x.id === 'hesk');
+            return { bryn: N.knows(s.get('hesk'), 'bryn', [...s.values()]).known, mara: N.knows(s.get('hesk'), 'mara', [...s.values()]).known, brynStamps: stamps.filter(x => x.who === 'bryn').length };
+        } finally {
+            globalThis.fetch = origFetch;
+        }
+    };
+    const absent = await run(SQUARE);
+    assert.equal(absent.mara, true, 'V still knows Zqxhesk');
+    assert.equal(absent.bryn, false, 'Bryn did not get Zqxhesk bound to a face while Zqxhesk was away');
+    assert.equal(absent.brynStamps, 0, 'no npc_name stamp for Bryn on absent Zqxhesk');
+    // V does not know the absent Zqxhesk yet: V still learns it from V's own line, the listener still does not.
+    const vNew = await run(SQUARE, false);
+    assert.equal(vNew.mara, true, 'V learns an absent person\'s name from V\'s own line');
+    assert.equal(vNew.bryn, false, 'Bryn still not credited with the absent Zqxhesk');
+    const here = await run(TAVERN);
+    assert.equal(here.bryn, true, 'Bryn heard the quoted name when Zqxhesk was in the room');
+    assert.equal(here.brynStamps, 1, 'one npc_name stamp for Bryn on present Zqxhesk');
+});
+
+// ---- P2a R1 (Ast): file-edit mode shows the starting knows toward V
+test('P2a R1: Cast file-edit form (Save as new) shows the playerKnows select toward V and saves it to relations[V].knows', async () => {
+    setSelf('mara');
+    const heskRec = person({ id: 'hesk', name: 'Hesk', unknownAs: 'the landlady', relations: { mara: { attitude: 'friendly', knows: 'met' } } });
+    const doc = makeDoc(); globalThis.document = doc;
+    const saved = [];
+    const panel = castPanel(doc, {
+        load: async () => ({ world: 'riverton', npcs: [
+            { ...heskRec, ok: true },
+            { ...person({ id: 'mara', name: 'Mara' }), ok: true },
+        ] }),
+        outline: async () => null,
+        play: () => null,
+        placeName: a => a,
+        preview: async () => ({ ok: true }),
+        save: async npc => { saved.push(npc); return { ok: true }; },
+    });
+    await panel.refresh();
+    const q = sel => panel.el.querySelectorAll(sel);
+    panel.selectId('hesk', 'resolved');
+    q('.cast-saveas')[0].click();
+    assert.equal(q('.castform')[0].getAttribute('data-mode'), 'saveas');
+    const sel = q('.castform .cf-player-knows');
+    assert.equal(sel.length, 1, 'file-edit form shows the playerKnows select while a chat has V set');
+    assert.equal([...sel[0].querySelectorAll('option')].map(o => o.getAttribute('value')).join(), ',unmet,met,named');
+    assert.equal(sel[0].value, 'met', 'seeded from relations[V].knows');
+    sel[0].value = 'named'; sel[0].dispatchEvent({ type: 'change' });
+    const idIn = q('.castform [data-field="id"] input')[0];
+    if (idIn) { idIn.value = 'hesk-copy'; idIn.dispatchEvent({ type: 'input' }); }
+    q('.castform .cast-save')[0].click();
+    q('.castform .cast-confirm')[0]?.click();
+    await new Promise(res => setTimeout(res, 40));
+    assert.equal(saved.length, 1, 'saved');
+    assert.equal(saved[0].relations?.mara?.knows, 'named', 'playerKnows written to relations[V].knows');
+    assert.equal(saved[0].relations?.mara?.attitude, 'friendly', 'other fields toward V kept');
+    // Chat-edit mode keeps its own runtime knows selects and does not add the file one.
+    panel.selectId('hesk', 'state');
+    q('.cast-edit')[0].click();
+    assert.equal(q('.castform .cf-player-knows').length, 0, 'no file playerKnows select in chat-edit mode');
+    setSelf(null);
+});
