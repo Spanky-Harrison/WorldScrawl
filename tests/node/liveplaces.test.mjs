@@ -28,7 +28,7 @@ const savedFetch = globalThis.fetch;
 function response(status, body) {
     return { ok: status < 400, status, headers: { get: () => null }, json: async () => body };
 }
-globalThis.fetch = async (url, opts = {}) => {
+const fakeFetch = globalThis.fetch = async (url, opts = {}) => {
     if (mode === 'throw') throw new Error('down');
     if (mode === 'status') return response(500, { detail: 'no' });
     if (mode === 'shapeless') return response(200, { ok: true });
@@ -128,3 +128,28 @@ test('a rename patch keeps Hesk pouring at 18:00; a failed refresh does not inve
         mode = 'live';
     }
 });
+
+// P1c: "Play as my persona" reloads the cast (rememberWorlds) and then picks the new card. A chat with an active map patch has a
+// live-places pack; it must never keep serving the cast it was built from.
+test('P1c: a reloaded cast is never hidden behind a stale live-places pack (castPack serves the new cast; the next refresh rebuilds it)', async () => {
+    const { castPack } = await import('../../extension/scene.mjs');
+    const worldOf = npcs => ({ default: 'riverton', worlds: [{ id: 'riverton', name: 'Riverton', cast: npcs, places: [...basePlaces.addresses], subs: basePlaces.subs, regions: basePlaces.regions, elsewhere: basePlaces.elsewhere, place_names: basePlaces.names, place_labels: basePlaces.labels, start_date: { year: 1247, month: 'April', day: 12, time: '08:00' } }] });
+    try {
+        globalThis.fetch = fakeFetch; mode = 'live';
+        rememberWorlds(worldOf(loaded.npcs));
+        ctx().chat = pickPc(chatWith(patch('p1c-live')));
+        ctx().chatMetadata = { worldscrawl_enabled: true };
+        await ext.refreshLivePlaces();
+        assert.equal(castPack().labels[BAR], 'Uncommon Room', 'the live pack is in use');
+        const wren = { ok: true, id: 'wren', name: 'Wren', playable: true };
+        rememberWorlds(worldOf([...loaded.npcs, wren]));
+        assert.ok(castPack().npcs.some(n => n.id === 'wren'), 'the new cast at once, not the live pack built from the old one');
+        await ext.refreshLivePlaces();
+        assert.ok(castPack().npcs.some(n => n.id === 'wren'), 'the rebuilt live pack has the new cast');
+        assert.equal(castPack().labels[BAR], 'Uncommon Room', 'and is the live pack again');
+    } finally {
+        globalThis.fetch = savedFetch;
+        mode = 'live';
+    }
+});
+
