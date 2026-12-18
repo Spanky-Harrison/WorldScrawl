@@ -4,12 +4,14 @@ import { garmentList } from './outfitdata.mjs';
 import { render as P, nameIn, normName, text as Text } from './shared.mjs';
 import { FOUND_KEY, NPC_KEY, NPC_WARN_KEY } from './npc.mjs';
 import { judgeRewrite } from './arearewrite.mjs';
-import { vPositionOf } from './control.mjs';
+import { viewpointAt, vPositionOf } from './control.mjs';
+import { positionOf } from './actors.mjs';
 import { turnStartOf } from './generations.mjs';
 import { DOOR_OPEN_RE } from './looking.mjs';
 
 export const TRACKER_SOURCE = 'tracker';
 const FLAG_KEY = 'worldscrawl_flag';
+const MOVE_KEY = 'worldscrawl_move';
 const PATCH_KEY = 'worldscrawl_patches';
 const WAIT_KEY = 'worldscrawl_wait';
 const WAITCARD_KEY = 'worldscrawl_waitcard';
@@ -126,7 +128,15 @@ export function transientOnly(note) {
  *  Counts a player move on the player line, ws_move in tools mode, and an automatic reply that tells an expiry. */
 export function movedThisTurn(chat, at) {
     const start = turnStartOf(chat, at);
-    const before = vPositionOf(chat, start - 1)?.address ?? null, now = vPositionOf(chat, at)?.address ?? null;
+    const vBefore = viewpointAt(chat, start - 1), vNow = viewpointAt(chat, at);
+    const now = vPositionOf(chat, at)?.address ?? null;
+    // P2b: hopping to a character in another room is not a move by that character; only an explicit move or later position change counts.
+    if (vBefore !== vNow) {
+        if (chat[start]?.extra?.[MOVE_KEY]?.to) return true;
+        const atStart = positionOf(chat, start, vNow)?.address ?? null;
+        return !!atStart && !!now && atStart !== now;
+    }
+    const before = vPositionOf(chat, start - 1)?.address ?? null;
     return !!before && !!now && before !== now;
 }
 /** Why the tracker's place item is dropped before it becomes a card, or '' to keep it. */

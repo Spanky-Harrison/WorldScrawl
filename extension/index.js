@@ -13,7 +13,7 @@ import { addCallNote, markCall, narratorNote } from './calllog.mjs';
 import { EXPIRY_LINE_KEY, genEnded, genError, genReceived, genStarted, genStopped, hostIndex, onGenFailure, setGroupBusy, turnPlayerIndex, whenIdle } from './generations.mjs';
 import { render as P, setPrompts, hasPrompts, offReason, slug } from './shared.mjs';
 import { LOC_KEY, placeStamp } from './actors.mjs';
-import { noPickReason, viewpointNow } from './control.mjs';
+import { applyHop, clearPendingHop, noPickReason, pendingHop, viewpointNow, vPositionOf } from './control.mjs';
 import { exportRecord, freeId, nameIn, normName, resolveSchedulePlace } from './shared.mjs';
 import { NPC_KEY, FOUND_KEY, SUGGEST_AFTER, declinesInScene, focusRules, followersAt, framesOf, absentAt, npcAt, npcPlayState, npcSlices, npcWhy, narratorView, unsavedPeople, whoAt, presentAt, readBack, readRememberAnswer, recordDiff, npcTiers, askedLoreNames, takeNameFlags, takeFoundFlags, judgeFound, foundEditOk, offMapReport, scheduleAt, stampSummary, takeNpcTags, NPC_FLAG_KEY, flaggedPeople, sceneStartOf, takeNpcFlags, takeLoreFlags, loreFor, addLoreRequest, activeLore, loreRequests, LORE_KEY } from './npc.mjs';
 import { WHICH_PREFIX, addNotice, bracketIntent, helpText, noticeMes, parseBracket, unbracket } from './brackets.mjs';
@@ -24,14 +24,14 @@ import { askValid, isOwnStop, noteCall } from './dig.mjs';
 import { flagMessage, onReplyForFlags, onStorySwipe, stopTrackerWait, syncSwipeExtra, trackerSettled } from './discovery.mjs';
 import { api, barAction, currentLocation, doorAction, ensurePrompts, getStoredLocation, stampHistory, storedStamp } from './doors.mjs';
 import { applyNudge, applyTools, chatKey, describe, ensureStartStamp, excerptOf, expiredNotice, expiryNarrated, expiryNarrationLine, expiryOptions, expiryPickPrompt, postExpiredNotice } from './expiry.mjs';
-import { START_MARKER, exitsCache, exitsText, fetchLocationCached, primeCache, renderAllExits, renderStartButton, warmRooms } from './footer.mjs';
+import { START_MARKER, exitsCache, exitsText, fetchLocationCached, primeCache, renderAllExits, renderPlayAsBar, renderStartButton, warmRooms } from './footer.mjs';
 import { DIG_FAILED_NOTICE, parseIntent } from './looking.mjs';
 import { mapState, openMapChannel, openMapWindow } from './mapwindow.mjs';
 import { ELSEWHERE, chatAddresses, discoveredPlaces, displayName, doorFetched, doorInfo, engineMove, engineTravel, goAction, matchCandidates, moveNote, narrate, partyText, pickKey, stamp, stoodInAddresses, syncDoors } from './movement.mjs';
 import { revealsDestination } from './shared.mjs';
 import { mapCtx } from './patches.mjs';
 import { placeExpiryTurn } from './placerevert.mjs';
-import { applyFacts, applyFound, castPack, clearPlayMemo, learnNameOn, offerRemember, personExpiryTurn, prepareNpcs, runFind, setRelOn } from './scene.mjs';
+import { applyFacts, applyFound, castPack, clearPlayMemo, hopTargetPlace, learnNameOn, offerRemember, personExpiryTurn, prepareNpcs, runFind, setRelOn } from './scene.mjs';
 import { addSettingsPanel } from './settings.mjs';
 import { planWait, renderPatchCards, stampWait, waitNote } from './waits.mjs';
 export { loadCalendar, placeWeatherNow, clockAt, chatElapsed, gameDate, effectiveWorld, worldName, chatWorld, worldSeed, chatChanges, firstSentence } from './clock.mjs';
@@ -418,6 +418,25 @@ globalThis.worldscrawlInterceptor = async function (_chat, _size, abort, type) {
         // notice, system line or /hide'd line after it does not hide them. None in a group's later members.
         const turnAt = !type || type === 'normal' ? turnPlayerIndex(chat) : -1;
         const turn = turnAt >= 0 ? chat[turnAt] : null;
+        // P2b: apply a pending character hop on this user message before intent/movement/NPC prep/facts run,
+        // so the entire turn runs from the new protagonist's viewpoint and location.
+        if (turn && !turn.extra?.worldscrawl_engine && parseBracket(turn.mes)?.verb !== 'help') {
+            const hk = String(c.getCurrentChatId?.() ?? c.chatId ?? '');
+            const hopId = pendingHop(hk);
+            if (hopId) {
+                clearPendingHop(hk);
+                const oldPlace = vPositionOf(chat, turnAt - 1)?.address || (await currentLocation().catch(() => null))?.address || '';
+                await loadCalendar().catch(() => {});
+                const newPlace = hopTargetPlace(chat, turnAt - 1, hopId, oldPlace);
+                const hr = applyHop(chat, turnAt, hopId, castPack()?.npcs ?? [], { oldPlace, newPlace });
+                if (hr.ok) {
+                    c.updateMessageBlock?.(turnAt, turn);
+                    await c.saveChat?.();
+                    broadcastMapState();
+                }
+                renderPlayAsBar();
+            }
+        }
         const fresh = turn && !turn.extra?.worldscrawl_engine && !turn.extra?.worldscrawl_intent_checked;
         const bracket = fresh ? parseBracket(turn.mes) : null;
         // 5D: a free-text wait to a time this world's day can't have ("I wait until 11 pm" on a 20-hour day, "until 25:00")
@@ -975,7 +994,7 @@ const openCarriers = new WeakSet();
     } catch { /* no toastr */ }
     if (eventTypes.MESSAGE_RECEIVED) eventSource.on(eventTypes.MESSAGE_RECEIVED, id => { stampExpiryReply(Number(id)).catch(e => console.error('[WorldScrawl] expiry stamp', e)); });
     if (eventTypes.MESSAGE_RECEIVED) eventSource.on(eventTypes.MESSAGE_RECEIVED, id => { onReplyForFlags(Number(id)).catch(e => console.error('[WorldScrawl] flag', e)); });
-    eventSource.on(eventTypes.CHAT_CHANGED, async () => { pendingLocation = null; expiryPending = null; clearPlayMemo(); snapCarriers(); await applyChatState(); });
+    eventSource.on(eventTypes.CHAT_CHANGED, async () => { pendingLocation = null; expiryPending = null; clearPendingHop(null); clearPlayMemo(); snapCarriers(); await applyChatState(); });
     if (eventTypes.MESSAGE_DELETED) eventSource.on(eventTypes.MESSAGE_DELETED, () => { onMessagesDeleted().catch(e => console.error('[WorldScrawl] delete check', e)); });
     eventSource.on(eventTypes.MESSAGE_SWIPED, id => { if (Number(id) === 0 && isOn()) ensureStartStamp().then(() => setTimeout(renderAllExits, 0)); });
     eventSource.on(eventTypes.MESSAGE_SWIPED, id => { onStorySwipe(Number(id)).catch(e => console.error('[WorldScrawl] tracker swipe', e)); });
