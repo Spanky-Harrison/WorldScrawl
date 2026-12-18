@@ -142,7 +142,7 @@ export function formFromRecord(rec = null) {
         body: s(app.notes),
         worn: (Array.isArray(outfit.worn) ? outfit.worn : []).map(itemRow), carried: (Array.isArray(outfit.carried) ? outfit.carried : []).map(itemRow), outfit: s(outfit.note),
         manner: s(per.manner), speech: s(per.speech), says: s(per.says), wants: s(per.wants),
-        disposition: s(player.attitude), reason: s(player.reason), playerBond: s(player.bond),
+        disposition: s(player.attitude), reason: s(player.reason), playerBond: s(player.bond), playerKnows: typeof player.knows === 'string' && REL_STATES.includes(player.knows) ? player.knows : '',
         relations: Object.entries(rel).filter(([who]) => who !== SELF).map(([who, r]) => ({ who, attitude: s(r?.attitude), reason: s(r?.reason), bond: s(r?.bond), knows: typeof r?.knows === 'string' && REL_STATES.includes(r.knows) ? r.knows : '' })),
         secrets: (Array.isArray(raw.secrets) ? raw.secrets : []).map(x => ({ id: s(x?.id), text: s(x?.text), cover: s(x?.cover) })),
         facts: (Array.isArray(raw.facts) ? raw.facts : []).map(x => (typeof x === 'string' ? { text: x.trim(), core: false } : { text: s(x?.text), core: x?.core === true })),
@@ -270,7 +270,7 @@ export function recordFromForm(f, ctx = {}) {
     for (const k of ['manner', 'speech', 'says', 'wants']) if (s(f[k])) per[k] = s(f[k]);
     if (Object.keys(per).length) out.personality = per;
     const rel = {};
-    const player = { ...(s(f.disposition) ? { attitude: s(f.disposition) } : {}), ...(s(f.disposition) && s(f.reason) ? { reason: s(f.reason) } : {}), ...(s(f.playerBond) ? { bond: s(f.playerBond) } : {}) };
+    const player = { ...(s(f.disposition) ? { attitude: s(f.disposition) } : {}), ...(s(f.disposition) && s(f.reason) ? { reason: s(f.reason) } : {}), ...(s(f.playerBond) ? { bond: s(f.playerBond) } : {}), ...(s(f.playerKnows) && REL_STATES.includes(s(f.playerKnows)) ? { knows: s(f.playerKnows) } : {}) };
     if (SELF && Object.keys(player).length) rel[SELF] = player;
     for (const r of f.relations ?? []) {
         if (!s(r.who)) continue;

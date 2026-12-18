@@ -707,7 +707,8 @@ async function trackReply(id, { attempt: first = 1, noTimeout = false } = {}) {
         // Every line of the scrap is engine text (the story and the player's line are not in it): masked as a whole.
         const v = viewpointAt(chat, id);
         const pc = v ? castRecName(castPack()?.npcs ?? [], v) : '';
-        const scrap = maskForModel(trackerScrap({ placeName: loc?.name || '', displayName: loc?.display_name || '', placeDescription: loc?.description || '', exits: exitsText(loc).replace(/^Exits: /, ''), time: date ? { part: date.part, time: date.time } : null, weather, peopleLines: trackerPeopleLines(people, pc || 'the player'), leftBehind: trackerLeftBehind(behind, pc || 'the player'), engineLines }));
+        const pcLabel = pc || String(ctx().name1 ?? '').trim() || 'You';
+        const scrap = maskForModel(trackerScrap({ placeName: loc?.name || '', displayName: loc?.display_name || '', placeDescription: loc?.description || '', exits: exitsText(loc).replace(/^Exits: /, ''), time: date ? { part: date.part, time: date.time } : null, weather, peopleLines: trackerPeopleLines(people, pcLabel), leftBehind: trackerLeftBehind(behind, pcLabel), engineLines }));
         const prompt = trackerPrompt({ scrap, player: playerLineBefore(chat, id), story: msg.mes ?? '', pc });
         let parsed = null;
         for (let attempt = first; attempt <= last; attempt++) {

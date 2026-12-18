@@ -2019,7 +2019,7 @@ export function tierPreview(person, { people = [], pc = 'the player', nameKnown 
     if (!person) return null;
     const known = nameKnown === 'known' ? true : nameKnown === 'unknown' ? false : null;
     const vId = typeof viewer === 'string' && viewer ? viewer : selfId();
-    const vOrig = vId ? people.find(q => q?.id === vId) ?? { id: vId, relations: {} } : null;
+    const vOrig = vId ? people.find(q => q?.id === vId) ?? null : null;
     const vCopy = vOrig && known != null ? {
         ...vOrig,
         relations: { ...(vOrig.relations ?? {}), [person.id]: { ...(vOrig.relations?.[person.id] ?? {}), knows: { state: known ? 'named' : 'met', at: null, by: 'preview' } } },
@@ -2027,6 +2027,7 @@ export function tierPreview(person, { people = [], pc = 'the player', nameKnown 
     const p = known == null ? person : {
         ...person,
         known: { known, reason: known ? 'known: previewed as known' : 'not known: previewed as not known' },
+        ...(!vOrig && vId ? { knownBy: { ...(person.knownBy ?? {}), [vId]: { state: known ? 'named' : 'met', at: null, by: 'preview' } } } : {}),
     };
     const everyone = [p, ...(vCopy && vCopy.id !== p.id ? [vCopy] : []), ...people.filter(q => q && q.id !== p.id && q.id !== vCopy?.id)];
     const pcLabel = (vCopy?.name && vId !== selfId()) ? vCopy.name : pc;
