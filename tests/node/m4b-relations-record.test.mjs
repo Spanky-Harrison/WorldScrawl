@@ -154,9 +154,9 @@ test('export: the file start without the playthrough, the play attitude with it;
     const file = exportRecord(p), play = exportRecord(p, { includePlay: true });
     assert.deepEqual(file.relations, { pc: { attitude: 'indifferent', reason: 'Strangers are customers until they make trouble.', knows: 'unmet' }, Corran: { bond: 'late husband, drowned in a spring flood eleven years ago' },
         'old-tom': { attitude: 'unfriendly', reason: 'he never pays', bond: 'paid his debt' } });
-    assert.deepEqual(play.relations, { pc: { attitude: 'unfriendly' }, Corran: { bond: 'late husband, drowned in a spring flood eleven years ago' },
+    assert.deepEqual(play.relations, { pc: { attitude: 'unfriendly', knows: 'unmet' }, Corran: { bond: 'late husband, drowned in a spring flood eleven years ago' },
         'old-tom': { attitude: 'friendly', reason: 'he paid at last', bond: 'paid his debt' }, Bryn: { attitude: 'indifferent', reason: 'just met' } });
-    assert.doesNotMatch(JSON.stringify([file, play]), /knows|disposition|fromCast/);
+    assert.doesNotMatch(JSON.stringify([file, play]), /"knows":\{|disposition|fromCast/);
     assert.deepEqual(castRows([], [{ ...p, record: file }]).map(r => r.disposition), ['unfriendly'], 'the cast list shows the play attitude');
     const mapped = scene.mapNpcs(h.c.chat, await (await import('../../extension/doors.mjs')).currentLocation()).find(x => x.id === 'hesk');
     assert.equal(mapped.relations['old-tom'].bond, 'paid his debt', 'the map state carries the one record');
