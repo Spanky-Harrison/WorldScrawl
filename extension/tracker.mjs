@@ -60,8 +60,8 @@ function placeTitle(placeName, displayName) {
     return display || name || 'here';
 }
 /** One line per person: every field the tracker may write for someone who is here. */
-export function trackerPeopleLines(people, pc = 'the player') {
-    const pcName = bare(pc) || 'the player';
+export function trackerPeopleLines(people, pc = 'You') {
+    const pcName = bare(pc) || 'You';
     const lines = (people ?? []).map(p => {
         if (!p?.id && !p?.name) return '';
         const dispo = bare(p.disposition);
@@ -79,8 +79,8 @@ export function trackerPeopleLines(people, pc = 'the player') {
 }
 /** 4-NF: the people just left behind (scene.mjs leftBehind), one "name [handle]. Looks: …" line each, in the people-here
  *  form. '' when there are none (the scrap then has no such section). */
-export function trackerLeftBehind(rows, pc = 'the player') {
-    const pcName = bare(pc) || 'the player';
+export function trackerLeftBehind(rows, pc = 'You') {
+    const pcName = bare(pc) || 'You';
     const list = (rows ?? []).filter(p => p?.id || p?.name);
     if (!list.length) return '';
     const lines = list.map(p => P('npc.tracker_left_person', { name: p.name || p.id, handle: p.id || p.name, unnamed: p.nameKnown === false && bare(p.unknownAs) ? ` ${P('npc.tracker_unnamed', { pc: pcName })}` : '', looks: textOf(p.looks) })); // name-ok: leftBehind gives the shown name and handle
@@ -107,7 +107,7 @@ export const trackerSys = () => P('npc.tracker_system');
  * is labelled "Mara (player)" and the people rule says Mara is listed as You; with no pick, "Player" and the player's own
  * character gets no item, as before.
  */
-export const trackerPrompt = ({ scrap, player, story, pc = '' }) => P('npc.tracker', { scrap, pc: bare(pc) || 'the player', speaker: pc ? P('npc.tracker_who', { pc }) : P('npc.tracker_who_none'), controls: pc ? P('npc.tracker_controls', { pc }) : P('npc.tracker_no_pc'), said: clip(player, 1500), story: clip(story, 2000), fact_rules: P('npc.fact_rules'), memory_rules: P('npc.memory_rules'), garments: garmentList() });
+export const trackerPrompt = ({ scrap, player, story, pc = '' }) => P('npc.tracker', { scrap, pc: bare(pc) || 'You', speaker: pc ? P('npc.tracker_who', { pc }) : P('npc.tracker_who_none'), controls: pc ? P('npc.tracker_controls', { pc }) : P('npc.tracker_no_pc'), said: clip(player, 1500), story: clip(story, 2000), fact_rules: P('npc.fact_rules'), memory_rules: P('npc.memory_rules'), garments: garmentList() });
 
 /** A why that only restates that something was updated ("door status updated", "changed"). */
 const STATUS_WHY_RE = /^(?:[\w-]+\s+){0,2}(?:status|state)?\s*(?:updated|changed)\.?$/i;
