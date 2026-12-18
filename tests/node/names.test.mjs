@@ -89,7 +89,7 @@ const nameItem = (id, name = CANARY) => () => JSON.stringify({ place: null, peop
 
 // ---- The portal itself.
 const P = { id: 'hesk', name: 'Hesk', aliases: ['Hessy'], unknownAs: 'the landlady', relations: {} };
-const named = { ...P, relations: { pc: { knows: { state: 'named', at: 1, by: 'name bracket' } } } };
+const named = { ...P, knownBy: { pc: { state: 'named', at: 1, by: 'name bracket' } } };
 
 test('portal: knows and shownName read the rel record; no unknownAs counts as known', () => {
     SillyTavern.getContext().chat = pickPc([{ is_user: false, mes: 'Evening.', extra: {} }]); // P1b-2: knowledge is the controlled character's ('pc')
@@ -279,7 +279,7 @@ test('canary inbound N1: off the map and not found, the player says the name the
     assert.deepEqual([s?.id, s?.source, s?.override, more.length], ['hesk', 'player line', undefined, 0], JSON.stringify(callNotes(c.chat[id])));
     assert.equal(known(c), true);
     assert.match(stampSummary(s, CANARY), new RegExp(`learned ${CANARY}'s name$`));
-    assert.equal(npcAt(c.chat, id, scene.castPack().npcs, 'hesk').relations.pc.knows.by, 'said by the player');
+    assert.equal(npcAt(c.chat, id, scene.castPack().npcs, 'hesk').knownBy.pc.by, 'said by the player');
     say(c, 'I wait for her.');
     const f = await facts(blocks);
     assert.match(f, new RegExp(`${CANARY}: asleep, elsewhere`), 'the narrator now gets her name, still elsewhere');
@@ -348,7 +348,7 @@ test('canary inbound P1: present, the player says the name the narrator wrote: l
     const [s, ...more] = nameStamps(c.chat[id]);
     assert.deepEqual([s?.id, s?.source, s?.override, more.length], ['hesk', 'player line', undefined, 0], JSON.stringify(callNotes(c.chat[id])));
     assert.equal(known(c), true);
-    assert.equal(npcAt(c.chat, id, scene.castPack().npcs, 'hesk').relations.pc.knows.by, 'said by the player');
+    assert.equal(npcAt(c.chat, id, scene.castPack().npcs, 'hesk').knownBy.pc.by, 'said by the player');
     assert.ok(calls.some(x => isTrackerCall(x)), 'the tracker still ran (and named no one)');
     say(c, 'I order an ale.');
     assert.match(await facts(blocks), new RegExp(`^${CANARY}:`, 'm'), 'the narrator now gets her name (R5 N4: no handle)');

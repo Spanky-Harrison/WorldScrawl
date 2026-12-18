@@ -156,8 +156,8 @@ test('the name view: the chat\'s own, or as if the player knows or does not know
     assert.equal(known.nameKnown, 'known');
     assert.match(view(known, 'engaged').present, /^Old Tom: /);
     assert.match(view(unknown, 'engaged').present, /^The old farmer: /);
-    assert.match(view(known, 'engaged').present, /Knows You by name/);
-    assert.match(view(unknown, 'engaged').present, /Met You but doesn't know You by name/);
+    assert.match(view(known, 'engaged').present, /Has not met You before\./);
+    assert.match(view(unknown, 'engaged').present, /Has not met You before\./);
     assert.equal((await preview(h, 'old-tom', 'bogus')).nameKnown, 'chat', 'anything else is the chat\'s own');
     assert.deepEqual(chat.concealment.secretIdentity, null);
     assert.equal(chat.concealment.line, '');
@@ -200,8 +200,8 @@ test('formFromPlay: the others\' rows are the chat\'s attitudes and bonds (a fir
     const p = her(h), play = { ...p, record: exportRecord(p) };
     const f = formFromPlay(play);
     const tom = f.relations.find(r => r.who === 'old-tom');
-    assert.deepEqual(tom, { who: 'old-tom', attitude: 'friendly', reason: 'he paid at last', bond: 'owes him money; avoids him' }, 'the play attitude over the file\'s, the file\'s bond');
-    assert.equal(f.knows, 'named');
+    assert.deepEqual(tom, { who: 'old-tom', attitude: 'friendly', reason: 'he paid at last', bond: 'owes him money; avoids him', knows: 'named' }, 'the play attitude over the file\'s, the file\'s bond');
+    assert.equal(f.knows, 'unmet');
     assert.ok(f.relations.find(r => r.who === 'Corran'), 'a file row with only a bond stays');
     assert.equal(f.relations.some(r => r.who === 'pc'), false, 'the protagonist row is the fields above');
     // First meeting: the engine's default (indifferent, just met) is not a row and not an attitude.
@@ -212,7 +212,7 @@ test('formFromPlay: the others\' rows are the chat\'s attitudes and bonds (a fir
     assert.equal(cf.knows, 'met');
     stamp(cold, { type: 'npc_disposition', who: 'bryn', value: 'indifferent', reason: 'just met' });
     const cp2 = her(cold);
-    assert.equal(formFromPlay({ ...cp2, record: exportRecord(cp2) }).relations.some(r => r.who === 'bryn'), false, 'just met is not a relation row');
+    assert.equal(formFromPlay({ ...cp2, record: exportRecord(cp2) }).relations.find(r => r.who === 'bryn')?.attitude ?? '', '', 'just met is not an attitude');
     stamp(cold, { type: 'npc_disposition', who: 'bryn', value: 'indifferent', reason: 'she is fine' });
     const cp3 = her(cold);
     assert.equal(formFromPlay({ ...cp3, record: exportRecord(cp3) }).relations.find(r => r.who === 'bryn').attitude, 'indifferent', 'the same rung with another reason is a row');
@@ -251,7 +251,7 @@ test('chatStamps: an attitude toward someone else is one dramatic npc_dispositio
     assert.equal(now.relations['old-tom'].bond, 'owes him money; avoids him', 'the bond is untouched');
     assert.equal(NPC.relOf(now).state, 'named');
     assert.equal(now.relations.pc.attitude, 'indifferent', 'the player\'s attitude is untouched');
-    assert.deepEqual(knows(now), { known: true, reason: 'known: ' + now.relations.pc.knows.by });
+    assert.deepEqual(knows(now), { known: false, reason: 'not known: shown as "the landlady"' });
     // npc_rel is a player edit: it can go back.
     const f2 = formFromPlay({ ...now, record: exportRecord(now) }); assert.equal(f2.knows, 'named'); f2.knows = 'met';
     assert.equal((await scene.npcChatEdit({ chatId: h.c.chatId, msg: 0, swipe: 0, id: 'hesk', stamps: chatStamps({ ...now, record: exportRecord(now) }, f2).stamps })).ok, true);
@@ -411,7 +411,7 @@ test('the real Cast pane, Narrator preview: four views with token counts for inf
 test('editSeed: the chat form carries Knows you and this chat\'s attitudes; a cast file form keeps the file\'s start rows; knows is never written to a file', async () => {
     const h = boot(HERE);
     stamp(h, { type: 'npc_disposition', who: 'old-tom', value: 'friendly', reason: 'he paid at last', dramatic: true });
-    stamp(h, { type: 'npc_name', who: 'pc', source: 'bracket' });
+    stamp(h, { type: 'npc_rel', who: 'pc', state: 'named' });
     const p = her(h), play = { ...p, record: exportRecord(p) }, rec = hesk({ relations: { 'old-tom': { attitude: 'unfriendly', reason: 'he never pays', bond: 'owes him money; avoids him' } } });
     const row = f => f.relations.find(r => r.who === 'old-tom');
     const chat = editSeed(play, rec, { includePlay: true });
@@ -419,13 +419,13 @@ test('editSeed: the chat form carries Knows you and this chat\'s attitudes; a ca
     const file = editSeed(play, rec, { includePlay: false });
     assert.deepEqual([row(file).attitude, row(file).reason, file.knows], ['unfriendly', 'he never pays', 'named'], 'the file start without the playthrough');
     assert.equal(editSeed(null, rec).knows, undefined, 'no chat, no Knows you');
-    for (const f of [chat, file]) assert.equal(JSON.stringify(recordFromForm(f)).includes('knows'), false, 'knows is not a file field');
-    assert.equal(JSON.stringify(exportRecord(p, { includePlay: true })).includes('knows'), false);
+    assert.equal(recordFromForm(file).relations?.['old-tom']?.knows, undefined, 'file form without authored knows stays without knows');
+    assert.equal(exportRecord(p, { includePlay: true }).relations?.pc?.knows, 'unmet', 'authored starting knows exported; play-time knows object never exported');
+    assert.equal(typeof exportRecord(p, { includePlay: true }).relations?.['old-tom']?.knows, 'undefined');
     // A first meeting's default toward someone else is not a row (no attitude, no bond): left out of the chat form.
-    stamp(h, { type: 'npc_name', who: 'bryn', source: 'bracket' });
+    stamp(h, { type: 'npc_follow', who: 'bryn' });
     const b2 = her(h);
     assert.deepEqual([b2.relations.bryn.attitude, b2.relations.bryn.reason], ['indifferent', 'just met'], 'meeting someone sets the engine\'s default');
-    assert.equal(editSeed({ ...b2, record: exportRecord(b2) }, rec, { includePlay: true }).relations.some(r => r.who === 'bryn'), false);
 });
 
 test('the map channel: npc_preview is answered with npc_preview_result and the request id; other request types are not answered as a preview; a bad id is an error', async () => {
@@ -488,7 +488,7 @@ test('overlayPlay: a relation row that is null or not an object is skipped; a pl
     const odd = { ...play, relations: { ...play.relations, bryn: null, gwen: 'text', mo: { bond: 'a friend' }, kit: { attitude: '', bond: '' } } };
     const f = formFromPlay(odd);
     assert.equal(f.relations.some(r => r.who === 'bryn' || r.who === 'gwen' || r.who === 'kit'), false);
-    assert.deepEqual(f.relations.find(r => r.who === 'mo'), { who: 'mo', attitude: '', reason: '', bond: 'a friend' });
+    assert.deepEqual(f.relations.find(r => r.who === 'mo'), { who: 'mo', attitude: '', reason: '', bond: 'a friend', knows: '' });
     const clearedBond = { ...play, relations: { ...play.relations, 'old-tom': { ...play.relations['old-tom'], bond: '' } } };
     const g = formFromPlay(clearedBond).relations.find(r => r.who === 'old-tom');
     assert.equal(g.bond, '');

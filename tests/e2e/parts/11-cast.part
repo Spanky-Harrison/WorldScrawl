@@ -593,6 +593,66 @@
     const p1cOff = await p1cFields();
     check('P1c: with no V the Cast pane hides "Starts toward", "Because" and "Bond with" (nothing is silently dropped)', 'name' in p1cOff && !('disposition' in p1cOff) && !('reason' in p1cOff) && !('playerBond' in p1cOff), JSON.stringify(Object.keys(p1cOff)));
     await page.evaluate(() => SillyTavern.getContext().executeSlashCommandsWithOptions('/ws-on')); await settle(1000);
+    // ---- P2a: Cast pane relation knows column, knowledge pairs (Knows you / You know them), and Narrator preview viewer picker.
+    await cw.reload(); await cw.waitForSelector('#castToggle', { timeout: 15000 }).catch(() => {});
+    await page.evaluate(async () => (await import('/scripts/extensions/third-party/WorldScrawl/index.js')).broadcastMapState()); await cw.waitForTimeout(1500);
+    if (!(await cw.locator('.castpanel .cast-row').first().isVisible().catch(() => false))) await cw.locator('#castToggle').click();
+    await cw.waitForSelector('.castpanel .cast-row', { state: 'visible', timeout: 10000 }).catch(() => {});
+    await cw.evaluate(() => wsCast.selectId('hesk', 'state')); await cw.waitForTimeout(400);
+    const p2aState = await cw.locator('.cast-detail').innerText().catch(() => '');
+    check('P2a: Cast state tab shows both Knows you and You know them', /Knows you/.test(p2aState) && /You know them/.test(p2aState), p2aState.slice(0, 400));
+    // Each State table is checked on its own: the pane text holds both tables, so one table losing "You know them" went unseen.
+    const p2aRows = await cw.evaluate(() => ({
+        whyKnows: document.querySelectorAll('.cast-detail table.cast-why tr[data-row="Knows you"]').length,
+        whyYou: document.querySelectorAll('.cast-detail table.cast-why tr[data-row="You know them"]').length,
+        chatKnows: document.querySelectorAll('.cast-detail table.cast-inchat tr[data-key="Knows you"]').length,
+        chatYou: document.querySelectorAll('.cast-detail table.cast-inchat tr[data-key="You know them"]').length,
+    }));
+    check('P2a: the State tab "Right now" table (table.cast-why) has its own Knows you and You know them rows', p2aRows.whyKnows === 1 && p2aRows.whyYou === 1, JSON.stringify(p2aRows));
+    check('P2a: the State tab "In this chat" table (table.cast-inchat) has its own Knows you and You know them rows', p2aRows.chatKnows === 1 && p2aRows.chatYou === 1, JSON.stringify(p2aRows));
+    await cw.locator('.cast-edit:not([disabled])').click(); await cw.waitForTimeout(300);
+    if (!(await cw.locator('.castform .cf-relationsrow').count())) await cw.locator('.castform .cf-addrelations').click();
+    const p2aEdit = await cw.evaluate(() => ({
+        knowsCol: [...document.querySelectorAll('.castform .cf-relations-knows option')].map(o => o.value).join(),
+        selfKnows: document.querySelectorAll('.castform .cf-self-knows').length,
+    }));
+    check('P2a: Cast editor has relation knows select (unmet, met, named) and selfKnows select', p2aEdit.knowsCol === ',unmet,met,named' && p2aEdit.selfKnows === 1, JSON.stringify(p2aEdit));
+    await cw.locator('.castform .cast-cancel').click(); await cw.waitForTimeout(300);
+    // Knows conflict warning: a scratch cast file "P2a Other" in the chat's world sets knows: named toward hesk; Hesk's row toward it sets unmet.
+    // Saves and reads name the chat's world: part 06 moved the chat to doorsworld, while a bare /cast/save writes the default world.
+    const p2aWorld = '?world=' + encodeURIComponent(await M(m => m.effectiveWorld()));
+    const p2aSave = npc => stFetch('/cast/save' + p2aWorld, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ npc }) });
+    const p2aSaved = await p2aSave({ schema: 2, id: 'p2a-other', name: 'P2a Other', identity: { gist: 'a scratch person for the knows conflict warning' }, relations: { hesk: { knows: 'named' } } });
+    await cw.reload(); await cw.waitForSelector('#castToggle', { timeout: 15000 }).catch(() => {});
+    await page.evaluate(async () => (await import('/scripts/extensions/third-party/WorldScrawl/index.js')).broadcastMapState()); await cw.waitForTimeout(1500);
+    if (!(await cw.locator('.castpanel .cast-row[data-id="hesk"]').isVisible().catch(() => false))) await cw.locator('#castToggle').click();
+    await cw.waitForSelector('.castpanel .cast-row[data-id="hesk"]', { state: 'visible', timeout: 10000 }).catch(() => {});
+    await cw.evaluate(() => wsCast.selectId('hesk', 'resolved')); await cw.waitForTimeout(300);
+    await cw.locator('.cast-edit:not([disabled])').click(); await cw.waitForTimeout(300);
+    await cw.locator('.castform .cf-addrelations').click(); await cw.waitForTimeout(200);
+    const p2aLast = cw.locator('.castform .cf-relationsrow').last();
+    await p2aLast.locator('.cf-relations-who').fill('p2a-other');
+    await p2aLast.locator('.cf-relations-knows').selectOption('unmet'); await cw.waitForTimeout(300);
+    const p2aWarn1 = await cw.locator('.castform .cf-warn[data-for="relations.warn"]').textContent().catch(() => '');
+    await p2aLast.locator('.cf-relations-knows').selectOption('named'); await cw.waitForTimeout(300);
+    const p2aWarn2 = await cw.locator('.castform .cf-warn[data-for="relations.warn"]').textContent().catch(() => '');
+    check('P2a: Cast editor warns when both files set differing starting knows for a pair, and is silent when they match', p2aSaved.ok && /P2a Other's file sets knows: named toward Hesk/.test(p2aWarn1) && /this row sets unmet/.test(p2aWarn1) && !/sets knows/.test(p2aWarn2), JSON.stringify([p2aSaved.status, p2aWarn1, p2aWarn2]));
+    await cw.locator('.castform .cast-cancel').click(); await cw.waitForTimeout(300);
+    const p2aDel = await stFetch('/cast/delete' + p2aWorld, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: 'p2a-other' }) });
+    check('P2a: the scratch knows-conflict person is removed again', p2aDel.ok && !(await (await stFetch('/cast' + p2aWorld)).json()).npcs?.some(n => n.id === 'p2a-other'), String(p2aDel.status));
+    await cw.reload(); await cw.waitForSelector('#castToggle', { timeout: 15000 }).catch(() => {});
+    await page.evaluate(async () => (await import('/scripts/extensions/third-party/WorldScrawl/index.js')).broadcastMapState()); await cw.waitForTimeout(1500);
+    if (!(await cw.locator('.castpanel .cast-row[data-id="hesk"]').isVisible().catch(() => false))) await cw.locator('#castToggle').click();
+    await cw.waitForSelector('.castpanel .cast-row[data-id="hesk"]', { state: 'visible', timeout: 10000 }).catch(() => {});
+    await cw.evaluate(() => wsCast.selectId('hesk', 'preview')); await cw.waitForTimeout(600);
+    const p2aPrev0 = await cw.evaluate(() => {
+        const s = document.querySelector('.cast-preview-viewer');
+        return { has: !!s, opts: s ? [...s.options].map(o => o.value) : [] };
+    });
+    check('P2a: Narrator preview tab has a viewer picker listing cast members', p2aPrev0.has && p2aPrev0.opts.length >= 2 && p2aPrev0.opts.includes('hesk'), JSON.stringify(p2aPrev0));
+    await cw.locator('.cast-preview-viewer').selectOption('maren'); await cw.waitForTimeout(600);
+    const p2aPrev1 = await cw.evaluate(() => ({ val: document.querySelector('.cast-preview-viewer')?.value, txt: document.querySelector('.cast-preview-body')?.innerText ?? '' }));
+    check('P2a: switching preview viewer reloads preview for that viewer', p2aPrev1.val === 'maren' && /Maren/.test(p2aPrev1.txt), JSON.stringify(p2aPrev1).slice(0, 400));
     await cw.screenshot({ path: '/tmp/ws-e2e-cast.png' });
     await cw.close();
     await page.evaluate(() => { SillyTavern.getContext().extensionSettings.worldscrawl.world = ''; });

@@ -133,9 +133,10 @@ test('player undo of the only name stamp drops named; a second memory keeps met;
         { type: 'npc_memory', v: 2, id: 'hesk', who: 'pc', note: 'she laughed', swipe: 0, owner: 'mem2', identity: { owner: 'mem2', message: 'x', swipe: 0, npc: 'hesk', domain: 'npc_memory', chat: 'c' }, decisionRev: 1 },
     ] } }];
     const named = npcAt(chat, 0, cast, 'hesk');
-    assert.equal(named.relations.pc.knows.state, 'named');
+    assert.equal(named.knownBy.pc.state, 'named');
     decideNpc(chat, chat[0].extra.worldscrawl_npc[0].identity, 1, 'undo', {});
     const met = npcAt(chat, 0, cast, 'hesk');
+    assert.equal(met.knownBy?.pc?.state, 'met');
     assert.equal(met.relations.pc.knows.state, 'met');
     decideNpc(chat, chat[0].extra.worldscrawl_npc[0].identity, chat[0].extra.worldscrawl_npc[0].decisionRev, 'undo', {});
     const still = npcAt(chat, 0, cast, 'hesk');

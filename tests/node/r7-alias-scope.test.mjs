@@ -358,7 +358,7 @@ test('R7 r3 [find] Tam with "Old Tam" in the room and Tam at the Docks: Tam (an 
     const k = say(c, 'I think about Tam.');
     const rel = await scene.setRelOn(c.chat[k], 'Tam | met');
     assert.equal(rel.ok, true, rel.reason);
-    assert.deepEqual(stamps(c.chat[k], 'npc_rel').map(s => s.id), ['tam']);
+    assert.deepEqual(stamps(c.chat[k], 'npc_rel').map(s => [s.id, s.who]), [['pc', 'tam']]);
     // The loose match still works when no proper name is typed: "old" reads Old Tam.
     assert.equal(scene.resolveAt(c.chat, k, 'Old', [TAM, OLD_TAM]).person?.id, 'old_tam');
     ({ c } = boot({ cards: [TAM, OLD_TAM], here: SQUARE, tracker: people({ id: 'Tam', action: 'fact', text: 'Mends nets at the piers.' }) }));
