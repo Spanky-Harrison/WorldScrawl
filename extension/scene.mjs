@@ -455,8 +455,10 @@ async function learnSaidNames(id) {
     // Others present learn ONLY names spoken inside quoted speech in V's line (when V already knows the name, or narrator wrote it earlier).
     for (const listener of present) {
         if (!listener?.id || listener.id === v) continue;
+        // P2a R1 (Ast): a listener binds a spoken name to a face only for someone who is here.
         for (const p of people) {
             if (p.id === listener.id) continue;
+            if (!present.some(q => q.id === p.id)) continue;
             const vKnows = v ? knows(p, v, people).known : false;
             const name = saidNameOf(p, said, vKnows ? null : story, { viewer: listener.id, people, quotedOnly: true });
             if (name) out.push(await learnName(msg, { target: p.id, heard: name, source: SAID_SOURCE, who: listener.id })); // name-ok: spoken aloud by V
