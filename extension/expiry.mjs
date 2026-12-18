@@ -52,8 +52,9 @@ export function rememberToggle(chat, patch, msgIndex, id, wasOff) {
 export function narratedView(chat) {
     const L = lastStory(chat);
     if (L < 0) return null;
+    const v = viewpointAt(chat, L);
     let address = null;
-    for (let i = L; i >= 0 && !address; i--) address = addressOf(chat[i]?.extra?.[LOC_KEY], viewpointAt(chat, i));
+    for (let i = L; i >= 0 && !address; i--) address = addressOf(chat[i]?.extra?.[LOC_KEY], v);
     if (!address) return null;
     const head = chat.slice(0, L + 1);
     const changes = withRevertRecords(chatChanges(head, { raw: true }).map(c => (c.narrated?.at === L ? { ...c, off: !!c.narrated.off } : c)), head); // rebuilt texts as they stood then

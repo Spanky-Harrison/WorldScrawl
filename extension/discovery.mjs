@@ -705,9 +705,10 @@ async function trackReply(id, { attempt: first = 1, noTimeout = false } = {}) {
         const engineLines = trackerExpiryLines(freshPersonExpiries(chat, id));
         const behind = leftBehind(chat, id, loc); // 4-NF: on a move, who was just left behind (the came_along candidates)
         // Every line of the scrap is engine text (the story and the player's line are not in it): masked as a whole.
-        const scrap = maskForModel(trackerScrap({ placeName: loc?.name || '', displayName: loc?.display_name || '', placeDescription: loc?.description || '', exits: exitsText(loc).replace(/^Exits: /, ''), time: date ? { part: date.part, time: date.time } : null, weather, peopleLines: trackerPeopleLines(people), leftBehind: trackerLeftBehind(behind), engineLines }));
         const v = viewpointAt(chat, id);
-        const prompt = trackerPrompt({ scrap, player: playerLineBefore(chat, id), story: msg.mes ?? '', pc: v ? castRecName(castPack()?.npcs ?? [], v) : '' });
+        const pc = v ? castRecName(castPack()?.npcs ?? [], v) : '';
+        const scrap = maskForModel(trackerScrap({ placeName: loc?.name || '', displayName: loc?.display_name || '', placeDescription: loc?.description || '', exits: exitsText(loc).replace(/^Exits: /, ''), time: date ? { part: date.part, time: date.time } : null, weather, peopleLines: trackerPeopleLines(people, pc || 'the player'), leftBehind: trackerLeftBehind(behind, pc || 'the player'), engineLines }));
+        const prompt = trackerPrompt({ scrap, player: playerLineBefore(chat, id), story: msg.mes ?? '', pc });
         let parsed = null;
         for (let attempt = first; attempt <= last; attempt++) {
             tries = attempt;

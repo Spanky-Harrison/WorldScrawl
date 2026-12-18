@@ -1,7 +1,7 @@
 // The cast browser and editor's data side (pure, no DOM): the list (cast files plus people created in play), search and
 // filters, the editor form <-> cast record, inline validation, the in-play view's rows, and the map's NPC markers.
 // The server validates again on save (plugin/npc.mjs validateRecord); these checks are for showing problems inline.
-import { BUILDS, CAPS, GIST_FIELDS, formatHeight, parseHeight, NPC_ID, RESERVED_FEATURE_KEYS, SIZES, authorRecord, exportRecord, gistKeyOfTarget, isNowhere, mightTable, normName, parseHm, parseMightOption, renameGistKey, suggestGistFrom, windowsOverlap, wornWarnings } from '../shared/npc.mjs';
+import { BUILDS, CAPS, GIST_FIELDS, formatHeight, parseHeight, NPC_ID, REL_STATES, RESERVED_FEATURE_KEYS, SIZES, authorRecord, exportRecord, gistKeyOfTarget, isNowhere, mightTable, normName, parseHm, parseMightOption, renameGistKey, suggestGistFrom, windowsOverlap, wornWarnings } from '../shared/npc.mjs';
 // P1b-2: the character the player controls (V, a cast id; null outside a chat or before a pick). The fields that used to be
 // "toward the player" read and write that person's row (relations[V]). The Cast pane sets it from the map state (state.protagonist).
 let SELF = null;
@@ -143,7 +143,7 @@ export function formFromRecord(rec = null) {
         worn: (Array.isArray(outfit.worn) ? outfit.worn : []).map(itemRow), carried: (Array.isArray(outfit.carried) ? outfit.carried : []).map(itemRow), outfit: s(outfit.note),
         manner: s(per.manner), speech: s(per.speech), says: s(per.says), wants: s(per.wants),
         disposition: s(player.attitude), reason: s(player.reason), playerBond: s(player.bond),
-        relations: Object.entries(rel).filter(([who]) => who !== SELF).map(([who, r]) => ({ who, attitude: s(r?.attitude), reason: s(r?.reason), bond: s(r?.bond) })),
+        relations: Object.entries(rel).filter(([who]) => who !== SELF).map(([who, r]) => ({ who, attitude: s(r?.attitude), reason: s(r?.reason), bond: s(r?.bond), knows: typeof r?.knows === 'string' && REL_STATES.includes(r.knows) ? r.knows : '' })),
         secrets: (Array.isArray(raw.secrets) ? raw.secrets : []).map(x => ({ id: s(x?.id), text: s(x?.text), cover: s(x?.cover) })),
         facts: (Array.isArray(raw.facts) ? raw.facts : []).map(x => (typeof x === 'string' ? { text: x.trim(), core: false } : { text: s(x?.text), core: x?.core === true })),
         memory: Array.isArray(raw.historical) ? raw.historical.map(String) : [],
@@ -274,7 +274,7 @@ export function recordFromForm(f, ctx = {}) {
     if (SELF && Object.keys(player).length) rel[SELF] = player;
     for (const r of f.relations ?? []) {
         if (!s(r.who)) continue;
-        const x = { ...(s(r.attitude) ? { attitude: s(r.attitude) } : {}), ...(s(r.attitude) && s(r.reason) ? { reason: s(r.reason) } : {}), ...(s(r.bond) ? { bond: s(r.bond) } : {}) };
+        const x = { ...(s(r.attitude) ? { attitude: s(r.attitude) } : {}), ...(s(r.attitude) && s(r.reason) ? { reason: s(r.reason) } : {}), ...(s(r.bond) ? { bond: s(r.bond) } : {}), ...(s(r.knows) && REL_STATES.includes(s(r.knows)) ? { knows: s(r.knows) } : {}) };
         if (Object.keys(x).length) rel[s(r.who)] = x;
     }
     if (Object.keys(rel).length) out.relations = rel;
@@ -337,8 +337,9 @@ export function formProblems(f, { places = null, ids = new Set(), resolve = null
     (f.carried ?? []).forEach((r, i) => { if (!s(r.garment) && !s(r.text) && s(r.where)) p[`carried.${i}.text`] = 'What do they carry?'; });
     (f.secrets ?? []).forEach((x, i) => { if (s(x.cover) && !s(x.text)) p[`secrets.${i}.text`] = 'What is the secret?'; });
     (f.relations ?? []).forEach((r, i) => {
-        if ((s(r.attitude) || s(r.reason) || s(r.bond)) && !s(r.who)) p[`relations.${i}.who`] = 'Who is this about?';
+        if ((s(r.attitude) || s(r.reason) || s(r.bond) || s(r.knows)) && !s(r.who)) p[`relations.${i}.who`] = 'Who is this about?';
         if (s(r.attitude) && !DISPOSITIONS.includes(s(r.attitude))) p[`relations.${i}.attitude`] = `One of ${DISPOSITIONS.join(', ')}.`;
+        if (s(r.knows) && !REL_STATES.includes(s(r.knows))) p[`relations.${i}.knows`] = `One of ${REL_STATES.join(', ')}.`;
     });
     if (s(f.disposition) && !DISPOSITIONS.includes(s(f.disposition))) p.disposition = `One of ${DISPOSITIONS.join(', ')}.`;
     (f.schedule ?? []).forEach((e, i) => {
@@ -384,6 +385,12 @@ export function formWarnings(f, { resolve = null, baseMode = false, catalog = nu
         if (SELF && who === SELF) relWarn.push('This is the character you play: their row is the fields above, so this row is not used.');
         else if (s(f.id) && (who === s(f.id) || hit?.id === s(f.id))) relWarn.push('A person\u2019s relation to themselves is never fed.');
         else if (hit && !people.some(x => x.id === who)) relWarn.push(`"${who}" is ${hit.name}\u2019s name. Use their id (${hit.id}) so the narrator is only given the name the player knows.`);
+        // P2a (§2.2): warn when both cast files give explicit differing starting knows for this pair.
+        const targetRec = people.find(x => x.id === who);
+        const revKnows = s(f.id) && targetRec?.relations?.[s(f.id)]?.knows;
+        if (typeof revKnows === 'string' && REL_STATES.includes(revKnows) && s(r.knows) && revKnows !== s(r.knows)) {
+            relWarn.push(`${targetRec.name || who}'s file sets knows: ${revKnows} toward ${s(f.name) || s(f.id)}, while this row sets ${s(r.knows)}; this row wins for ${s(f.name) || s(f.id)}'s knowledge of ${targetRec.name || who}.`);
+        }
     }
     if (relWarn.length) w['relations.warn'] = [...new Set(relWarn)].join(' ');
     // M3a: the worn items against this world's catalog (a clash, a strict garment sharing its layer, a layer it cannot take,
@@ -659,11 +666,11 @@ export function resolvedCard(rec, play) {
  * The Edit / Update / Save-as-new seed: base appearance plus lasting chat changes. Not the resolved card. The chat's
  * memories and attitudes come in only with `includePlay` ("Include this playthrough", off by default).
  */
-export function editSeed(play, rec = null, { includePlay = false, includeEffects = false } = {}) {
+export function editSeed(play, rec = null, { includePlay = false, includeEffects = false, selfPlay = null } = {}) {
     if (!play) return formFromRecord(rec ?? null);
     // "Include active effects" (off by default): the temporary changes in force, as a separate list. The base above stays lasting only.
     const authored = authorRecord(play, { includePlay, effects: includeEffects ? (play.effectsNow ?? []) : null });
-    return overlayPlay(formFromRecord(authored ?? play.record ?? play), play, { rows: includePlay });
+    return overlayPlay(formFromRecord(authored ?? play.record ?? play), play, { rows: includePlay, selfPlay });
 }
 /** Field changes Update would write. Empty when a temporary transformation is the only difference. */
 export function authoringChanges(rec, play) {
@@ -675,7 +682,7 @@ export function authoringChanges(rec, play) {
 }
 
 /** The in-play summary rows for one person: [label, text]. */
-export function playSummary(play, placeName = a => a) {
+export function playSummary(play, placeName = a => a, { selfPlay = null } = {}) {
     if (!play) return [];
     const rows = [];
     const pos = play.position;
@@ -685,6 +692,7 @@ export function playSummary(play, placeName = a => a) {
     if (play.present) rows.push(['Scene', 'in your scene now']);
     rows.push(['Toward you', dispText(play.relations?.[SELF])]);
     rows.push(['Knows you', relText(play.relations?.[SELF]?.knows)]);
+    if (selfPlay && play.id && play.id !== SELF) rows.push(['You know them', relText(selfPlay.relations?.[play.id]?.knows)]);
     if (play.memory?.length) rows.push(['Remembers', play.memory.slice(-3).join('; ')]);
     return rows;
 }
@@ -757,27 +765,30 @@ const JUST_MET = { value: 'indifferent', reason: 'just met' };
  * M4d: this chat's relation state laid over a form: how well they know the player (knows), and with rows, the others' rows as the chat
  * has them now (the play attitude and bond over the file's; a first meeting's default is not an attitude, and a row left with nothing is no row).
  */
-function overlayPlay(f, play, { rows = true } = {}) {
+function overlayPlay(f, play, { rows = true, selfPlay = null } = {}) {
     f.knows = s(play?.relations?.[SELF]?.knows?.state) || 'unmet';
+    if (selfPlay && play?.id && play.id !== SELF) f.selfKnows = s(selfPlay.relations?.[play.id]?.knows?.state) || 'unmet';
     if (!rows) return f;
     for (const [who, r] of Object.entries(play?.relations ?? {})) {
         if (who === SELF || !r || typeof r !== 'object') continue;
         const att = s(r.attitude) === JUST_MET.value && s(r.reason) === JUST_MET.reason ? '' : s(r.attitude);
+        const kn = s(r.knows?.state);
         let row = f.relations.find(x => x.who === who);
-        if (!row && !att && !s(r.bond)) continue;
-        if (!row) f.relations.push(row = { who, attitude: '', reason: '', bond: '' });
+        if (!row && !att && !s(r.bond) && !kn) continue;
+        if (!row) f.relations.push(row = { who, attitude: '', reason: '', bond: '', knows: '' });
         row.attitude = att; row.reason = att ? s(r.reason) : '';
         if (r.bond !== undefined) row.bond = s(r.bond);
+        if (kn) row.knows = kn;
     }
-    f.relations = f.relations.filter(r => r.attitude || r.reason || r.bond);
+    f.relations = f.relations.filter(r => r.attitude || r.reason || r.bond || r.knows);
     return f;
 }
 /** A form for "In this chat": the person as the chat has them now (their folded state, not the cast file), with this chat's memories and attitude toward the player. */
-export function formFromPlay(play) {
+export function formFromPlay(play, { selfPlay = null } = {}) {
     const f = formFromRecord(play?.record ?? play ?? {});
     const d = play?.relations?.[SELF];
     if (d) { f.disposition = d.attitude ?? ''; f.reason = d.reason ?? ''; }
-    overlayPlay(f, play);
+    overlayPlay(f, play, { selfPlay });
     if (Array.isArray(play?.memory)) f.memory = play.memory.map(String);
     return f;
 }
@@ -835,6 +846,9 @@ export function chatStamps(playOrSeed, f, ctx = {}) {
             if (s(r.attitude)) stamps.push({ type: 'npc_disposition', who: s(r.who), value: s(r.attitude), reason: s(r.reason), dramatic: true });
             else clearAttitude(s(r.who));
         }
+        if (s(r.knows) !== s(was?.knows) && REL_SHOWN[s(r.knows)]) {
+            stamps.push({ type: 'npc_rel', who: s(r.who), state: s(r.knows) });
+        }
         if (s(r.bond) === s(was?.bond)) continue;
         if (s(r.bond)) stamps.push({ type: 'npc_bond', who: s(r.who), text: s(r.bond) });
         else clearBond(s(r.who));
@@ -854,15 +868,17 @@ export function chatStamps(playOrSeed, f, ctx = {}) {
         if (s(f.disposition)) stamps.push({ type: 'npc_disposition', who: SELF, value: s(f.disposition), reason: s(f.reason), dramatic: true });
         else cannot.push('set disposition back to unknown');
     }
-    // M4d: how well they know the player (unmet / met / named) is one npc_rel stamp (a player edit: it can go back).
-    if ('knows' in f && s(f.knows) !== s(base.knows) && REL_SHOWN[s(f.knows)]) stamps.push({ type: 'npc_rel', who: SELF, state: s(f.knows) });
+    // M4d / P2a: how well they know V (knows) and how well V knows them (selfKnows) are directional npc_rel stamps.
+    if (SELF && 'knows' in f && s(f.knows) !== s(base.knows) && REL_SHOWN[s(f.knows)]) stamps.push({ type: 'npc_rel', who: SELF, state: s(f.knows) });
+    if (SELF && 'selfKnows' in f && s(f.selfKnows) !== s(base.selfKnows) && REL_SHOWN[s(f.selfKnows)] && s(f.id) && s(f.id) !== SELF) stamps.push({ type: 'npc_rel', id: SELF, who: s(f.id), state: s(f.selfKnows) });
     // One format: a schedule edit is the full timed entries (never a pick); scene.mjs npcChatEdit stamps it with v: 2.
     if (scheduleJson(f, ctx) !== scheduleJson(base, ctx)) stamps.push({ type: 'npc_schedule', schedule: recordFromForm({ id: 'x', name: 'x', gist: 'x', schedule: f.schedule ?? [] }, ctx).schedule ?? [] });
     return { stamps, cannot };
 }
 // M4b (Ast R1): a bond names its person as the chat editor shows them (nameOf: cast id -> name), "the player" for the player.
 const bondWho = (who, nameOf) => (!who || who === SELF ? 'you' : nameOf?.(who) || who);
-const stampText = (x, nameOf) => (x.type === 'npc_memory' ? `memory: ${x.note}` : x.type === 'npc_bond' ? `bond with ${bondWho(x.who, nameOf)}: ${x.text}` : x.type === 'npc_disposition' ? `toward ${bondWho(x.who, nameOf)}: ${x.value}${x.reason ? ` (${x.reason})` : ''}` : x.type === 'npc_rel' ? `knows you: ${REL_SHOWN[x.state] ?? x.state}` : x.type === 'npc_schedule' ? `schedule: ${(x.schedule ?? []).map(e => `${Array.isArray(e.might) ? `might be at ${e.might.join(', ')}` : e.place || e.where || 'off the map'} — ${e.activity || ''}`).join('; ') || '(none)'}` : `${x.field === 'fact' ? 'fact' : x.field === 'secrets' ? 'secret' : x.field}: ${x.text}`);
+const relStampText = (x, nameOf) => (x.id && x.id === SELF && x.who !== SELF ? `you know ${bondWho(x.who, nameOf)}: ${REL_SHOWN[x.state] ?? x.state}` : x.who && x.who !== SELF ? `knows ${bondWho(x.who, nameOf)}: ${REL_SHOWN[x.state] ?? x.state}` : `knows you: ${REL_SHOWN[x.state] ?? x.state}`);
+const stampText = (x, nameOf) => (x.type === 'npc_memory' ? `memory: ${x.note}` : x.type === 'npc_bond' ? `bond with ${bondWho(x.who, nameOf)}: ${x.text}` : x.type === 'npc_disposition' ? `toward ${bondWho(x.who, nameOf)}: ${x.value}${x.reason ? ` (${x.reason})` : ''}` : x.type === 'npc_rel' ? relStampText(x, nameOf) : x.type === 'npc_schedule' ? `schedule: ${(x.schedule ?? []).map(e => `${Array.isArray(e.might) ? `might be at ${e.might.join(', ')}` : e.place || e.where || 'off the map'} — ${e.activity || ''}`).join('; ') || '(none)'}` : `${x.field === 'fact' ? 'fact' : x.field === 'secrets' ? 'secret' : x.field}: ${x.text}`);
 export const chatStampLines = (stamps, nameOf = null) => stamps.map(x => stampText(x, nameOf));
 
 /** Latest found room per `where` label (off stamps are ignored; a later stamp for the same label wins). */
@@ -895,7 +911,7 @@ export function permanentSchedule(schedule, where, place) {
 }
 
 /** Inspector rows for one person: [label, text], from npcPlayState's `why`. */
-export function whyRows(play, placeName = a => a) {
+export function whyRows(play, placeName = a => a, { selfPlay = null } = {}) {
     const w = play?.why;
     if (!w) return [];
     const pad = n => String(n ?? 0).padStart(2, '0');
@@ -918,6 +934,7 @@ export function whyRows(play, placeName = a => a) {
     if (w.schedule?.might) rows.push(['Turned up', w.schedule.might.stamped ? 'yes, for this block (appearance stamped)' : 'not stamped yet']);
     rows.push(['Toward you', `${w.disposition?.value ?? 'unknown'}${w.disposition?.reason ? ` (${w.disposition.reason})` : ''}`]);
     rows.push(['Knows you', relText(play.relations?.[SELF]?.knows)]);
+    if (selfPlay && play.id && play.id !== SELF) rows.push(['You know them', relText(selfPlay.relations?.[play.id]?.knows)]);
     rows.push(['Memory', w.memory?.length ? w.memory.join('; ') : '(none)']);
     if (w.declined) rows.push(['Scene', 'a "no" to remembering them was said in this scene']);
     // M3a: clothes the tracker named that this world's catalog does not have (the outfit action dropped them).

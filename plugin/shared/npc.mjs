@@ -10,6 +10,8 @@ export { FEATURE_SYNONYM_GROUPS } from './feature-synonyms.mjs';
 export const MEMORY_CAP = 8;
 
 export const DISPOSITIONS = ['hostile', 'unfriendly', 'indifferent', 'friendly', 'helpful'];
+/** How well an actor knows another person (starting override in cast files, and play-time fold). */
+export const REL_STATES = ['unmet', 'met', 'named'];
 
 export const NPC_ID = /^[a-z0-9]+(?:[-_][a-z0-9]+)*$/;
 
@@ -808,7 +810,7 @@ export function readRecordFields(raw, { file = 'npc', fail = () => {}, warn = ()
     const relRaw = obj('relations');
     if (Object.keys(relRaw).length > CAPS.relations) fail(`${file}: "relations" has at most ${CAPS.relations} people`);
     for (const [who, row] of Object.entries(relRaw)) {
-        if (!isObj(row)) { fail(`${file}: relations.${who} must be {attitude, reason, bond}`); continue; }
+        if (!isObj(row)) { fail(`${file}: relations.${who} must be {attitude, reason, bond, knows}`); continue; }
         const r = {};
         if (row.attitude != null && row.attitude !== '') {
             const value = matchEnum(row.attitude, DISPOSITIONS);
@@ -818,6 +820,11 @@ export function readRecordFields(raw, { file = 'npc', fail = () => {}, warn = ()
         const reason = text(row, 'reason', CAPS.relText, `relations.${who}.reason`), bond = text(row, 'bond', CAPS.relText, `relations.${who}.bond`);
         if (reason) r.reason = reason;
         if (bond) r.bond = bond;
+        if (row.knows != null && row.knows !== '') {
+            const knows = matchEnum(row.knows, REL_STATES);
+            if (!knows) { fail(`${file}: relations.${who}.knows must be one of ${REL_STATES.join(', ')}`); continue; }
+            r.knows = knows;
+        }
         if (!Object.keys(r).length) continue;
         relations[who] = r;
     }
@@ -1008,12 +1015,14 @@ export function exportRecord(npc, { includePlay = false } = {}) {
     const personality = pickKeys(npc, ['manner', 'speech', 'says', 'wants']);
     if (Object.keys(personality).length) out.personality = personality;
     const relations = {};
-    // M4b: one relation record. Bonds come from it; attitudes come from it only with includePlay, else from the file's starting
-    // rows (castRelations; a validated record has none and is its own start). Known-ness (knows) is never written.
+    // M4b / P2a (Ast R1 #7): one relation record. Bonds come from it; attitudes come from it only with includePlay, else
+    // from the file's starting rows (castRelations; a validated record has none and is its own start). An authored starting
+    // knows override (a plain string in REL_STATES on start[who]) is exported; play-time knows objects are never exported.
     const start = npc.castRelations ?? npc.relations ?? {};
     for (const who of new Set([...Object.keys(npc.relations ?? {}), ...Object.keys(start)])) {
         const row = npc.relations?.[who];
         const r = { ...pickKeys(includePlay ? row : start[who], ['attitude', 'reason']), ...pickKeys(row, ['bond']) };
+        if (typeof start[who]?.knows === 'string' && REL_STATES.includes(start[who].knows)) r.knows = start[who].knows;
         if (Object.keys(r).length) relations[who] = r;
     }
     if (Object.keys(relations).length) out.relations = relations;

@@ -12,7 +12,7 @@ import { attitudeOf, secretIdentityLine, NPC_KEY, NPC_STAMP_V, FOUND_KEY, SUGGES
 import { activeEffects, bumpEpoch, decideNpc, epochOf as ownerEpoch, fillCandidate, makeOwner, personOps, recompose, refreshSiblings, reviewTyped, askRewriteGist, askSplitFeatures } from './owners.mjs';
 import { EXPIRED_KIND, effectWhat, expiredNoticeText, isPersonExpiryNotice, noticePeople, noticePlaces, describeExpiries, expiryKey, expiryNarratorNote, expiryNoticeText, expiryWindow, noticedExpiries, personExpiriesBetween } from './npcexpiry.mjs';
 import { contentIdOf, isOwnerStamp, liveOps, messageKey } from './replay.mjs';
-import { capFirst, configureNames, handleOf, placeLevel, resolvePerson, scopeLevel, judgeLearn, maskForModel, maskText, nameLeaks, saidNameOf, shownName } from './names.mjs';
+import { capFirst, configureNames, handleOf, knows, placeLevel, resolvePerson, scopeLevel, judgeLearn, maskForModel, maskText, nameLeaks, saidNameOf, shownName } from './names.mjs';
 import { LOOK_AROUND_RE, arrival, arrivalReminder, attemptLines, factsText } from './brackets.mjs';
 import { parseJsonAnswer } from './carriers.mjs';
 import { calendarLib, chatElapsed, clockAt, defaultWorldId, gameDate, gameDateAt, loadCalendar, narratorWeather, placeWeatherNow, rememberWorlds, worldCasts, worldTimes, castGeneration } from './clock.mjs';
@@ -367,7 +367,7 @@ function addNpcStamp(msg, stamp) {
  * /ws-name (source bracket) always land, and a rule they skipped is kept on the stamp as `override` for the inspector.
  * {ok, reason, id, name}.
  */
-async function learnName(msg, { target, heard = '', source = 'bracket' } = {}) {
+async function learnName(msg, { target, heard = '', source = 'bracket', who = '' } = {}) {
     const c = ctx(), chat = c.chat ?? [];
     const at = Math.max(0, chat.indexOf(msg));
     const cast = castPack()?.npcs ?? [];
@@ -383,19 +383,43 @@ async function learnName(msg, { target, heard = '', source = 'bracket' } = {}) {
     }
     let present = [];
     try { const loc = await currentLocation(); present = presentAt(chat, at, cast, npcEnv(chat, loc)); } catch { present = []; }
+    const v = viewpointAt(chat, at);
     const ui = (() => { for (let i = at - 1; i >= 0; i--) if (chat[i]?.is_user) return i; return -1; })();
-    const said = ui >= 0 ? chat[ui]?.mes ?? '' : '';
+    const said = msg.is_user ? msg.mes ?? '' : (ui >= 0 ? chat[ui]?.mes ?? '' : '');
     const story = msg.is_user ? '' : msg.mes ?? '';
-    const j = judgeLearn({ person, present, heard: heard || (player ? person.name : ''), said: msg.is_user ? msg.mes ?? '' : said, story, saidOnly: source === SAID_SOURCE }); // name-ok: the player's own [name]
-    if (!j.ok && !player) {
-        noteCall(at, { kind: 'name learn', status: 'skipped', reason: `${source}: ${j.reason}` });
-        return { ok: false, reason: j.reason, id: person.id, name: person.name }; // name-ok: result for the inspector
-    }
+    const heardText = heard || (player ? person.name : ''); // name-ok: the player's own [name]
+    const saidOnly = source === SAID_SOURCE;
+    // P2a (§2.4): bracket ([name], /ws-name) and an explicit `who` credit that one learner (default V).
+    // Dialogue sources (tracker, flag) credit everyone present (V + present NPCs) who passes judgeLearn.
     const swipe = swipeOf(msg);
     msg.extra = msg.extra ?? {};
+    if (player || who || saidOnly) {
+        const learner = who || v;
+        const j = judgeLearn({ person, learner, v, people, present, heard: heardText, said, story, saidOnly });
+        if (!j.ok && !player) {
+            noteCall(at, { kind: 'name learn', status: 'skipped', reason: `${source}: ${j.reason}` });
+            return { ok: false, reason: j.reason, id: person.id, name: person.name }; // name-ok: result for the inspector
+        }
+        msg.extra[NPC_KEY] = (msg.extra[NPC_KEY] ?? []).filter(s => !(s?.type === 'npc_name' && s.source === source && (s.swipe ?? 0) === swipe && s.id === person.id && s.who === learner));
+        addNpcStamp(msg, { type: 'npc_name', id: person.id, ...(learner ? { who: learner } : {}), source, ...(j.ok ? {} : { override: j.reason }) });
+        return { ok: true, reason: j.ok ? j.reason : `player override: ${j.reason}`, id: person.id, name: person.name, learners: learner ? [learner] : [] }; // name-ok: result for the inspector
+    }
+    const candidates = [...new Set([v, ...present.map(p => p.id)].filter(id => id && id !== person.id))];
+    const passed = [];
+    let firstFail = null;
+    for (const learner of candidates) {
+        const j = judgeLearn({ person, learner, v, people, present, heard: heardText, said, story, saidOnly: false });
+        if (j.ok) passed.push({ learner, reason: j.reason });
+        else if (!firstFail || learner === v) firstFail = j;
+    }
+    if (!passed.length) {
+        const reason = firstFail?.reason ?? `${person.name} is not here`; // name-ok: call log skip reason
+        noteCall(at, { kind: 'name learn', status: 'skipped', reason: `${source}: ${reason}` });
+        return { ok: false, reason, id: person.id, name: person.name }; // name-ok: result for the inspector
+    }
     msg.extra[NPC_KEY] = (msg.extra[NPC_KEY] ?? []).filter(s => !(s?.type === 'npc_name' && s.source === source && (s.swipe ?? 0) === swipe && s.id === person.id));
-    addNpcStamp(msg, { type: 'npc_name', id: person.id, source, ...(j.ok ? {} : { override: j.reason }) });
-    return { ok: true, reason: j.ok ? j.reason : `player override: ${j.reason}`, id: person.id, name: person.name }; // name-ok: result for the inspector
+    for (const { learner } of passed) addNpcStamp(msg, { type: 'npc_name', id: person.id, who: learner, source });
+    return { ok: true, reason: passed[0].reason, id: person.id, name: person.name, learners: passed.map(x => x.learner) }; // name-ok: result for the inspector
 }
 /** The source of a name the player's own line used (learnSaidNames). */
 export const SAID_SOURCE = 'player line';
@@ -416,10 +440,27 @@ async function learnSaidNames(id) {
     const folded = [...(framesOf(chat, id, cast).at(-1)?.values() ?? [])];
     const people = folded.length ? folded : cast;
     const story = chat.slice(0, ui).filter(m => m && !m.is_user && !m.is_system && !m.extra?.worldscrawl_notice).map(m => String(m.mes ?? ''));
-    const hits = people.map(p => ({ p, name: saidNameOf(p, said, story) })).filter(h => h.name);
+    const v = viewpointAt(chat, id);
+    let present = [];
+    try { const loc = await currentLocation(); present = presentAt(chat, id, cast, npcEnv(chat, loc)); } catch { present = []; }
     const out = [];
-    for (const { p, name } of hits) {
-        out.push(await learnName(msg, { target: p.id, heard: name, source: SAID_SOURCE })); // name-ok: what the player said
+    // P2a (§2.4, Ast R1 #6): V learns any unknown name used anywhere in V's own line (if narrator wrote it earlier).
+    if (v) {
+        for (const p of people) {
+            if (p.id === v) continue;
+            const name = saidNameOf(p, said, story, { viewer: v, people });
+            if (name) out.push(await learnName(msg, { target: p.id, heard: name, source: SAID_SOURCE, who: v })); // name-ok: what the player said
+        }
+    }
+    // Others present learn ONLY names spoken inside quoted speech in V's line (when V already knows the name, or narrator wrote it earlier).
+    for (const listener of present) {
+        if (!listener?.id || listener.id === v) continue;
+        for (const p of people) {
+            if (p.id === listener.id) continue;
+            const vKnows = v ? knows(p, v, people).known : false;
+            const name = saidNameOf(p, said, vKnows ? null : story, { viewer: listener.id, people, quotedOnly: true });
+            if (name) out.push(await learnName(msg, { target: p.id, heard: name, source: SAID_SOURCE, who: listener.id })); // name-ok: spoken aloud by V
+        }
     }
     return out;
 }
@@ -438,18 +479,26 @@ async function learnNameOn(msg, name) {
 }
 /** /ws-know <name> | unmet|met|named: the player sets what the PC and this person know of each other (the only way back). */
 async function setRelOn(msg, arg) {
-    const { name, state } = parseRelArg(arg);
-    if (!name || !state) return { ok: false, reason: 'Say who and how well, e.g. /ws-know Hesk | met (unmet, met or named).' };
+    const { who, name, state } = parseRelArg(arg);
+    if (!name || !state) return { ok: false, reason: 'Say who and how well, e.g. /ws-know Hesk | met or /ws-know Mara knows Hesk | named (unmet, met or named).' };
     const chat = ctx().chat ?? [];
     const id = Math.max(0, chat.indexOf(msg));
     const folded = [...(framesOf(chat, id, castPack()?.npcs ?? []).at(-1)?.values() ?? [])];
-    const hit = resolveAt(chat, id, name, folded);
-    const n = hit.person;
-    if (!n) return { ok: false, reason: hit.tie.length ? whichOne(hit.scope, hit.tie) : `No saved person is called ${name}.` };
-    addNpcStamp(msg, { type: 'npc_rel', id: n.id, state });
+    const targetHit = resolveAt(chat, id, name, folded);
+    const target = targetHit.person;
+    if (!target) return { ok: false, reason: targetHit.tie.length ? whichOne(targetHit.scope, targetHit.tie) : `No saved person is called ${name}.` };
+    let subjectId = viewpointAt(chat, id);
+    if (who) {
+        const subHit = resolveAt(chat, id, who, folded);
+        if (!subHit.person) return { ok: false, reason: subHit.tie.length ? whichOne(subHit.scope, subHit.tie) : `No saved person is called ${who}.` };
+        subjectId = subHit.person.id;
+    }
+    if (!subjectId) return { ok: false, reason: 'Pick who you play first, or say who knows whom (e.g. /ws-know Mara knows Hesk | named).' };
+    if (subjectId === target.id) return { ok: false, reason: `${target.name} always knows their own name.` };
+    addNpcStamp(msg, { type: 'npc_rel', id: subjectId, who: target.id, state });
     syncSwipeExtra(msg);
     await ctx().saveChat?.();
-    return { ok: true, name: n.name, state }; // name-ok: result for the inspector
+    return { ok: true, name: target.name, who: subjectId, state }; // name-ok: result for the inspector
 }
 /**
  * [find] / /ws-find (the player), the tracker's found proposal and [ws_flag: found | Name]: judgeFound decides. Already here:
@@ -625,9 +674,10 @@ function npcPromptBits(loc) {
         const gate = p => { gateLines.push(P('narration.name_gate', { shown: shownName(p), name: p.name })); return P('narration.name_gate', { shown: shownName(p), name: `{{npc!:${p.id}}}` }); }; // name-ok: the gated line itself
         // M4: a concealed person's identity line: the real name (when the player knows it) rides in as the gated token, and the plain line joins the leak check's exemptions.
         const secretGate = p => { const plain = secretIdentityLine(p, env.pc); if (!plain) return ''; gateLines.push(plain); return secretIdentityLine(p, env.pc, `{{npc!:${p.id}}}`); };
-        const alongDue = p => P('narration.npc_along_due', { name: capFirst(shownName(p)), party: partyText(), where: p.alongDue.where, activity: p.alongDue.activity });
+        const viewer = viewpointAt(chat, chat.length - 1);
         const people = peopleNow();
-        const sl = npcSlices(present, focus, { tiers: npcTiers(present, focus, { chat, index: chat.length - 1, said, asked, people }), pc: env.pc, gate, secretGate, lines: { alongDue, said }, people });
+        const alongDue = p => P('narration.npc_along_due', { name: capFirst(shownName(p, viewer, people)), party: partyText(), where: p.alongDue.where, activity: p.alongDue.activity });
+        const sl = npcSlices(present, focus, { tiers: npcTiers(present, focus, { chat, index: chat.length - 1, said, asked, people, viewer }), pc: env.pc, gate, secretGate, lines: { alongDue, said }, people, viewer });
         return { ...sl, ...(absent.length ? { npcs_present: `${sl.npcs_present}\n${absent.join('\n')}` } : {}), after, protagonist };
     } catch (e) { console.warn('[WorldScrawl] npcs', e.message); return {}; }
 }
@@ -818,7 +868,7 @@ async function askRememberTry(id, name, { kind, hint, keep, noTimeout, out }) {
     let got = null;
     for (let t = 0; t < 2 && !got; t++) {
         let raw = null, cause = '';
-        try { raw = await gen(kind, { prompt, systemPrompt: P('npc.remember_system', { reply: baseReply('json'), fact_rules: P('npc.fact_rules'), memory_rules: P('npc.memory_rules'), garments: garmentList() }), responseLength: REMEMBER_LENGTH }, { at: id, shown: 'card', retry: t > 0, timeout: noTimeout ? 0 : callTimeoutMs(), cancelKey: nid ? rememberKey(nid) : null }); } catch (e) {
+        try { raw = await gen(kind, { prompt, systemPrompt: P('npc.remember_system', { reply: baseReply('json'), pc: pcName(), fact_rules: P('npc.fact_rules'), memory_rules: P('npc.memory_rules'), garments: garmentList() }), responseLength: REMEMBER_LENGTH }, { at: id, shown: 'card', retry: t > 0, timeout: noTimeout ? 0 : callTimeoutMs(), cancelKey: nid ? rememberKey(nid) : null }); } catch (e) {
             cause = rememberFailure(null, e);
             if (e?.code === 'timeout' || e?.code === 'cancelled') {
                 markLast(id, kind, 'failed', `no usable person: ${cause}`);
@@ -1061,10 +1111,12 @@ async function npcPreview(d) {
     const c = ctx(), chat = c.chat ?? [];
     if (!d?.chatId || d.chatId !== (c.chatId ?? c.getCurrentChatId?.())) return { ok: false, error: 'That chat is not open in SillyTavern any more.' };
     const state = previewState(chat, castPack()?.npcs ?? []);
-    const person = previewPerson(state, String(d.id ?? ''));
+    const reqViewer = typeof d.viewer === 'string' && d.viewer && state.has(d.viewer) ? d.viewer : viewpointNow(chat);
+    const person = previewPerson(state, String(d.id ?? ''), reqViewer);
     if (!person) return { ok: false, error: 'That person is not in this chat.' };
     const nameKnown = d.nameKnown === 'known' || d.nameKnown === 'unknown' ? d.nameKnown : 'chat';
-    return { ok: true, ...tierPreview(person, { people: [...state.values()], pc: pcName(), nameKnown }) };
+    const pc = (reqViewer && state.get(reqViewer)?.name) || pcName();
+    return { ok: true, ...tierPreview(person, { people: [...state.values()], pc, nameKnown, viewer: reqViewer }) };
 }
 async function npcChatEdit(d) {
     const c = ctx(), chat = c.chat ?? [];
@@ -1075,7 +1127,7 @@ async function npcChatEdit(d) {
     const id = String(d.id ?? '');
     if (!npcAt(chat, i, castPack()?.npcs ?? [], id)) return { ok: false, error: 'That person is not in this chat.' };
     // A schedule edit (the Cast pane's grid) is full entries only: never a pick or stored summary text.
-    const stamps = (Array.isArray(d.stamps) ? d.stamps : []).filter(s => s && CHAT_EDIT_TYPES.has(s.type)).map(s => { const { pick, about, ...rest } = s; return { ...(s.type === 'npc_schedule' ? rest : s), id, by: 'map' }; });
+    const stamps = (Array.isArray(d.stamps) ? d.stamps : []).filter(s => s && CHAT_EDIT_TYPES.has(s.type)).map(s => { const { pick, about, ...rest } = s; const targetId = s.type === 'npc_rel' && typeof s.id === 'string' && s.id && npcAt(chat, i, castPack()?.npcs ?? [], s.id) ? s.id : id; return { ...(s.type === 'npc_schedule' ? rest : s), id: targetId, by: 'map' }; });
     if (!stamps.length) return { ok: false, error: 'Nothing changed.' };
     if (stamps.some(s => s.type === 'npc_fact' && s.lasts != null && s.lasts !== '')) return { ok: false, error: FACT_LASTS_REFUSED };
     const person = npcAt(chat, i, castPack()?.npcs ?? [], id);
@@ -1193,9 +1245,10 @@ async function applyFacts({ carry = false, type = 'normal' } = {}) {
     // The prompt choke point: every person name in the block goes through the portal (the gated name line renders here).
     try {
         const people = peopleNow();
-        text = maskText(text, people); reminder = maskText(reminder, people);
+        const viewer = viewpointAt(ctx().chat ?? [], Math.max(0, (ctx().chat?.length ?? 1) - 1));
+        text = maskText(text, people, { viewer }); reminder = maskText(reminder, people, { viewer });
         // The check: an unknown person's name or alias left in the block (outside the gated lines) is a leak. Never blocks the turn.
-        const leaks = nameLeaks(gateLines.reduce((t, g) => t.split(g).join(''), `${text}\n${reminder}`), people);
+        const leaks = nameLeaks(gateLines.reduce((t, g) => t.split(g).join(''), `${text}\n${reminder}`), people, { viewer });
         if (leaks.length) {
             const reason = `the narrator's facts block names ${leaks.map(l => `"${l.name}"`).join(', ')} before the player learned it`;
             console.warn(`[WorldScrawl] name leak: ${reason}`);
