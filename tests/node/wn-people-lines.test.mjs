@@ -29,11 +29,11 @@ const card = (id, name, schedule) => ({ schema: 2, id, name, identity: { gist: `
 // every test asserts that precondition first, so a changed seed fails loudly instead of testing the wrong case.
 const CARDS = [
     // The landlady (name not known to the player): buying in the square 09:00-12:00 (the hesk-trace shape).
-    { ...card('hesk', 'Hesk', [{ might: [SQ], activity: 'buying for the inn', from: '09:00', to: '12:00' }]), unknownAs: 'the landlady' },
+    { ...card('hesk', 'Hesk', [{ might: [SQ], activity: 'buying for the inn', from: '09:00', to: '12:00' }]), relations: { pc: { attitude: 'indifferent', knows: 'unmet' } }, unknownAs: 'the landlady' },
     // Bryn: always the common room 09:00-12:00.
     card('bryn', 'Bryn', [{ might: [BAR], activity: 'waiting for the tide', from: '09:00', to: '12:00' }]),
     // Nell: 1% the common room, the rest nowhere (a [find] turns her down).
-    { ...card('nell', 'Nell', [{ might: [`${BAR}(1)`], activity: 'drinking', from: '09:00', to: '12:00' }]), unknownAs: 'the fishwife' },
+    { ...card('nell', 'Nell', [{ might: [`${BAR}(1)`], activity: 'drinking', from: '09:00', to: '12:00' }]), relations: { pc: { attitude: 'indifferent', knows: 'unmet' } }, unknownAs: 'the fishwife' },
     // Vera: the square almost always, the common room listed directly (a [find] brings her).
     card('vera', 'Vera', [{ might: [`${SQ}(99)`, `${BAR}(1)`], activity: 'selling eggs', from: '09:00', to: '12:00' }]),
     // Tam: the common room from 10:30 (comes in while the player waits).

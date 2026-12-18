@@ -145,7 +145,7 @@ test('the You line never carries an attitude of V toward the player', async () =
     await H.discovery.runTracker(i);
     const p = h.calls.filter(x => /PEOPLE\./.test(x.prompt)).at(-1)?.prompt ?? '';
     const you = p.split('\n').find(l => l.startsWith('You: ')) ?? '';
-    assert.match(you, /Disposition: \(none\)$/, you);
+    assert.match(you, /Disposition toward Mara Quill: \(none\)$/, you);
 });
 
 test('the portal\'s self rule is only the player\'s view: another character\'s view of V is unchanged', async () => {
@@ -153,7 +153,7 @@ test('the portal\'s self rule is only the player\'s view: another character\'s v
     const N = await import('../../extension/names.mjs');
     const mara = worldCasts.get('riverton').npcs.find(n => n.id === 'mara');
     assert.equal(N.knows(mara).known, true, 'V knows their own name');
-    assert.equal(N.knows(mara, 'hesk').known, false, 'Hesk does not, by this rule');
+    assert.equal(N.knows(mara, 'stranger').known, false, 'an unacquainted character does not, by this rule');
     h.c.chat[0].extra[NPC_KEY] = [];
     assert.equal(N.knows(mara).known, false, 'no pick: the old rule');
 });

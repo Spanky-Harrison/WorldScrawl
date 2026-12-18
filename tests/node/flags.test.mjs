@@ -506,7 +506,7 @@ test('the tracker scrap is one pass over the live place and every field a person
     assert.match(people, /Outfit: \(none\)/);
     assert.match(people, /Known facts: one; two; three; four; five; six; seven/);
     assert.match(people, /Memories: Joe lied about the coin/);
-    assert.match(people, /Disposition: indifferent \(Strangers are customers\)/);
+    assert.match(people, /Disposition toward You: indifferent \(Strangers are customers\)/);
     assert.doesNotMatch(people, /[Ss]tance/, 'R6 P6: the person line says Disposition, never stance');
     assert.match(ext.trackerScrap({ placeName: 'Hall' }), /This place: Hall\nDescription: \(none\)/);
     assert.match(ext.trackerScrap({ placeName: 'Taproom', displayName: 'The Uncommon Room' }), /This place: Taproom \(The Uncommon Room\)/);

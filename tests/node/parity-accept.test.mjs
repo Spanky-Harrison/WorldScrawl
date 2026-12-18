@@ -1141,11 +1141,11 @@ test('the tracker is told who is not known by name; its name item for someone no
     const { c } = boot();
     rememberWorlds({ default: 'riverton', worlds: [{ id: 'riverton', name: 'Riverton', cast: [LANDLADY] }] });
     const lines = trackerPeopleLines([{ id: 'hesk', name: 'Hesk', unknownAs: 'the landlady', nameKnown: false }, { id: 'tam', name: 'Tam', nameKnown: true }]);
-    assert.match(lines, /^Hesk \[hesk\] \(name not yet known\)\. Looks: /);
+    assert.match(lines, /^Hesk \[hesk\] \(name not known to You\)\. Looks: /);
     assert.doesNotMatch(lines, /they know this person only as/, 'the shown name is the line\'s own name: no second "known only as" line');
     assert.doesNotMatch(lines.split('\n')[1], /not yet known/);
     const tp = promptText('npc.tracker');
-    assert.match(tp, /"action": "name"[^\n]*listed as \(name not yet known\) has their name said in this exchange/);
+    assert.match(tp, /"action": "name"[^\n]*when someone listed has their name said aloud in this exchange/);
     assert.match(tp, /id is the handle in \[brackets\] after their name/);
     assert.match(tp, /\{\{memory_rules\}\}/);
     assert.match(promptText('npc.memory_rules'), /Call people by the names the story or this prompt gives them, never "the stranger" and never a bracketed handle/);

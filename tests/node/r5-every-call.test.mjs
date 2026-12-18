@@ -56,7 +56,7 @@ const HESK = person({
     schedule: [{ place: TAVERN, activity: 'pouring drinks', from: '06:00', to: '20:00', importance: 'high' }, { place: SQUARE, activity: 'walking the square', from: '20:00', to: '22:00' }, { activity: 'asleep', where: 'her own room', near: 'riverton:drowned_rat', from: '22:00', to: '06:00' }],
 });
 const LANE = 'riverton:streets/market_lane', BOOTH = 'riverton:streets/stall';
-const BRYN = { schema: 2, id: 'bryn', name: 'Bryn', kind: 'half-orc', identity: { role: 'a carter', gist: 'Bryn, a carter.' }, relations: { pc: { attitude: 'indifferent' } },
+const BRYN = { schema: 2, id: 'bryn', name: 'Bryn', kind: 'half-orc', identity: { role: 'a carter', gist: 'Bryn, a carter.' }, relations: { pc: { attitude: 'indifferent', knows: 'unmet' } },
     schedule: [{ might: [YARD, TAVERN], activity: 'loading a cart', from: '06:00', to: '09:00' }, { place: TAVERN, activity: 'drinking', from: '09:00', to: '23:00' },
         { might: [SQUARE, LANE], activity: 'wandering home', from: '23:00', to: '06:00' }] };
 let world = null;
@@ -363,7 +363,7 @@ async function pass(prompts) {
     // Bryn passes through while the player waits (his might blocks): he comes and goes.
     await run({ time: '05:30', here: YARD }, async env => { await turn(env, '[wait] 4h'); });
     await run({ time: '22:30', here: SQUARE }, async env => { await turn(env, '[wait] 8h'); });
-    await run({ time: '23:30', chat: [user('She knows my name.', stamps([{ type: 'npc_rel', v: 2, id: 'hesk', who: 'pc', state: 'named' }]))] }, async env => { await turn(env, '[find] Zqxhesk'); });
+    await run({ time: '23:30', chat: [user('She knows my name.', stamps([{ type: 'npc_rel', v: 2, id: 'pc', who: 'hesk', state: 'named' }]))] }, async env => { await turn(env, '[find] Zqxhesk'); });
     await run({ time: '19:40' }, async env => {
         await turn(env, '[move] up', { story: 'The landlady follows you up the stairs.', answers: { tracker: () => tracker({ people: [{ id: H(), action: 'came_along' }] }) } });
         await turn(env, '[wait] 30m');
@@ -573,11 +573,11 @@ test('R6 F3 / P5 / P6 on the shipped prompts: the Remember budget, the pattern q
     const trackers = real.calls.filter(c => c.kind === 'tracker');
     assert.ok(trackers.length);
     for (const t of trackers) {
-        assert.equal(t.prompt.split('disposition (their attitude toward the player)').length - 1, 1, 'introduced once');
+        assert.equal(t.prompt.split('disposition (their attitude toward ').length - 1, 1, 'introduced once');
         assert.match(t.prompt, /when their disposition actually shifted compared to the disposition and reason listed above/);
         assert.doesNotMatch(t.prompt + t.sys, /stance/i);
     }
-    assert.ok(trackers.some(t => /\. Disposition: friendly \(a towel\)$/m.test(t.prompt)), 'a listed person\'s Disposition line');
+    assert.ok(trackers.some(t => /\. Disposition toward [^:]+: friendly \(a towel\)$/m.test(t.prompt)), 'a listed person\'s Disposition line');
     // The first-attitude pick and the narrator say attitude.
     const dispo = real.calls.filter(c => c.kind === 'pick: disposition');
     assert.ok(dispo.length && dispo.every(c => /What is .+'s attitude toward .+\?/.test(c.prompt) && !/feel about|stance/i.test(c.prompt)));

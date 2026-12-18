@@ -29,20 +29,20 @@ test('rel: unmet until the first engagement, which sets met and moves unknown to
 test('rel: the #95 name tools write named; automatic changes never go back; only a player edit does', () => {
     const named = [bot([{ type: 'npc_name', v: 2, id: 'hesk', who: 'pc', source: 'bracket' }]), bot([{ type: 'npc_memory', v: 2, id: 'hesk', who: 'pc', note: 'Joe paid.' }])];
     const h = fold(named);
-    assert.deepEqual(h.relations.pc.knows, { state: 'named', at: 0, by: 'name bracket' });
+    assert.deepEqual(h.knownBy.pc, { state: 'named', at: 0, by: 'name bracket' });
     assert.deepEqual(knows(h), { known: true, reason: 'known: name bracket' });
-    named.push(bot([{ type: 'npc_rel', v: 2, id: 'hesk', who: 'pc', state: 'met' }]));
-    assert.deepEqual(fold(named).relations.pc.knows, { state: 'met', at: 2, by: 'player edit' });
+    named.push(bot([{ type: 'npc_rel', v: 2, id: 'pc', who: 'hesk', state: 'met' }]));
+    assert.deepEqual(fold(named).knownBy.pc, { state: 'met', at: 2, by: 'player edit' });
     assert.equal(knows(fold(named)).known, false);
-    named.push(bot([{ type: 'npc_rel', v: 2, id: 'hesk', who: 'pc', state: 'bogus' }]));
-    assert.equal(fold(named).relations.pc.knows.state, 'met', 'unknown state ignored');
-    assert.match(stampSummary({ type: 'npc_rel', v: 2, id: 'hesk', who: 'pc', state: 'unmet' }, 'Hesk', { personName: id => ({ pc: 'Joe' })[id] }), /Joe set Hesk to hasn't met/); // P1b-2: who by display name
+    named.push(bot([{ type: 'npc_rel', v: 2, id: 'pc', who: 'hesk', state: 'bogus' }]));
+    assert.equal(fold(named).knownBy.pc.state, 'met', 'unknown state ignored');
+    assert.match(stampSummary({ type: 'npc_rel', v: 2, id: 'hesk', who: 'pc', state: 'unmet' }, 'Hesk', { personName: id => ({ pc: 'Joe' })[id] }), /Hesk → Joe: hasn't met/);
 });
 
 test('rel: /ws-know arguments', () => {
-    assert.deepEqual(parseRelArg('Hesk | met'), { name: 'Hesk', state: 'met' });
-    assert.deepEqual(parseRelArg('Hesk | knows the name'), { name: 'Hesk', state: 'named' });
-    assert.deepEqual(parseRelArg("Hesk | hasn't met"), { name: 'Hesk', state: 'unmet' });
+    assert.deepEqual(parseRelArg('Hesk | met'), { who: '', name: 'Hesk', state: 'met' });
+    assert.deepEqual(parseRelArg('Hesk | knows the name'), { who: '', name: 'Hesk', state: 'named' });
+    assert.deepEqual(parseRelArg("Hesk | hasn't met"), { who: '', name: 'Hesk', state: 'unmet' });
     assert.equal(parseRelArg('Hesk').state, null);
 });
 

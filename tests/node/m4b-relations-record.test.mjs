@@ -67,15 +67,15 @@ test('one record: the file rows are the start; disposition and npc_bond stamps w
     const h = boot(HERE);
     const start = her(h);
     for (const k of ['disposition', 'rel', 'fromCast']) assert.equal(k in start, false, k + ' is gone');
-    assert.deepEqual(start.relations['old-tom'], { attitude: 'unfriendly', reason: 'he never pays', bond: 'owes him money; avoids him' });
-    assert.deepEqual(start.relations.pc, { attitude: 'indifferent', reason: 'Strangers are customers until they make trouble.' });
+    assert.deepEqual(start.relations['old-tom'], { attitude: 'unfriendly', reason: 'he never pays', bond: 'owes him money; avoids him', knows: { state: 'named', at: null, by: 'cast file' } });
+    assert.deepEqual(start.relations.pc, { attitude: 'indifferent', reason: 'Strangers are customers until they make trouble.', knows: { state: 'unmet', at: null, by: 'cast file' } });
     assert.deepEqual(NPC.attitudeOf(start), { value: 'indifferent', reason: 'Strangers are customers until they make trouble.' });
     assert.deepEqual(NPC.attitudeOf(start, 'old-tom'), { value: 'unfriendly', reason: 'he never pays' });
     assert.deepEqual(NPC.attitudeOf(start, 'bryn'), { value: 'unknown', reason: '' });
     const d = stamp(h, { type: 'npc_disposition', who: 'old-tom', value: 'friendly', reason: 'he paid at last', dramatic: true });
     const b = stamp(h, { type: 'npc_bond', who: 'old-tom', text: 'paid his debt; drinks on credit again' });
     const now = her(h);
-    assert.deepEqual(now.relations['old-tom'], { attitude: 'friendly', reason: 'he paid at last', bond: 'paid his debt; drinks on credit again', knows: { state: 'met', at: 0, by: 'disposition' } });
+    assert.deepEqual(now.relations['old-tom'], { attitude: 'friendly', reason: 'he paid at last', bond: 'paid his debt; drinks on credit again', knows: { state: 'named', at: null, by: 'cast file' } });
     assert.deepEqual(now.castRelations['old-tom'], { attitude: 'unfriendly', reason: 'he never pays', bond: 'owes him money; avoids him' }, 'the file start stays beside it');
     assert.equal(NPC.dispositionFold(d).from, 'unfriendly', 'the ladder starts from the file attitude');
     assert.equal(NPC.claimResult(now, d), 'landed');
@@ -100,8 +100,8 @@ test('each message keeps its own relation record: a later stamp never changes an
     const h = boot(HERE);
     h.c.chat.push({ is_user: false, mes: 'Tom pays.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { [NPC.NPC_KEY]: [{ swipe: 0, v: 2, id: 'hesk', type: 'npc_disposition', who: 'old-tom', value: 'indifferent', reason: 'he paid' }, { swipe: 0, v: 2, id: 'hesk', type: 'npc_bond', who: 'old-tom', text: 'square now' }] } });
     const frames = NPC.framesOf(h.c.chat, 1, scene.castPack().npcs);
-    assert.deepEqual(frames[0].get('hesk').relations['old-tom'], { attitude: 'unfriendly', reason: 'he never pays', bond: 'owes him money; avoids him' });
-    assert.deepEqual(frames[1].get('hesk').relations['old-tom'], { attitude: 'indifferent', reason: 'he paid', bond: 'square now', knows: { state: 'met', at: 1, by: 'disposition' } });
+    assert.deepEqual(frames[0].get('hesk').relations['old-tom'], { attitude: 'unfriendly', reason: 'he never pays', bond: 'owes him money; avoids him', knows: { state: 'named', at: null, by: 'cast file' } });
+    assert.deepEqual(frames[1].get('hesk').relations['old-tom'], { attitude: 'indifferent', reason: 'he paid', bond: 'square now', knows: { state: 'named', at: null, by: 'cast file' } });
 });
 
 test('npc_bond: toward the player by default, at most 240 characters; a bond is no longer an npc_fact path; an empty one is nothing', async () => {
@@ -111,7 +111,7 @@ test('npc_bond: toward the player by default, at most 240 characters; a bond is 
     let p = her(h);
     assert.equal(p.relations.pc.bond, undefined, 'the old fact path writes nothing');
     assert.equal(p.facts.includes('old fact path'), false);
-    assert.deepEqual(p.relations.Corran, { bond: 'late husband, drowned in a spring flood eleven years ago' });
+    assert.deepEqual(p.relations.Corran, { bond: 'late husband, drowned in a spring flood eleven years ago', knows: { state: 'named', at: null, by: 'cast file' } });
     stamp(h, { who: 'pc', type: 'npc_bond', text: 'x'.repeat(241) });
     assert.equal(her(h).relations.pc.bond, undefined, 'over the cap is refused, like a file bond');
     stamp(h, { who: 'pc', type: 'npc_bond', text: 'x'.repeat(240) });
@@ -122,18 +122,18 @@ test('npc_bond: toward the player by default, at most 240 characters; a bond is 
 
 test('knows: npc_name, npc_rel and a first meeting write relations.<who>.knows; names reads it', async () => {
     const h = boot(HERE);
-    assert.deepEqual(NPC.relOf(her(h)), { state: 'unmet', at: null, by: '' });
+    assert.deepEqual(NPC.relOf(her(h)), { state: 'unmet', at: null, by: 'cast file' });
     stamp(h, { who: 'pc', type: 'npc_memory', note: 'Saw the player come in.' });
     assert.deepEqual(her(h).relations.pc.knows, { state: 'met', at: 0, by: 'memory' });
     assert.equal(her(h).relations.pc.attitude, 'indifferent', 'a first meeting keeps the file attitude');
     assert.equal(knows(her(h)).known, false);
     stamp(h, { type: 'npc_name', who: 'pc', source: 'bracket' });
-    assert.deepEqual(NPC.relOf(her(h)), { state: 'named', at: 0, by: 'name bracket' });
+    assert.deepEqual(her(h).knownBy.pc, { state: 'named', at: 0, by: 'name bracket' });
     assert.equal(knows(her(h)).known, true);
     stamp(h, { type: 'npc_rel', who: 'pc', state: 'met' });
     assert.deepEqual(NPC.relOf(her(h)), { state: 'met', at: 0, by: 'player edit' });
     stamp(h, { type: 'npc_name', who: 'old-tom', source: 'tracker' });
-    assert.deepEqual(her(h).relations['old-tom'].knows, { state: 'named', at: 0, by: 'heard in dialogue' });
+    assert.deepEqual(NPC.npcAt(h.c.chat, h.c.chat.length - 1, scene.castPack().npcs, 'old-tom').relations.hesk.knows, { state: 'named', at: null, by: 'cast file' });
     assert.equal(her(h).relations['old-tom'].attitude, 'unfriendly', 'meeting Tom keeps her file attitude to him');
     stamp(h, { type: 'npc_follow', who: 'Bryn' });
     assert.deepEqual(her(h).relations.Bryn, { knows: { state: 'met', at: 0, by: 'follow' }, attitude: 'indifferent', reason: 'just met' });
@@ -152,7 +152,7 @@ test('export: the file start without the playthrough, the play attitude with it;
     stamp(h, { type: 'npc_follow', who: 'Bryn' });
     const p = her(h);
     const file = exportRecord(p), play = exportRecord(p, { includePlay: true });
-    assert.deepEqual(file.relations, { pc: { attitude: 'indifferent', reason: 'Strangers are customers until they make trouble.' }, Corran: { bond: 'late husband, drowned in a spring flood eleven years ago' },
+    assert.deepEqual(file.relations, { pc: { attitude: 'indifferent', reason: 'Strangers are customers until they make trouble.', knows: 'unmet' }, Corran: { bond: 'late husband, drowned in a spring flood eleven years ago' },
         'old-tom': { attitude: 'unfriendly', reason: 'he never pays', bond: 'paid his debt' } });
     assert.deepEqual(play.relations, { pc: { attitude: 'unfriendly' }, Corran: { bond: 'late husband, drowned in a spring flood eleven years ago' },
         'old-tom': { attitude: 'friendly', reason: 'he paid at last', bond: 'paid his debt' }, Bryn: { attitude: 'indifferent', reason: 'just met' } });
@@ -232,7 +232,7 @@ test('Ast R1: clearing a bond, deleting a row with a bond, or renaming such a ro
     assert.deepEqual(edit(f => { f.relations = f.relations.filter(r => r.who !== 'old-tom'); }), { stamps: [], cannot: [NOATT('old-tom'), CLEAR('old-tom')] });
     assert.deepEqual(edit(f => { f.relations = f.relations.filter(r => r.who !== 'Bryn'); }), { stamps: [], cannot: [NOATT('Bryn')] });
     // Rename a row that has a bond: the new person gets the bond, the old one is reported.
-    assert.deepEqual(edit(f => { f.relations = f.relations.map(r => (r.who === 'old-tom' ? { ...r, who: 'Tom' } : r)); }), { stamps: [{ type: 'npc_disposition', who: 'Tom', value: 'unfriendly', reason: 'he never pays', dramatic: true }, { type: 'npc_bond', who: 'Tom', text: 'drinks on credit' }], cannot: [NOATT('old-tom'), CLEAR('old-tom')] });
+    assert.deepEqual(edit(f => { f.relations = f.relations.map(r => (r.who === 'old-tom' ? { ...r, who: 'Tom' } : r)); }), { stamps: [{ type: 'npc_disposition', who: 'Tom', value: 'unfriendly', reason: 'he never pays', dramatic: true }, { type: 'npc_rel', who: 'Tom', state: 'named' }, { type: 'npc_bond', who: 'Tom', text: 'drinks on credit' }], cannot: [NOATT('old-tom'), CLEAR('old-tom')] });
     // Unchanged bonds, and a file bond left as it is, report nothing.
     assert.deepEqual(edit(() => {}), { stamps: [], cannot: [] });
     // The Corran row (a file bond) cleared and the player bond cleared, together.
@@ -306,7 +306,8 @@ test('the attitude line: fed when set (file or play), never as unknown; a rememb
     h = boot(HERE);
     h.c.chat[0].extra[NPC.NPC_KEY] = [{ v: 2, type: 'ws_control', control: 'pc', swipe: null }, { swipe: 0, ...createStamp('maren', { name: 'Maren', gist: 'A knife-grinder.' }), knownBy: 'tam' }];
     const m = NPC.npcAt(h.c.chat, 0, scene.castPack().npcs, 'maren');
-    assert.deepEqual(m.relations, { tam: { knows: { state: 'named', at: 0, by: 'remembered' } } });
+    assert.deepEqual(m.knownBy, { tam: { state: 'named', at: 0, by: 'remembered' } });
+    assert.deepEqual(m.relations.tam.knows, { state: 'met', at: 0, by: 'remembered' });
     assert.equal(NPC.relOf(m).state, 'unmet');
 });
 

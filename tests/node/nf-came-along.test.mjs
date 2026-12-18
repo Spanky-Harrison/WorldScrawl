@@ -140,7 +140,7 @@ test('the prompt: on the move turn the tracker sees "Just left behind in Common 
     const p = trackerPrompt(seen, 0);
     const i = p.indexOf('People here:'), j = p.indexOf('Just left behind in Common Room (with the player there before this move; not here unless this reply shows them here with the player now):\n');
     assert.ok(i >= 0 && j > i, p);
-    assert.match(p.slice(j), new RegExp(`^the landlady \\[${hesk()}\\] \\(name not yet known\\)\\. Looks: `, 'm'));
+    assert.match(p.slice(j), new RegExp(`^the landlady \\[${hesk()}\\] \\(name not known to [^)]+\\)\\. Looks: `, 'm'));
     assert.doesNotMatch(p, /Hesk/, 'masked with the scrap');
     await exchange(c, 'I look at the well.', 'Water glints far below.');
     assert.doesNotMatch(trackerPrompt(seen, 1), /Just left behind in /);
