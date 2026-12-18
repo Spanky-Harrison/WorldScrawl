@@ -235,6 +235,7 @@ export function judgeLearn({ person, learner = selfId(), v = selfId(), people = 
     if (!saidOnly && !present.some(p => p.id === person.id)) return { ok: false, reason: `${person.name} is not here` };
     const isV = !v || !lId || lId === v;
     const whoLabel = isV ? 'the player' : (lRec?.name || lId);
+    if (!isV && !present.some(p => p.id === lId)) return { ok: false, reason: `${whoLabel} is not here` };
     if (knowsRow(person, learner, people ?? present).state === 'named' || !person.unknownAs) return { ok: false, reason: `${whoLabel} already knows ${person.name}'s name` };
     if (!isNameOf(person, heard)) return { ok: false, reason: `"${String(heard ?? '').trim()}" is not ${person.name}'s name` };
     const name = namesOf(person).find(n => nameIn(heard, n) || normName(n) === normName(heard)) ?? heard;

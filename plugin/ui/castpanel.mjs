@@ -934,7 +934,7 @@ export function castPanel(doc, io) {
             const p = Object.fromEntries(Object.entries(formProblems(f, { places, ids, resolve: rctx.resolve })).filter(([k]) => part === 'all' || editPartOf(k) === part));
             for (const [k, e] of errs) e.textContent = p[k] ?? '';
             // Warnings (overlap, not on the map yet, a probable typo) are shown but never block saving.
-            const w = formWarnings(f, { resolve: rctx.resolve, baseMode: !chatMode, catalog: data?.catalog ?? null, anatomy: data?.anatomy ?? null, people: rows.filter(x => x.id).map(x => ({ id: x.id, name: x.name, aliases: x.rec?.aliases ?? x.play?.aliases ?? [] })) });
+            const w = formWarnings(f, { resolve: rctx.resolve, baseMode: !chatMode, catalog: data?.catalog ?? null, anatomy: data?.anatomy ?? null, people: rows.filter(x => x.id).map(x => ({ id: x.id, name: x.name, aliases: x.rec?.aliases ?? x.play?.aliases ?? [], relations: x.rec?.relations ?? x.play?.record?.relations ?? {} })) });
             for (const [k, e] of warns) e.textContent = w[k] ?? '';
             form.querySelectorAll('.cf-row, .cf-sched').forEach(x => x.classList.remove('bad'));
             for (const k of Object.keys(p)) errs.get(k)?.parentElement?.classList.add('bad');
