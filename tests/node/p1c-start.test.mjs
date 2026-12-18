@@ -233,3 +233,48 @@ test('selfFieldLabels: null with no V; chat mode reads "Toward"; an uncarded V f
         assert.equal(castdata.selfFieldLabels(false, undefined).name, 'pc');
     } finally { castdata.setSelf('pc'); }
 });
+
+// ---- P1c R2 survivors: the id cap, a <id>.json file holding another id, and a pc card in the popup.
+test('persona card id: the name slug is cut to 48 characters (like every other id from a name), and a cut that ends on a dash drops it', () => {
+    assert.equal(personaCardId('a'.repeat(60)), 'a'.repeat(48));
+    assert.equal(personaCardId('a'.repeat(48)), 'a'.repeat(48), 'exactly 48 is kept');
+    assert.equal(personaCardId('b'.repeat(47) + ' cee'), 'b'.repeat(47), 'the cut lands on the dash, which is trimmed');
+    assert.equal(personaRecord({ name: 'Wren '.repeat(20) }).id.length <= 48, true);
+    assert.equal(personaRecord({ name: 'c'.repeat(70) }).id, 'c'.repeat(48));
+    const dir = temp(), c = client(dir);
+    const r = post(c, { name: 'd'.repeat(70), description: 'A tinker.' });
+    assert.equal(r.status_code, 200, JSON.stringify(r.json()));
+    assert.equal(r.json().id, 'd'.repeat(48)); assert.equal(r.json().file, 'd'.repeat(48) + '.json');
+});
+
+test('persona card: a file named <id>.json that holds another id is that existing card: returned by the id inside it, created false, left alone', () => {
+    const dir = temp(), c = client(dir);
+    fs.writeFileSync(cardFile(dir, 'wren'), JSON.stringify({ schema: 2, id: 'traveller', name: 'The Traveller', identity: { gist: 'x' } }, null, 2));
+    const b0 = bytes(dir, 'wren'), before = castIds(dir);
+    const r = post(c, { name: 'Wren', description: 'Changed.' });
+    assert.equal(r.status_code, 200, JSON.stringify(r.json()));
+    assert.equal(r.json().created, false);
+    assert.equal(r.json().file, 'wren.json');
+    assert.equal(r.json().id, 'traveller', 'the id inside the file, not the name slug');
+    assert.equal(r.json().record.name, 'The Traveller');
+    assert.ok(bytes(dir, 'wren').equals(b0), 'untouched');
+    assert.deepEqual(castIds(dir), before, 'no new file');
+});
+
+test('askWhoToPlay: a cast card with id pc is listed as an ordinary character', async () => {
+    const { rememberWorlds } = await import('../../extension/clock.mjs');
+    const { castPack } = await import('../../extension/scene.mjs');
+    rememberWorlds({ default: 'riverton', worlds: [{ id: 'riverton', name: 'Riverton', cast: [{ ok: true, id: 'hesk', name: 'Hesk' }, { ok: true, id: 'pc', name: 'User' }] }] });
+    assert.deepEqual(castPack().npcs.map(n => n.id), ['hesk', 'pc']);
+    await withPersona('', '', async () => {
+        const doc = makeDoc();
+        doc.removeEventListener = () => {};
+        globalThis.document = doc;
+        const pend = footer.askWhoToPlay();
+        const box = doc.body.querySelector('.worldscrawl_who');
+        const ids = [...box.querySelectorAll('.worldscrawl_who_pick')].map(b => b.dataset.id);
+        assert.deepEqual(ids, ['hesk', 'pc']);
+        for (const fn of box.querySelector('.worldscrawl_who_cancel').listeners.click ?? []) fn({ type: 'click', target: null, stopPropagation() {}, preventDefault() {} });
+        assert.equal(await pend, null);
+    });
+});
