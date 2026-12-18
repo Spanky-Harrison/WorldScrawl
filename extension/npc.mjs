@@ -379,12 +379,12 @@ function blankFrom(rec) {
         looks, body, outfit, castLooks: looks, base, effects: [], fileEffects: cloneList(rec.fileEffects), caches: {}, appearanceHow: 'base', appearanceKey: '',
         appearance: clone(rec.appearance ?? {}), worn: cloneList(rec.worn), carried: cloneList(rec.carried), ...(rec.dressAs ? { dressAs: rec.dressAs } : {}),
         unknownAs: rec.unknownAs ?? '', aliases: Array.isArray(rec.aliases) ? rec.aliases.filter(a => typeof a === 'string' && a.trim()) : [],
-        unconfirmed: [...(rec.unconfirmed ?? [])], relations: clone(rec.relations ?? {}), castRelations: clone(rec.relations ?? {}), secrets: cloneList(rec.secrets), // castRelations (M4b): the file's rows as authored, for export without the playthrough
+        unconfirmed: [...(rec.unconfirmed ?? [])], relations: normalizeStartRelations(rec.relations), castRelations: clone(rec.relations ?? {}), secrets: cloneList(rec.secrets), // castRelations (M4b): the file's rows as authored, for export without the playthrough
         facts: [...(rec.facts ?? [])], core: [...(rec.core ?? [])], historical: [...(rec.historical ?? [])], memory: [...(rec.memory ?? rec.historical ?? [])].slice(-MEMORY_CAP),
         schedule: (rec.schedule ?? []).map(e => ({ ...e })),
         ...(rec.stats !== undefined ? { stats: clone(rec.stats) } : {}), ...(rec.image !== undefined ? { image: rec.image } : {}),
         ...(rec.playable === true ? { playable: true } : {}), // P1b R1: carried on the runtime person, so Save as new NPC / Update keep it
-        ok: rec.ok !== false, from: rec.from ?? 'cast', following: null, held: null, appearances: [], stays: [], found: {},
+        ok: rec.ok !== false, from: rec.from ?? 'cast', following: null, held: null, appearances: [], stays: [], found: {}, knownBy: clone(rec.knownBy ?? {}),
     };
 }
 
@@ -398,7 +398,7 @@ function snapshot(state) {
         effects: (n.effects ?? []).map(e => ({ ...e, fields: (e.fields ?? []).slice(), text: e.text ? { ...e.text } : undefined })),
         caches: clone(n.caches ?? {}),
         following: n.following ? { ...n.following } : null, held: n.held ? { ...n.held } : null, schedule: n.schedule,
-        found: Object.fromEntries(Object.entries(n.found ?? {}).map(([k, v]) => [k, { ...v }])),
+        found: Object.fromEntries(Object.entries(n.found ?? {}).map(([k, v]) => [k, { ...v }])), knownBy: clone(n.knownBy ?? {}),
     });
     return out;
 }
@@ -498,17 +498,72 @@ export function reviewSummary(c, who, rows) {
     return labels.map(l => `${who}: ${l} rewritten${tail}`);
 }
 
-/** How well an actor knows this person, in order. Automatic changes only move forward; a player edit (npc_rel) can go back. */
-export const REL_STATES = ['unmet', 'met', 'named'];
+/** How well an actor knows another person, in order. Automatic changes only move forward; a player edit (npc_rel) can go back. */
+export const REL_STATES = npc.REL_STATES ?? ['unmet', 'met', 'named'];
+/** Convert authored string knows on file relation rows into folded {state, at, by} objects on a fresh runtime copy. */
+function normalizeStartRelations(raw) {
+    const out = clone(raw ?? {});
+    for (const r of Object.values(out)) {
+        if (typeof r?.knows === 'string' && REL_STATES.includes(r.knows)) r.knows = { state: r.knows, at: null, by: 'cast file' };
+    }
+    return out;
+}
+/**
+ * P2a (§2.2, Ast R1 #7, Ast R2 #3): seed starting `knows` on every cast pair before play-time stamps fold.
+ * For A's knowledge of B (A.relations[B].knows):
+ *   2. Explicit starting `knows` on A's own row (A.castRelations[B].knows)
+ *   3. If A has an authored row toward B (without explicit `knows`), A starts 'named' (implied default on own row)
+ *   4. Else if B has an authored row toward A: explicit `knows` on B's reverse row (step 3), else 'named' (step 4)
+ *   5. Otherwise unmet.
+ */
+export function seedStartingKnowledge(state) {
+    const authored = r => (typeof r?.knows === 'string' && REL_STATES.includes(r.knows) ? r.knows : null);
+    const list = [...state.values()];
+    for (const a of list) {
+        for (const b of list) {
+            if (a.id === b.id) continue;
+            const ownRow = a.castRelations?.[b.id];
+            const revRow = b.castRelations?.[a.id];
+            if (!ownRow && !revRow) continue;
+            const st = authored(ownRow) ?? (ownRow ? 'named' : authored(revRow) ?? 'named');
+            relRow(a, b.id).knows = { state: st, at: null, by: 'cast file' };
+        }
+        for (const [who, ownRow] of Object.entries(a.castRelations ?? {})) {
+            if (who === a.id || state.has(who)) continue;
+            const st = authored(ownRow) ?? 'named';
+            relRow(a, who).knows = { state: st, at: null, by: 'cast file' };
+            a.knownBy = a.knownBy ?? {};
+            a.knownBy[who] = { state: st, at: null, by: 'cast file' };
+        }
+    }
+}
 /** The attitude a first meeting sets (the engine's default, not the story's: never fed as a relation to another person). */
 const JUST_MET = { value: 'indifferent', reason: 'just met' };
-/** Move `who`'s relationship with `n` forward to `state` (never back). The first meeting moves an unknown attitude to indifferent. */
+/** Move `n`'s knowledge of `who` forward to `state` (never back). The first meeting moves an unknown attitude to indifferent. */
 function relUp(n, who, state, at, by) {
+    if (!n || !who || n.id === who) return;
     const row = relRow(n, who);
     const cur = row.knows?.state ?? 'unmet';
     if (REL_STATES.indexOf(state) <= REL_STATES.indexOf(cur)) return;
     row.knows = { state, at, by };
     if (cur === 'unmet' && !row.attitude) Object.assign(row, { attitude: JUST_MET.value, reason: JUST_MET.reason });
+}
+/** Move an uncarded actor `who`'s knowledge of `n` forward to `state` on `n.knownBy[who]` (separate from `n.relations[who]`). */
+function knownByUp(n, who, state, at, by) {
+    if (!n || !who || n.id === who) return;
+    n.knownBy = n.knownBy ?? {};
+    const cur = n.knownBy[who]?.state ?? 'unmet';
+    if (REL_STATES.indexOf(state) <= REL_STATES.indexOf(cur)) return;
+    n.knownBy[who] = { state, at, by };
+}
+/** Mark two characters as having met each other (both directions, forward-only). */
+function meetBoth(state, aId, bId, at, by) {
+    if (!aId || !bId || aId === bId) return;
+    const a = state.get(aId), b = state.get(bId);
+    if (a) relUp(a, bId, 'met', at, by);
+    else if (b) knownByUp(b, aId, 'met', at, by);
+    if (b) relUp(b, aId, 'met', at, by);
+    else if (a) knownByUp(a, bId, 'met', at, by);
 }
 /** M4b: n's one relation record toward `who` (made empty when missing): {attitude, reason, bond, knows: {state, at, by}}. */
 function relRow(n, who) {
@@ -517,12 +572,15 @@ function relRow(n, who) {
 }
 export const REL_TEXT = { unmet: "hasn't met them", met: "met, doesn't know the name", named: 'knows the name' };
 const REL_WORDS = { unmet: 'unmet', "hasn't met": 'unmet', 'not met': 'unmet', never: 'unmet', met: 'met', named: 'named', name: 'named', 'knows the name': 'named', known: 'named' };
-/** '/ws-know Hesk | met' → {name, state}; null state when the word is not one of them. */
+/** '/ws-know Hesk | met' or '/ws-know Mara knows Hesk | named' → {who, name, state}; null state when invalid. */
 export function parseRelArg(text) {
-    const [name, word = ''] = String(text ?? '').split('|').map(x => x.trim());
-    return { name: name ?? '', state: REL_WORDS[word.toLowerCase()] ?? null };
+    const [left = '', word = ''] = String(text ?? '').split('|').map(x => x.trim());
+    const m = /^(.+?)\s+knows\s+(.+)$/i.exec(left);
+    const who = m ? m[1].trim() : '';
+    const name = m ? m[2].trim() : left;
+    return { who, name, state: REL_WORDS[word.toLowerCase()] ?? null };
 }
-/** The relationship record for `who`: {state, at, by}; unmet (at null) when nothing set it. */
+/** P2a: what `n` knows of `who` (n.relations[who].knows): {state, at, by}; unmet (at null) when nothing set it. */
 export const relOf = (n, who = selfId()) => n?.relations?.[who]?.knows ?? { state: 'unmet', at: null, by: '' };
 /** M4b: n's attitude toward `who` (the player unless given): {value, reason}; value 'unknown' when none is set. */
 export const attitudeOf = (n, who = selfId()) => { const r = n?.relations?.[who]; return r?.attitude ? { value: r.attitude, reason: r.reason ?? '' } : { value: 'unknown', reason: '' }; };
@@ -536,13 +594,28 @@ function applyStamp(state, s, index, elapsed = null) {
         const name = str(s.record.name, 80); // name-ok: a remember card answer (inbound)
         const f = readRecordFields(s.record);
         if (!name || !f.gist) return;
-        // Whoever remembered them knows their name: knownBy, the controlled character when it was stamped (P1b-2).
+        // P2a: whoever remembered them (knownBy = V at stamp time) knows their name; the new person has met knownBy.
         const n = blankFrom({ ...f, id, name, ok: true, from: 'play', schedule: [], relations: {}, historical: [], memory: [] });
-        if (str(s.knownBy, 40)) relRow(n, str(s.knownBy, 40)).knows = { state: 'named', at: index, by: 'remembered' };
         state.set(id, n);
+        const kb = str(s.knownBy, 40);
+        if (kb) {
+            const learner = state.get(kb);
+            if (learner) relRow(learner, id).knows = { state: 'named', at: index, by: 'remembered' };
+            else { n.knownBy = n.knownBy ?? {}; n.knownBy[kb] = { state: 'named', at: index, by: 'remembered' }; }
+            relUp(n, kb, 'met', index, 'remembered');
+        }
         return;
     }
     if (s.type === 'npc_decline') return;
+    // P2a: npc_rel where subject `id` is an uncarded id (e.g. 'pc') writes target.knownBy[id].
+    if (s.type === 'npc_rel' && id && !state.has(id)) {
+        const target = str(s.who, 40) ? state.get(str(s.who, 40)) : null;
+        if (target && target.id !== id && REL_STATES.includes(s.state)) {
+            target.knownBy = target.knownBy ?? {};
+            target.knownBy[id] = { state: s.state, at: index, by: 'player edit' };
+        }
+        return;
+    }
     const n = id ? state.get(id) : null;
     if (!n) return;
     if (s.type === 'npc_fact') {
@@ -563,7 +636,8 @@ function applyStamp(state, s, index, elapsed = null) {
     if (s.type === 'npc_memory') {
         const note = str(s.note, 240);
         if (!note) return;
-        if (str(s.who, 40)) relUp(n, str(s.who, 40), 'met', index, 'memory');
+        const who = str(s.who, 40);
+        if (who) meetBoth(state, id, who, index, 'memory');
         n.memory.push(note);
         if (n.memory.length > MEMORY_CAP) n.memory.splice(0, n.memory.length - MEMORY_CAP);
         return;
@@ -571,7 +645,7 @@ function applyStamp(state, s, index, elapsed = null) {
     if (s.type === 'npc_disposition') {
         const who = str(s.who, 40);
         if (!who) return; // P1b-2: stamps carry ids; no default who
-        relUp(n, who, 'met', index, 'disposition');
+        meetBoth(state, id, who, index, 'disposition');
         const row = relRow(n, who);
         const cur = row.attitude || 'unknown';
         const value = clampDisposition(cur, s.value, !!s.dramatic);
@@ -580,10 +654,19 @@ function applyStamp(state, s, index, elapsed = null) {
         Object.assign(row, { attitude: value, reason: str(s.reason, 240) ?? '' });
         return;
     }
-    if (s.type === 'npc_name') { if (!str(s.who, 40)) return; relUp(n, str(s.who, 40), 'named', index, s.source === 'bracket' ? 'name bracket' : s.source === 'tracker' ? 'heard in dialogue' : s.source === 'player line' ? 'said by the player' : 'name flag'); return; }
-    if (s.type === 'npc_rel') { // the player's edit: the only way back
+    if (s.type === 'npc_name') {
+        // P2a (§2.2): npc_name {id: named, who: learner} writes learner.relations[named].knows = 'named' (or n.knownBy[who] when uncarded).
         const who = str(s.who, 40);
-        if (who && REL_STATES.includes(s.state)) relRow(n, who).knows = { state: s.state, at: index, by: 'player edit' };
+        if (!who || who === id) return;
+        const by = s.source === 'bracket' ? 'name bracket' : s.source === 'tracker' ? 'heard in dialogue' : s.source === 'player line' ? 'said by the player' : 'name flag';
+        const learner = state.get(who);
+        if (learner) relUp(learner, id, 'named', index, by);
+        else knownByUp(n, who, 'named', index, by);
+        return;
+    }
+    if (s.type === 'npc_rel') { // P2a: id's knowledge of who (the player's edit: the only way back)
+        const who = str(s.who, 40);
+        if (who && who !== id && REL_STATES.includes(s.state)) relRow(n, who).knows = { state: s.state, at: index, by: 'player edit' };
         return;
     }
     if (s.type === 'npc_found') {
@@ -594,7 +677,7 @@ function applyStamp(state, s, index, elapsed = null) {
         n.found[where] = { place, at: index };
         return;
     }
-    if (s.type === 'npc_follow') { const who = str(s.who, 40); if (!who) return; relUp(n, who, 'met', index, 'follow'); n.following = { who, at: index }; n.held = null; return; }
+    if (s.type === 'npc_follow') { const who = str(s.who, 40); if (!who) return; meetBoth(state, id, who, index, 'follow'); n.following = { who, at: index }; n.held = null; return; }
     // Came along on the reply to a move (4-NF): held where the player is at that reply, by the same hold as a stay (no
     // following state). The next move is judged on its own.
     if (s.type === 'npc_along') {
@@ -671,6 +754,7 @@ export function framesOf(chat, index, cast = [], clock = null, { pin = true } = 
     const end = Math.max(-1, Math.min(index ?? -1, (chat?.length ?? 0) - 1));
     const state = new Map();
     for (const rec of cast ?? []) if (rec?.ok && rec.id && !state.has(rec.id)) state.set(rec.id, blankFrom(rec));
+    seedStartingKnowledge(state);
     const frames = [];
     for (let i = 0; i <= end; i++) {
         let el = null;
@@ -678,7 +762,14 @@ export function framesOf(chat, index, cast = [], clock = null, { pin = true } = 
         const active = chat[i]?.swipe_id ?? 0;
         for (const s of stampsOn(chat[i], active)) applyStamp(state, s, i, Number.isFinite(el) ? el : null);
         const flagged = flagsOn(chat[i]).map(normName);
-        if (flagged.length) for (const n of state.values()) if (flagged.includes(normName(n.name)) || flagged.includes(n.id)) { const v = viewpointAt(chat, i); if (v && n.id !== v) relUp(n, v, 'met', i, 'npc flag'); } // name-ok: inbound match
+        if (flagged.length) {
+            const v = viewpointAt(chat, i);
+            const hits = [...state.values()].filter(n => flagged.includes(normName(n.name)) || flagged.includes(n.id)); // name-ok: inbound match
+            for (const n of hits) {
+                if (v && n.id !== v) meetBoth(state, n.id, v, i, 'npc flag');
+                for (const other of hits) if (other.id !== n.id) meetBoth(state, n.id, other.id, i, 'npc flag');
+            }
+        }
         if (Number.isFinite(el)) for (const n of state.values()) {
             // Drop expired appearance effects (lasts in game minutes from start; start is elapsed seconds).
             n.effects = (n.effects ?? []).filter(e => !(e.lasts > 0 && Number.isFinite(e.start) && el >= e.start + e.lasts * 60));
@@ -938,6 +1029,7 @@ export function presentAt(chat, index, cast, env) {
     const here = env.playerAt(end);
     const clock = env.clock(end);
     const v = viewpointAt(chat, end); // P1b: the character the player controls is never one of the people here (the protagonist block)
+    const allNow = [...frames[end].values()];
     const out = [];
     for (const npc of frames[end].values()) {
         if (npc.id === v) continue;
@@ -957,16 +1049,16 @@ export function presentAt(chat, index, cast, env) {
                 const activityKind = 'with', activityWith = now.held.with;
                 const where = sched.kind === 'might' ? firstMightPlace(sched.entry, env) : sched.offmap ? (sched.where || sched.entry?.where || sched.activity || 'elsewhere') : placeLabel(env, sched.address);
                 if (!covered && where) alongDue = { where, activity: sched.entry?.activity || sched.activity || 'elsewhere' };
-                out.push({ ...publicNpc(now), activity, activityKind, activityWith, place: here, here, overdue: '', alongDue, kind: 'stay', known: knows(now) });
+                out.push({ ...publicNpc(now), activity, activityKind, activityWith, place: here, here, overdue: '', alongDue, kind: 'stay', known: knows(now, v, allNow) });
                 continue;
             }
-            const movedOn = { id: 'narration.npc_moved_on', vars: { name: capFirst(shownName(now)) } };
+            const movedOn = { id: 'narration.npc_moved_on', vars: { name: capFirst(shownName(now, v, allNow)) } };
             if (sched?.kind === 'might') overdue = covered || appearedThisBlock(now, sched) ? '' : movedOn;
             else if (sched?.offmap) overdue = covered ? '' : offmapAbsent(now, sched);
             else if (sched && sched.address !== here) overdue = covered ? '' : overdueNote(now, sched, clock, env);
             else if (!sched && (now.appearances ?? []).some(a => a.at >= scene)) overdue = covered ? '' : movedOn;
         }
-        out.push({ ...publicNpc(now), activity, activityKind: due?.activityKind ?? '', activityWith: due?.activityWith ?? '', place: due?.address ?? here, here, overdue, kind: due?.kind ?? 'scene', known: knows(now) });
+        out.push({ ...publicNpc(now), activity, activityKind: due?.activityKind ?? '', activityWith: due?.activityWith ?? '', place: due?.address ?? here, here, overdue, kind: due?.kind ?? 'scene', known: knows(now, v, allNow) });
     }
     out.sort((a, b) => a.name.localeCompare(b.name));
     return out;
@@ -1014,7 +1106,7 @@ function publicNpc(n) {
         pinned: n.pinned ? { ...n.pinned } : null,
         sources: clone(n.sources ?? {}),
         importedEffects: (n.liveOps ?? []).filter(o => o.imported).map(o => ({ owner: o.owner, op: o.committed?.op, target: o.committed?.target, text: o.committed?.text, intent: o.committed?.intent || '', lasts: o.lasts, start: o.start })),
-        lasting: n.lasting ? { ...n.lasting } : null,
+        lasting: n.lasting ? { ...n.lasting } : null, knownBy: clone(n.knownBy ?? {}),
         base: { ...(n.base ?? { looks: n.looks ?? '', body: n.body ?? '', outfit: n.outfit ?? '' }) },
         effects: (n.effects ?? []).map(e => ({ ...e, fields: (e.fields ?? []).slice(), text: e.text ? { ...e.text } : undefined })),
         caches: clone(n.caches ?? {}),
@@ -1524,8 +1616,8 @@ export function focusRules(text, present) {
     return { id, depth, ambiguous };
 }
 
-function dispositionLine(n, pc = 'the player') {
-    const d = attitudeOf(n);
+function dispositionLine(n, pc = 'the player', viewer = selfId()) {
+    const d = attitudeOf(n, viewer);
     if (d.value === 'unknown') return '';
     return P('narration.npc_attitude', { pc, attitude: d.value, reason: d.reason ? ` (${d.reason})` : '' });
 }
@@ -1664,8 +1756,8 @@ const wearingText = (p, view) => {
  * M4: the line that tells the narrator who a concealed person really is (narration.npc_secret_identity), or ''. `name` overrides the
  * name shown (the portal's gated token {{npc!:id}} in the facts block); the default is the real name or alias the narrator would use.
  */
-export function secretIdentityLine(p, pc = 'the player', name = null) {
-    const s = secretIdentity(p);
+export function secretIdentityLine(p, pc = 'the player', name = null, { viewer = null, people = null } = {}) {
+    const s = secretIdentity(p, viewer, people);
     if (!s) return '';
     return P('narration.npc_secret_identity', { shown: s.as, identity: (name && s.real ? name : s.who) + (p.role ? ', ' + p.role : ''), pc });
 }
@@ -1676,28 +1768,28 @@ const relPerson = (key, people) => (people ?? []).find(q => q?.id === key) ?? nu
  * starting rows, with disposition and bond stamps folded over them); a first meeting's default
  * (indifferent, just met) is not a relation. Rows with neither an attitude nor a bond are left out.
  */
-export function relationsOf(p) {
+export function relationsOf(p, viewer = selfId()) {
     const out = {};
     for (const [who, r] of Object.entries(p?.relations ?? {})) {
-        if (who === selfId()) continue; // P1b-2: toward the controlled character is the protagonist relation line, not a relation row
+        if (viewer && who === viewer) continue; // P1b-2 / P2a: toward viewer is the protagonist relation line, not a relation row
         const met = r?.attitude === JUST_MET.value && r?.reason === JUST_MET.reason;
         out[who] = { attitude: met ? '' : r?.attitude ?? '', reason: met ? '' : r?.reason ?? '', bond: r?.bond ?? '' };
     }
     return Object.fromEntries(Object.entries(out).filter(([, r]) => r.attitude || r.bond));
 }
-/** M4: the words that name q to the player through the name portal: name and aliases once known, unknownAs, and q's handle. */
-const portalWords = q => [...(knows(q).known ? [q.name, ...(Array.isArray(q.aliases) ? q.aliases : [])] : []), q.unknownAs, handleOf(q.id)].filter(w => typeof w === 'string' && w.trim()); // name-ok: inbound match
+/** M4: the words that name q to `viewer` through the name portal: name and aliases once known, unknownAs, and q's handle. */
+const portalWords = (q, viewer = selfId(), people = null) => [...(knows(q, viewer, people).known ? [q.name, ...(Array.isArray(q.aliases) ? q.aliases : [])] : []), q.unknownAs, handleOf(q.id)].filter(w => typeof w === 'string' && w.trim()); // name-ok: inbound match
 /** M4 (Q3): is relation key `key` named in one of `texts`? A cast person by an exact trigger through the portal (an unknown name stays masked); a plain-text key as written. */
-export function relationNamed(key, people, texts) {
+export function relationNamed(key, people, texts, viewer = selfId()) {
     const q = relPerson(key, people);
-    const words = q ? portalWords(q) : [key];
+    const words = q ? portalWords(q, viewer, people) : [key];
     return (texts ?? []).some(t => words.some(w => nameIn(t, w)));
 }
 /** M4: one relation as the narrator reads it: "the old farmer: unfriendly (he cheated her), owes him money". */
-const relationText = (key, r, people) => {
+const relationText = (key, r, people, viewer = selfId()) => {
     const q = relPerson(key, people);
     const att = r.attitude ? r.attitude + (r.reason ? ' (' + r.reason + ')' : '') : '';
-    return (q ? shownName(q) : key) + ': ' + [att, r.bond].filter(Boolean).join(', ');
+    return (q ? shownName(q, viewer, people) : key) + ': ' + [att, r.bond].filter(Boolean).join(', ');
 };
 /** The latest narrator reply at or before `index` (its text), or ''. */
 function lastReplyText(chat, index) {
@@ -1714,7 +1806,7 @@ function lastReplyText(chat, index) {
  * - relations (M4): `present`, the keys of others present (fed when engaged, T2); `named`, keys named in the player's
  *   line or the last reply (T3, any tier; `people`, the whole folded cast, resolves cast ids through the name portal).
  */
-export function npcTiers(present, focus, { chat = [], index = -1, said = '', asked = [], recent = 3, people = [] } = {}) {
+export function npcTiers(present, focus, { chat = [], index = -1, said = '', asked = [], recent = 3, people = [], viewer = selfId() } = {}) {
     const out = {};
     const flagged = [];
     for (let i = Math.min(index, (chat?.length ?? 0) - 1), seen = 0; i >= 0 && seen < recent; i--) {
@@ -1734,9 +1826,9 @@ export function npcTiers(present, focus, { chat = [], index = -1, said = '', ask
         else if (p.following) why = 'following the player';
         else if (hits(flagged, p)) why = 'the narrator flagged them in a recent reply';
         const topical = topicalFacts(p).length > 0 && hits(asked, p);
-        const keys = Object.keys(relationsOf(p));
+        const keys = Object.keys(relationsOf(p, viewer));
         const here = keys.filter(k => k !== p.id && relPerson(k, present));
-        const named = keys.filter(k => k !== p.id && !here.includes(k) && relationNamed(k, everyone, texts));
+        const named = keys.filter(k => k !== p.id && !here.includes(k) && relationNamed(k, everyone, texts, viewer));
         out[p.id] = { tier: why ? 'engaged' : 'present', why: why || 'in the background', topical, topicalWhy: topical ? 'a lore request named them' : '', relations: { present: here, named } };
     }
     return out;
@@ -1750,24 +1842,24 @@ export function npcTiers(present, focus, { chat = [], index = -1, said = '', ask
  * secrets' truth and the relations' bonds (interim until M6 / M4).
  */
 /** 'Met Joe but doesn't know him by name.': what this person knows of the player character. */
-export function relLine(p, pc = 'the player') {
-    const st = relOf(p).state;
+export function relLine(p, pc = 'the player', viewer = selfId()) {
+    const st = relOf(p, viewer).state;
     if (st === 'named') return P('narration.npc_knows_name', { pc });
     if (st === 'met') return P('narration.npc_met', { pc });
     return P('narration.npc_not_met', { pc });
 }
 /** Above the memories when the name is unknown to them: memories use real names, but they must not say one they don't know. */
-const nameGuard = (p, pc) => (relOf(p).state === 'named' ? [] : [P('narration.npc_name_guard', { shown: shownName(p), pc })]);
+const nameGuard = (p, pc, viewer = selfId(), people = null) => (relOf(p, viewer).state === 'named' ? [] : [P('narration.npc_name_guard', { shown: shownName(p, viewer, people), pc })]);
 
-export function npcSlices(present, focus = {}, { tiers = null, pc = 'the player', gate = null, secretGate = null, lines: say = {}, people = [] } = {}) {
+export function npcSlices(present, focus = {}, { tiers = null, pc = 'the player', gate = null, secretGate = null, lines: say = {}, people = [], viewer = selfId() } = {}) {
     const list = present ?? [];
     const everyone = [...list, ...(people ?? [])];
     // M4: a concealed person's identity line; in the facts block the real name goes in as the portal's gated token (secretGate), in the inspector as is.
-    const secretLine = p => (secretGate ? secretGate(p) : secretIdentityLine(p, pc));
+    const secretLine = p => (secretGate ? secretGate(p) : secretIdentityLine(p, pc, null, { viewer, people: everyone }));
     if (!list.length) return { npcs_present: '', npc_focus: '' };
     const tierOf = p => tiers?.[p.id] ?? { tier: focus?.id === p.id ? 'engaged' : 'present' };
     // R5: every label is a prompt piece (D8); the person is named as the narrator may call them, with no handle (N4, D1).
-    const withName = id => (id && id === selfId() ? pc : (() => { const q = people.find(x => x?.id === id); return q ? shownName(q) : id; })()); // P1b-2: V by their real name ({pc})
+    const withName = id => (id && id === viewer ? pc : (() => { const q = people.find(x => x?.id === id); return q ? shownName(q, viewer, everyone) : id; })()); // P1b-2 / P2a: V by their real name ({pc})
     const activityOf = p => (p.activityKind === 'with' ? P('narration.npc_with', { name: withName(p.activityWith) }) : p.activityKind === 'waiting' ? P('narration.npc_waiting') : p.activity);
     const od = outfitData();
     const views = [];
@@ -1776,8 +1868,8 @@ export function npcSlices(present, focus = {}, { tiers = null, pc = 'the player'
         const view = dressView(p);
         // The glossary explains only what this prompt names: T1 names the outermost items with their colour, T2 everything that shows.
         if (view) views.push(t.tier === 'engaged' ? view : { items: view.items.filter(v => view.t1.includes(v.item)).map(v => ({ ...v, item: { ...v.item, material: '' } })) });
-        const bits = [`${capFirst(shownName(p))}:`];
-        if (gate && p.unknownAs && !knows(p).known && shownName(p) !== p.name) bits.push(gate(p)); // name-ok: portal compare (a known name that is concealed is told by the secret line)
+        const bits = [`${capFirst(shownName(p, viewer, everyone))}:`];
+        if (gate && p.unknownAs && !knows(p, viewer, everyone).known && shownName(p, viewer, everyone) !== p.name) bits.push(gate(p)); // name-ok: portal compare (a known name that is concealed is told by the secret line)
         bits.push(...identityBits(p));
         { const sl = secretLine(p); if (sl) bits.push(sl); }
         if (p.gist) bits.push(P('narration.npc_gist', { gist: p.gist }));
@@ -1816,33 +1908,33 @@ export function npcSlices(present, focus = {}, { tiers = null, pc = 'the player'
             if (p.manner) bits.push(P('narration.npc_manner', { manner: p.manner }));
             if (p.speech) bits.push(P('narration.npc_speech', { speech: p.speech }));
             if (p.says) bits.push(P('narration.npc_says', { says: p.says }));
-            const d = dispositionLine(p, pc).trim();
+            const d = dispositionLine(p, pc, viewer).trim();
             if (d) bits.push(d);
-            bits.push(relLine(p, pc));
-            if (p.memory?.length && focus?.id !== p.id) bits.push(...nameGuard(p, pc), P('narration.npc_remembers', { memories: p.memory.slice(-3).join('; ') }));
+            bits.push(relLine(p, pc, viewer));
+            if (p.memory?.length && focus?.id !== p.id) bits.push(...nameGuard(p, pc, viewer, everyone), P('narration.npc_remembers', { memories: p.memory.slice(-3).join('; ') }));
         }
         // D6: [lore] <name> pulls their non-core facts (not when the focus slice below already lists every fact).
         const factsInFocus = focus?.id === p.id && focus.depth && focus.depth !== 'present';
         if (t.topical && !factsInFocus && topicalFacts(p).length) bits.push(P('narration.npc_topical_facts', { facts: topicalFacts(p).join('; ') }));
         // M4: relations to others present (T2, engaged) and to someone named (T3); the deep focus slice below lists them all.
         const deepHere = focus?.id === p.id && focus.depth === 'deep';
-        const rels = relationsOf(p);
+        const rels = relationsOf(p, viewer);
         const relKeys = deepHere ? [] : [...(t.tier === 'engaged' ? t.relations?.present ?? [] : []), ...(t.relations?.named ?? [])].filter(k => rels[k]);
-        if (relKeys.length) bits.push(P('narration.npc_relationships', { relationships: relKeys.map(k => relationText(k, rels[k], everyone)).join('; ') }));
+        if (relKeys.length) bits.push(P('narration.npc_relationships', { relationships: relKeys.map(k => relationText(k, rels[k], everyone, viewer)).join('; ') }));
         return bits.join(' ').replace(/\.\./g, '.');
     });
     const who = focus?.id ? list.find(p => p.id === focus.id) : null;
     let npc_focus = '';
     if (who && focus.depth && focus.depth !== 'present') {
-        const bits = [P('narration.npc_more', { shown: shownName(who) }), relLine(who, pc)]; // the secret-identity line is in the person's npcs_present entry only (Ast R2 nit)
+        const bits = [P('narration.npc_more', { shown: shownName(who, viewer, everyone) }), relLine(who, pc, viewer)]; // the secret-identity line is in the person's npcs_present entry only (Ast R2 nit)
         if (who.facts?.length) bits.push(P('narration.npc_facts', { facts: who.facts.join('; ') }));
-        if (who.memory?.length) bits.push(...nameGuard(who, pc), P('narration.npc_memory', { memories: who.memory.map(m => `- ${m}`).join('\n') }));
+        if (who.memory?.length) bits.push(...nameGuard(who, pc, viewer, everyone), P('narration.npc_memory', { memories: who.memory.map(m => `- ${m}`).join('\n') }));
         if (focus.depth === 'deep') {
             // Interim (until M6): the secrets' truth feeds as today's deep secrets. M4: every relation (T3 by depth), each named through the portal.
             const secrets = (who.secrets ?? []).map(x => x?.text).filter(Boolean);
-            const rels = Object.entries(relationsOf(who));
+            const rels = Object.entries(relationsOf(who, viewer));
             if (secrets.length) bits.push(P('narration.npc_secrets', { secrets: secrets.join('; ') }));
-            if (rels.length) bits.push(P('narration.npc_relationships', { relationships: rels.map(([k, r]) => relationText(k, r, everyone)).join('; ') }));
+            if (rels.length) bits.push(P('narration.npc_relationships', { relationships: rels.map(([k, r]) => relationText(k, r, everyone, viewer)).join('; ') }));
         }
         npc_focus = bits.join('\n');
     }
@@ -1882,8 +1974,9 @@ export function protagonistEntry(p, { present = [], people = [] } = {}) {
     const here = new Set((present ?? []).map(q => q?.id));
     // R1 (Ast): a row toward someone present whom V has not seen through (disguised or fully concealed, shown by their figure label) is left
     // out: naming that figure beside V's feeling would tie V's feeling to the figure. Seen through (known and in view) it stays.
-    const rels = Object.entries(relationsOf(p)).filter(([k]) => here.has(k) && !secretIdentity(personOf(k, present, people)));
-    if (rels.length) bits.push(P('narration.npc_relationships', { relationships: rels.map(([k, r]) => relationText(k, r, [...(present ?? []), ...(people ?? [])])).join('; ') }));
+    const everyone = [...(present ?? []), ...(people ?? [])];
+    const rels = Object.entries(relationsOf(p, p.id)).filter(([k]) => here.has(k) && !secretIdentity(personOf(k, present, people), p.id, everyone));
+    if (rels.length) bits.push(P('narration.npc_relationships', { relationships: rels.map(([k, r]) => relationText(k, r, everyone, p.id)).join('; ') }));
     return P('narration.protagonist', { pc: p.name, entry: bits.join(' ').replace(/\.\./g, '.') }); // name-ok: the player's own character, by their real name ({pc})
 }
 
@@ -1899,11 +1992,11 @@ export const previewState = (chat, cast) => framesOf(structuredClone(chat ?? [])
  * M4d: one cast person as the narrator feeding would read them (the shape presentAt builds), from previewState's map. Their current
  * activity is the first schedule entry's (an illustration; the live line uses where the clock puts them). Null when they are not in the chat.
  */
-export function previewPerson(state, id) {
+export function previewPerson(state, id, viewer = selfId()) {
     const n = state.get(id) ? publicNpc(state.get(id)) : null;
     if (!n) return null;
     const first = (n.schedule ?? []).find(e => e && !e.broken && e.activity);
-    return { ...n, activity: first?.activity ?? '', activityKind: '', place: '', here: true, overdue: '', kind: 'scene', known: knows(n) };
+    return { ...n, activity: first?.activity ?? '', activityKind: '', place: '', here: true, overdue: '', kind: 'scene', known: knows(n, viewer, [...state.values()]) };
 }
 
 /** The four ways one person reaches the narrator (the order the preview shows them). */
@@ -1922,25 +2015,32 @@ export const PREVIEW_VIEWS = [
  * relation (and a name the player has not said) shows only in Deep focus, as it does in play.
  * Returns {id, name, nameKnown, concealment:{shownAs, secretIdentity, line}, views:[{key, label, about, tier, depth, present, focus, tokens}], tokens}.
  */
-export function tierPreview(person, { people = [], pc = 'the player', nameKnown = 'chat' } = {}) {
+export function tierPreview(person, { people = [], pc = 'the player', nameKnown = 'chat', viewer = selfId() } = {}) {
     if (!person) return null;
     const known = nameKnown === 'known' ? true : nameKnown === 'unknown' ? false : null;
+    const vId = typeof viewer === 'string' && viewer ? viewer : selfId();
+    const vOrig = vId ? people.find(q => q?.id === vId) ?? null : null;
+    const vCopy = vOrig && known != null ? {
+        ...vOrig,
+        relations: { ...(vOrig.relations ?? {}), [person.id]: { ...(vOrig.relations?.[person.id] ?? {}), knows: { state: known ? 'named' : 'met', at: null, by: 'preview' } } },
+    } : vOrig;
     const p = known == null ? person : {
         ...person,
         known: { known, reason: known ? 'known: previewed as known' : 'not known: previewed as not known' },
-        relations: { ...(person.relations ?? {}), ...(selfId() ? { [selfId()]: { ...(person.relations?.[selfId()] ?? {}), knows: { state: known ? 'named' : 'met', at: null, by: 'preview' } } } : {}) },
+        ...(!vOrig && vId ? { knownBy: { ...(person.knownBy ?? {}), [vId]: { state: known ? 'named' : 'met', at: null, by: 'preview' } } } : {}),
     };
-    const everyone = [p, ...people.filter(q => q && q.id !== p.id)];
-    const here = Object.keys(relationsOf(p)).filter(k => k !== p.id && relPerson(k, everyone));
+    const everyone = [p, ...(vCopy && vCopy.id !== p.id ? [vCopy] : []), ...people.filter(q => q && q.id !== p.id && q.id !== vCopy?.id)];
+    const pcLabel = (vCopy?.name && vId !== selfId()) ? vCopy.name : pc;
+    const here = Object.keys(relationsOf(p, vId)).filter(k => k !== p.id && relPerson(k, everyone));
     const views = PREVIEW_VIEWS.map(v => {
         const t = { tier: v.tier, why: v.key === 'present' ? 'in the background' : 'preview', topical: false, topicalWhy: '', relations: { present: v.tier === 'engaged' ? here : [], named: [] } };
-        const out = npcSlices([p], { id: p.id, depth: v.depth }, { tiers: { [p.id]: t }, pc, people: everyone });
+        const out = npcSlices([p], { id: p.id, depth: v.depth }, { tiers: { [p.id]: t }, pc: pcLabel, people: everyone, viewer: vId });
         return { key: v.key, label: v.label, about: v.about, tier: v.tier, depth: v.depth, present: out.npcs_present, focus: out.npc_focus, tokens: estimateTokens([out.npcs_present, out.npc_focus].filter(Boolean).join('\n')) };
     });
-    const si = secretIdentity(p);
+    const si = secretIdentity(p, vId, everyone);
     return {
-        id: p.id, name: p.name, nameKnown, // name-ok: the author's preview header, never model text
-        concealment: { shownAs: shownName(p), secretIdentity: si ? { as: si.as, who: si.who } : null, line: si ? secretIdentityLine(p, pc) : '' },
+        id: p.id, name: p.name, nameKnown, viewer: vId || '', // name-ok: the author's preview header, never model text
+        concealment: { shownAs: shownName(p, vId, everyone), secretIdentity: si ? { as: si.as, who: si.who } : null, line: si ? secretIdentityLine(p, pcLabel, null, { viewer: vId, people: everyone }) : '' },
         views, tokens: Object.fromEntries(views.map(v => [v.key, v.tokens])),
     };
 }
@@ -1964,7 +2064,7 @@ export function recordDiff(before, after, { includePlay = false } = {}) {
     for (const k of ['worn', 'carried', 'note', 'dress_as']) diffLine(`outfit.${k}`, show(a.outfit?.[k]), show(b.outfit?.[k]), lines);
     for (const k of ['manner', 'speech', 'says', 'wants']) diffLine(`personality.${k}`, show(a.personality?.[k]), show(b.personality?.[k]), lines);
     const whos = new Set([...Object.keys(a.relations ?? {}), ...Object.keys(b.relations ?? {})]);
-    const rel = r => (r ? [r.attitude ? `${r.attitude}${r.reason ? ` (${r.reason})` : ''}` : '', r.bond ? `bond: ${r.bond}` : ''].filter(Boolean).join('; ') : '');
+    const rel = r => (r ? [r.attitude ? `${r.attitude}${r.reason ? ` (${r.reason})` : ''}` : '', r.bond ? `bond: ${r.bond}` : '', typeof r.knows === 'string' ? `knows: ${r.knows}` : ''].filter(Boolean).join('; ') : '');
     for (const who of [...whos].sort()) diffLine(`relations.${who}`, rel(a.relations?.[who]), rel(b.relations?.[who]), lines);
     const list = xs => (xs ?? []).map(x => (typeof x === 'string' ? x : x?.core ? `${x.text} (core)` : x?.text ?? JSON.stringify(x))).join('; ');
     const secret = xs => (xs ?? []).map(x => `${x.text}${x.cover ? ` (cover: ${x.cover})` : ''}`).join('; ');
@@ -2204,7 +2304,7 @@ export function stampSummary(s, name = '', { nameOf = null, personName = null } 
     if (s.type === 'npc_create') return `${who} remembered`;
     if (s.type === 'npc_name') return `${personName?.(s.who) || s.who || 'Someone'} learned ${who}'s name${s.override ? ` (player override: ${s.override})` : ''}`;
     if (s.type === 'npc_bond') return `${who}: bond with ${personName?.(s.who) || s.who || 'someone'}: ${s.text}`;
-    if (s.type === 'npc_rel') return `${personName?.(s.who) || s.who || 'Someone'} set ${who} to ${REL_TEXT[s.state] ?? s.state}`;
+    if (s.type === 'npc_rel') return `${who} → ${personName?.(s.who) || s.who || 'someone'}: ${REL_TEXT[s.state] ?? s.state}`;
     if (s.type === 'npc_found') return `${who} found${s.where ? ` (${s.where})` : ''} at ${s.place}`;
     if (s.type === 'npc_appear') return `${who} is here`;
     if (s.type === REDRESS_TYPE) return `${who} dressed again off-screen (${s.why === 'shift' ? 'a new part of the day' : 'a new day'})`;

@@ -14,7 +14,7 @@ import { anatomyFor, describeZones } from '../shared/zones.mjs';
 import { paperDoll } from './paperdoll.mjs';
 import { LAYER_LABEL, TIGHTNESS, TRANSPARENCY, colorWords, coverableZones, dropOn, garmentOf, layerChoice, layerGroups, materialWords, moveInLayer, outfitPicture, rowKind, rowLayout, rollBody, rollError, rollLine, rolledRows, rowNotes, searchGarments, setRest, setRowBare, setRowGarment, setRowLayer, setRowToggle, stackLine } from './wornrows.mjs';
 import { unconfirmedKey, permanentProblem, liveSchedule, mightText, placeResolver, mightOptionsShown, toggleRowKind, formWarnings, MIGHT_HELP, IMPORTANCE_HELP, OFFMAP_HELP } from './castdata.mjs';
-import { REL_SHOWN, selfFieldLabels, castRows, filterRows, formFromRecord, recordFromForm, formProblems, slugFor, playSummary, stampRows, DISPOSITIONS, IMPORTANCE, recordChanges, chatStamps, chatStampLines, whyRows, activeFounds, permanentSchedule, cardAppearance, resolvedCard, editSeed, authoringChanges, editPartOf, partForm } from './castdata.mjs';
+import { REL_SHOWN, selfFieldLabels, selfOf, castRows, filterRows, formFromRecord, recordFromForm, formProblems, slugFor, playSummary, stampRows, DISPOSITIONS, IMPORTANCE, recordChanges, chatStamps, chatStampLines, whyRows, activeFounds, permanentSchedule, cardAppearance, resolvedCard, editSeed, authoringChanges, editPartOf, partForm } from './castdata.mjs';
 import { pickField, pickList, pathOf } from './picker.mjs';
 import { stampCard } from './castdata.mjs';
 import { renderCard, cardButton, noticeRow } from './card.mjs';
@@ -210,10 +210,12 @@ export function castPanel(doc, io) {
             `Make this permanent${f.where ? ` (${f.where})` : ''}: ${placeName(f.place)}`));
         return perm;
     }
+    const selfPlayOf = () => { const sid = selfOf(); return sid ? (rows.find(x => x.id === sid)?.play ?? null) : null; };
     function statePane(r) {
         if (!r.play) return [$('p', { class: 'muted' }, 'Open a chat to see where they are and why.')];
-        const why = whyRows(r.play, placeName);
-        const chat = playSummary(r.play, placeName).map(([k, v]) => ({ key: k, value: k === 'Where' && r.play.position?.place ? placeLink(r.play.position.place, false, v) : v }));
+        const sp = selfPlayOf();
+        const why = whyRows(r.play, placeName, { selfPlay: sp });
+        const chat = playSummary(r.play, placeName, { selfPlay: sp }).map(([k, v]) => ({ key: k, value: k === 'Where' && r.play.position?.place ? placeLink(r.play.position.place, false, v) : v }));
         return [why.length ? $('b', {}, 'Right now') : null, why.length ? $('table', { class: 'resolved cast-why' }, ...why.map(([k, v]) => $('tr', { 'data-row': k }, $('th', {}, k), $('td', {}, v)))) : null,
             $('b', {}, 'In this chat'), sourcedTable(chat, { cls: 'cast-inchat' }), permanentBox(r)].filter(Boolean);
     }
@@ -221,11 +223,16 @@ export function castPanel(doc, io) {
     // and the secret-identity line change it. Read from the open chat by the same code that feeds the narrator; shows, never changes.
     // The token counts are a rough estimate for information only.
     let previewKnown = 'chat';
+    let previewViewer = '';
     function previewPane(r) {
         if (!r.play || !io.preview) return [$('p', { class: 'muted' }, 'Open a chat to see what the narrator is given for them.')];
         const body = $('div', { class: 'cast-preview-body' }, $('p', { class: 'muted' }, 'Loading…'));
-        const sel = $('select', { class: 'pf-input cast-preview-known' }, ...[['chat', "the name as this chat has it"], ['known', 'as if the player knows their name'], ['unknown', 'as if the player does not know their name']].map(([v, t]) => $('option', { value: v }, t)));
+        const sel = $('select', { class: 'pf-input cast-preview-known' }, ...[['chat', "the name as this chat has it"], ['known', 'as if the viewer knows their name'], ['unknown', 'as if the viewer does not know their name']].map(([v, t]) => $('option', { value: v }, t)));
         sel.value = previewKnown;
+        const vOpts = [['', 'Viewer: current protagonist'], ...rows.filter(x => x.play && x.id).map(x => [x.id, `Viewer: ${x.name || x.id}`])];
+        const viewerSel = $('select', { class: 'pf-input cast-preview-viewer' }, ...vOpts.map(([v, t]) => $('option', { value: v }, t)));
+        if (!vOpts.some(([v]) => v === previewViewer)) previewViewer = '';
+        viewerSel.value = previewViewer;
         const draw = res => {
             if (!res?.ok) return [$('p', { class: 'muted' }, res?.error ?? 'No answer from SillyTavern. Is the chat open in a tab?')];
             const c = res.concealment ?? {};
@@ -237,12 +244,13 @@ export function castPanel(doc, io) {
                 $('p', { class: 'muted cast-preview-note' }, 'Token counts are a rough estimate (characters ÷ 4), for information only: nothing here is trimmed or capped, and the narrator is given all of it. Names go through the name portal when it is sent. Their activity is the first schedule entry; relations to people in the cast count as people who are here.')];
         };
         const load = async () => {
-            const res = await io.preview(r.id, previewKnown);
+            const res = previewViewer ? await io.preview(r.id, previewKnown, previewViewer) : await io.preview(r.id, previewKnown);
             if (row() === r && tab === 'preview' && !editing) body.replaceChildren(...draw(res));
         };
         sel.addEventListener('change', () => { previewKnown = sel.value; body.replaceChildren($('p', { class: 'muted' }, 'Loading…')); load(); });
+        viewerSel.addEventListener('change', () => { previewViewer = viewerSel.value; body.replaceChildren($('p', { class: 'muted' }, 'Loading…')); load(); });
         load();
-        return [$('p', { class: 'muted' }, 'What the narrator is given for this person at each level, from this chat as it stands. It shows only; it changes nothing that is sent.'), sel, body];
+        return [$('p', { class: 'muted' }, 'What the narrator is given for this person at each level, from this chat as it stands. It shows only; it changes nothing that is sent.'), $('div', { class: 'cast-preview-controls' }, sel, viewerSel), body];
     }
     // Changes: the same cards as the chat (plugin/shared/cards.mjs), collapsed to their title until opened.
     const openCards = new Set();
@@ -350,7 +358,7 @@ export function castPanel(doc, io) {
         const key = `${r?.key ?? 'new'}:${mode}${part === 'all' ? '' : `:${part}`}`;
         if (!drafts.has(key)) {
             // In this chat: the chat's memories and attitudes are part of the person; a file write leaves them out unless "Include this playthrough" is ticked.
-            const seed = mode === 'new' ? formFromRecord(null) : editSeed(r?.play, r?.rec ?? null, { includePlay: mode === 'chat' });
+            const seed = mode === 'new' ? formFromRecord(null) : editSeed(r?.play, r?.rec ?? null, { includePlay: mode === 'chat', selfPlay: mode === 'chat' ? selfPlayOf() : null });
             const f = structuredClone(seed);
             if (mode === 'saveas') {
                 f.name = `${String(f.name || r?.name || 'Someone').replace(/ \(copy\)$/, '')} (copy)`;
@@ -778,6 +786,11 @@ export function castPanel(doc, io) {
         if (part === 'outfit') form.append(section('outfit', 'Outfit', 'Fed when the player looks at or deals with them: what they wear and carry.'), ...outfitRows());
         const knowsSel = $('select', { class: 'pf-input cf-knows' }, ...Object.entries(REL_SHOWN).map(([v, t]) => $('option', { value: v }, t)));
         knowsSel.value = f.knows || 'unmet'; knowsSel.addEventListener('change', () => { f.knows = knowsSel.value; check(); });
+        const selfKnowsSel = $('select', { class: 'pf-input cf-self-knows' }, ...Object.entries(REL_SHOWN).map(([v, t]) => $('option', { value: v }, t)));
+        selfKnowsSel.value = f.selfKnows || 'unmet'; selfKnowsSel.addEventListener('change', () => { f.selfKnows = selfKnowsSel.value; check(); });
+        // P2a R1 (Ast): file-edit mode can set this person's starting knows toward V (relations[V].knows).
+        const playerKnowsSel = $('select', { class: 'pf-input cf-player-knows' }, ...['', 'unmet', 'met', 'named'].map(v => $('option', { value: v }, v || '(knows)')));
+        playerKnowsSel.value = ['unmet', 'met', 'named'].includes(f.playerKnows) ? f.playerKnows : ''; playerKnowsSel.addEventListener('change', () => { f.playerKnows = playerKnowsSel.value; check(); });
         const castList = () => $('datalist', { id: 'cf-cast-people' }, ...rows.filter(x => x.id).map(x => $('option', { value: x.id }, x.name)));
         const dsel = $('select', { class: 'pf-input' }, $('option', { value: '' }, 'unknown'), ...DISPOSITIONS.map(d => $('option', { value: d }, d)));
         dsel.value = f.disposition; dsel.addEventListener('change', () => { f.disposition = dsel.value; check(); });
@@ -810,8 +823,8 @@ export function castPanel(doc, io) {
         // P1c: the fields toward V are named after V, and hidden with no V (no chat, or no Play-as pick): they are V's row.
         const selfL = selfFieldLabels(chatMode, id => rows.find(r => r.id === id)?.name);
         if (shows('profile')) form.append(...kept(section('relations', 'Relations', (chatMode ? 'This chat as it stands. An attitude you change is stamped as a dramatic change (it lands as chosen); clearing one or a bond cannot be stamped. Setting an attitude marks them as having met.' : selfL ? 'Toward ' + selfL.name + ' is fed while they are here; bonds are fed when they are the focus of a deep question.' : 'Bonds are fed when they are the focus of a deep question.') + (selfL ? '' : ' Pick who you play in a chat to set how they feel toward your character.')),
-            ...(selfL ? [fieldRow('disposition', selfL.disposition, dsel), fieldRow('reason', selfL.reason, text('reason')), fieldRow('playerBond', selfL.bond, text('playerBond'))] : []),
-            labelled('relations', 'Others', $('div', {}, rowList('relations', [{ k: 'who', ph: 'who (a cast id, or a name)', list: 'cf-cast-people', title: 'A cast id is named only as the player knows them. A plain name is fed as written.' }, { k: 'attitude', kind: 'select', options: ['', ...DISPOSITIONS], blank: '(attitude)' }, { k: 'reason', ph: 'because' }, { k: 'bond', ph: 'bond (late husband…)' }], { who: '', attitude: '', reason: '', bond: '' }, 'Add relation'), warnEl('relations.warn'), castList())), ...(chatMode ? [fieldRow('knows', 'Knows you', knowsSel)] : []),
+            ...(selfL ? [fieldRow('disposition', selfL.disposition, dsel), fieldRow('reason', selfL.reason, text('reason')), fieldRow('playerBond', selfL.bond, text('playerBond')), ...(!chatMode ? [fieldRow('playerKnows', 'Knows ' + selfL.name, playerKnowsSel)] : [])] : []),
+            labelled('relations', 'Others', $('div', {}, rowList('relations', [{ k: 'who', ph: 'who (a cast id, or a name)', list: 'cf-cast-people', title: 'A cast id is named only as the player knows them. A plain name is fed as written.' }, { k: 'attitude', kind: 'select', options: ['', ...DISPOSITIONS], blank: '(attitude)' }, { k: 'reason', ph: 'because' }, { k: 'bond', ph: 'bond (late husband…)' }, { k: 'knows', kind: 'select', options: ['', 'unmet', 'met', 'named'], blank: '(knows)' }], { who: '', attitude: '', reason: '', bond: '', knows: '' }, 'Add relation'), warnEl('relations.warn'), castList())), ...(chatMode ? [fieldRow('knows', 'Knows you', knowsSel), ...(selfL && f.id !== selfOf() ? [fieldRow('selfKnows', `${selfL.name} knows them`, selfKnowsSel)] : [])] : []),
             section('secrets', 'Secrets', 'The truth is fed only when they are the focus of a deep question.'),
             labelled('secrets', 'Secrets', rowList('secrets', [{ k: 'text', ph: 'the truth' }, { k: 'cover', ph: 'what they say instead' }], { id: '', text: '', cover: '' }, 'Add secret')),
             section('facts', 'Facts', 'Every fact is fed when they are the focus; the non-core ones also when a lore request names them ([lore] Hesk).'),
@@ -924,7 +937,7 @@ export function castPanel(doc, io) {
             const p = Object.fromEntries(Object.entries(formProblems(f, { places, ids, resolve: rctx.resolve })).filter(([k]) => part === 'all' || editPartOf(k) === part));
             for (const [k, e] of errs) e.textContent = p[k] ?? '';
             // Warnings (overlap, not on the map yet, a probable typo) are shown but never block saving.
-            const w = formWarnings(f, { resolve: rctx.resolve, baseMode: !chatMode, catalog: data?.catalog ?? null, anatomy: data?.anatomy ?? null, people: rows.filter(x => x.id).map(x => ({ id: x.id, name: x.name, aliases: x.rec?.aliases ?? x.play?.aliases ?? [] })) });
+            const w = formWarnings(f, { resolve: rctx.resolve, baseMode: !chatMode, catalog: data?.catalog ?? null, anatomy: data?.anatomy ?? null, people: rows.filter(x => x.id).map(x => ({ id: x.id, name: x.name, aliases: x.rec?.aliases ?? x.play?.aliases ?? [], relations: x.rec?.relations ?? x.play?.record?.relations ?? {} })) });
             for (const [k, e] of warns) e.textContent = w[k] ?? '';
             form.querySelectorAll('.cf-row, .cf-sched').forEach(x => x.classList.remove('bad'));
             for (const k of Object.keys(p)) errs.get(k)?.parentElement?.classList.add('bad');

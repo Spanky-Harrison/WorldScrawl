@@ -99,7 +99,8 @@
   "relations": {
     "pc": {
       "attitude": "indifferent",
-      "reason": "Strangers are customers until they make trouble."
+      "reason": "Strangers are customers until they make trouble.",
+      "knows": "unmet"
     },
     "Corran": {
       "bond": "late husband, drowned in a spring flood eleven years ago"

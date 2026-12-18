@@ -19,57 +19,76 @@ export const revealNames = () => !!safe(wiring.reveal, false);
 /** P1b-2: the cast id of the character the player controls (V), or null. Knowledge and relations default to them. */
 export const selfId = () => safe(wiring.self, null);
 
-// M4b: known-ness is relations.<who>.knows on the one relation record.
-const relOf = (n, who = selfId()) => n?.relations?.[who]?.knows ?? { state: 'unmet', at: null, by: '' };
+/** P2a: resolve a viewer (person object or cast id; defaults to selfId()) against `people` or wired people. */
+function viewerRecord(viewer, people = null) {
+    if (viewer && typeof viewer === 'object') return { rec: viewer, carded: true };
+    const id = typeof viewer === 'string' && viewer ? viewer : selfId();
+    if (!id) return null;
+    const list = Array.isArray(people) && people.length ? people : safe(wiring.people, []);
+    const found = list.find(p => p?.id === id);
+    return found ? { rec: found, carded: true } : { rec: { id, relations: {} }, carded: false };
+}
+// P2a: directional knowledge — for a carded viewer, viewer.relations[target.id].knows; for an uncarded id (e.g. a deleted
+// protagonist file or uncarded fixture id), target.knownBy[viewerId] (kept separate from target.relations[viewerId]).
+function knowsRow(n, viewer = selfId(), people = null) {
+    const v = viewerRecord(viewer, people);
+    if (!v || !n?.id) return { state: 'unmet', at: null, by: '' };
+    if (v.carded) return v.rec.relations?.[n.id]?.knows ?? { state: 'unmet', at: null, by: '' };
+    return n.knownBy?.[v.rec.id] ?? { state: 'unmet', at: null, by: '' };
+}
 
 /**
- * Whether actor `who` (the player unless given) knows person n's name, and why. Known when Reveal names is on, when
- * their relationship record says 'named' (an npc_name stamp, [remember], or the player's /ws-know edit), or when the
- * card has no unknownAs (nothing else to call them).
+ * Whether `viewer` (a cast id or person record; defaults to V) knows person n's name, and why. Known when Reveal names
+ * is on, when n is viewer themselves, when viewer's relation row toward n says 'named' (starting cast row, npc_name,
+ * [remember], or /ws-know), or when the card has no unknownAs (nothing else to call them).
  */
-export function knows(n, who = selfId()) {
+export function knows(n, viewer = selfId(), people = null) {
     if (revealNames()) return { known: true, reason: 'known: Reveal names is on' };
-    if (n?.id && n.id === who) return { known: true, reason: 'known: the character the player controls' };
-    const r = relOf(n, who);
+    const v = viewerRecord(viewer, people);
+    if (n?.id && v?.rec?.id && n.id === v.rec.id) return { known: true, reason: 'known: their own name' };
+    const r = knowsRow(n, viewer, people);
     if (r.state === 'named') return { known: true, reason: `known: ${r.by}` };
     if (!n?.unknownAs) return { known: true, reason: 'known: no unknownAs on the card' };
     return { known: false, reason: `not known: shown as "${n.unknownAs}"` };
 }
-const isKnown = p => (revealNames() ? true : p?.known && typeof p.known === 'object' ? p.known.known !== false : knows(p).known);
+const isKnown = (p, viewer = null, people = null) => (revealNames() ? true : viewer == null && p?.known && typeof p.known === 'object' ? p.known.known !== false : knows(p, viewer ?? selfId(), people).known);
 
 /** M3d: the figure label the portal has for p (an explicit disguise, or full concealment): {label, word, inView}, or null. */
 export const figureFor = (p, view = true) => (p ? safe(() => wiring.figure(p, { view }), null) : null);
 /**
- * M3d: the words p's real names are masked behind, or null when they are not: the figure label while concealed (unless the
- * player knows them and witnessed the concealment begin and it has not ended: the in-view rule), else unknownAs while the name
- * is unknown. Reveal names makes every name known; it does not lift the figure label of someone the player did not see conceal.
+ * M3d: the words p's real names are masked behind for `viewer` (default V), or null when they are not: the figure label
+ * while concealed (unless viewer knows them and witnessed the concealment begin and it has not ended: the in-view rule),
+ * else unknownAs while the name is unknown. Reveal names makes every name known; it does not lift the figure label of
+ * someone not seen concealing.
  */
-export function maskedAs(p) {
-    const f = figureFor(p, isKnown(p));
-    if (f?.label && !(isKnown(p) && f.inView)) return f.label;
-    return p?.unknownAs && !isKnown(p) ? p.unknownAs : null;
+export function maskedAs(p, viewer = null, people = null) {
+    const k = isKnown(p, viewer, people);
+    const f = figureFor(p, k);
+    if (f?.label && !(k && f.inView)) return f.label;
+    return p?.unknownAs && !k ? p.unknownAs : null;
 }
 /**
  * M4: who a concealed person really is, for the narrator (never for the player): null unless p's name is masked behind a figure
- * label or a disguise (the player has not seen through it). {as: the label the narrator must keep using, who: the name the narrator
- * would otherwise use (the real name if the player knows it, else the unknownAs alias), real: whether who is the real name}.
+ * label or a disguise (viewer has not seen through it). {as, who, real}.
  */
-export function secretIdentity(p) {
+export function secretIdentity(p, viewer = null, people = null) {
     if (!p) return null;
-    const known = isKnown(p);
+    const known = isKnown(p, viewer, people);
     const f = figureFor(p, known);
     if (!f?.label || (known && f.inView)) return null;
     return { as: f.label, who: known ? p.name || 'someone' : p.unknownAs || p.name || 'someone', real: known || !p.unknownAs }; // name-ok: the secret identity line
 }
 /**
- * The name the model may use for p: the real name once the player knows it, else unknownAs. M3d: concealed (or disguised),
- * the figure label replaces it, or, known and covered in view, the name with the figure word ("Hesk, cloaked").
+ * The name the model may use for p from `viewer`'s point of view (default V): the real name once viewer knows it, else
+ * unknownAs. M3d: concealed (or disguised), the figure label replaces it, or, known and covered in view, the name with
+ * the figure word ("Hesk, cloaked").
  */
-export function shownName(p) {
+export function shownName(p, viewer = null, people = null) {
     if (!p) return 'someone';
-    const f = figureFor(p, isKnown(p));
-    if (f?.label) return isKnown(p) && f.inView ? [p.name || 'someone', f.word].filter(Boolean).join(', ') : f.label;
-    return isKnown(p) || !p.unknownAs ? (p.name || 'someone') : p.unknownAs;
+    const k = isKnown(p, viewer, people);
+    const f = figureFor(p, k);
+    if (f?.label) return k && f.inView ? [p.name || 'someone', f.word].filter(Boolean).join(', ') : f.label;
+    return k || !p.unknownAs ? (p.name || 'someone') : p.unknownAs;
 }
 
 // ---- Opaque handles: stable per chat (salted with the chat), never the cast id.
@@ -84,7 +103,7 @@ export function handleOf(id) {
     return `p${fnv(`${safe(wiring.salt, '')}|${id}`).slice(0, 4)}`;
 }
 /** "the landlady [p7k2]" / "Hesk [p7k2]": how a prompt names a person it lists. */
-export const labelOf = p => `${shownName(p)} [${handleOf(p?.id)}]`;
+export const labelOf = (p, viewer = null, people = null) => `${shownName(p, viewer, people)} [${handleOf(p?.id)}]`;
 
 // ---- Inbound: text, handle or id -> one person.
 const ARTICLE = /^(?:the|a|an) /;
@@ -189,8 +208,10 @@ function matchSaid(said, list, scope = null) {
 const scopeOfPerson = (scope, p) => { try { const l = scope.levelOf(p); return Number.isFinite(l) ? l : 3; } catch { return 3; } };
 
 // ---- Learning a name.
-const QUOTED = /"([^"\n]*)"|“([^”]*)”/g;
-/** The spoken parts of a reply: text inside double quotes. */
+// P2a (§2.4, Ast R1 #6): straight "..." or curly “...” on the same line; an unclosed quote runs to the end of the line.
+// Single quotes and apostrophes never count.
+const QUOTED = /"([^"\n]*)(?:"|$)|“([^”\n]*)(?:”|$)/gm;
+/** The spoken parts of a line or reply: text inside double quotes (straight or curly, per line; unclosed runs to EOL). */
 export function spokenParts(text) {
     const out = [];
     for (const m of String(text ?? '').matchAll(QUOTED)) out.push(m[1] ?? m[2] ?? '');
@@ -200,21 +221,28 @@ export function spokenParts(text) {
 export const isNameOf = (p, heard) => !!normName(heard) && namesOf(p).some(n => normName(n) === normName(heard) || nameIn(heard, n));
 
 /**
- * The rules a model-sourced name learn must pass: `person` resolved, is present, the player does not know the name yet,
- * `heard` is their name or an alias, and that name was spoken in this exchange (inside quotes in the reply, or anywhere
- * in the player's own line). {ok, reason}. Player sources (bracket, /ws-name) skip the rules; see learnName in scene.mjs.
- * `saidOnly` (the player-line learn, learnSaidNames in scene.mjs): presence is not needed, and only the player's own
- * line counts as where the name was said.
+ * The rules a model-sourced name learn must pass for `learner` (defaults to V): `person` resolved, is not learner,
+ * is present (unless `saidOnly`), learner does not know the name yet, `heard` is their name or an alias, and that name
+ * was spoken in this exchange. For V (`learner === v`), anywhere in V's line `said` or quoted speech in `story` counts.
+ * For another character present (`learner !== v`), ONLY quoted speech in `said` or `story` counts (Ast R1 #6).
  */
-export function judgeLearn({ person, present = [], heard = '', said = '', story = '', saidOnly = false } = {}) {
+export function judgeLearn({ person, learner = selfId(), v = selfId(), people = null, present = [], heard = '', said = '', story = '', saidOnly = false } = {}) {
     if (!person) return { ok: false, reason: 'no saved person matched' };
+    const lInfo = viewerRecord(learner, people ?? present);
+    const lRec = lInfo?.rec ?? null;
+    const lId = lRec?.id ?? null;
+    if (lId && person.id === lId) return { ok: false, reason: `${person.name} already knows their own name` };
     if (!saidOnly && !present.some(p => p.id === person.id)) return { ok: false, reason: `${person.name} is not here` };
-    if (relOf(person).state === 'named' || !person.unknownAs) return { ok: false, reason: `the player already knows ${person.name}'s name` };
+    const isV = !v || !lId || lId === v;
+    const whoLabel = isV ? 'the player' : (lRec?.name || lId);
+    if (!isV && !present.some(p => p.id === lId)) return { ok: false, reason: `${whoLabel} is not here` };
+    if (knowsRow(person, learner, people ?? present).state === 'named' || !person.unknownAs) return { ok: false, reason: `${whoLabel} already knows ${person.name}'s name` };
     if (!isNameOf(person, heard)) return { ok: false, reason: `"${String(heard ?? '').trim()}" is not ${person.name}'s name` };
     const name = namesOf(person).find(n => nameIn(heard, n) || normName(n) === normName(heard)) ?? heard;
-    const spoken = [String(said ?? ''), ...(saidOnly ? [] : spokenParts(story))].some(t => nameIn(t, name));
-    if (!spoken) return { ok: false, reason: saidOnly ? `the player did not say ${person.name}'s name` : `${person.name}'s name was not said in dialogue` };
-    return { ok: true, reason: saidOnly ? 'said by the player' : 'introduced in dialogue' };
+    const saidChunks = isV ? [String(said ?? '')] : spokenParts(said);
+    const spoken = [...saidChunks, ...(saidOnly ? [] : spokenParts(story))].some(t => nameIn(t, name));
+    if (!spoken) return { ok: false, reason: saidOnly ? `${whoLabel} did not ${isV ? 'say' : 'hear'} ${person.name}'s name` : `${person.name}'s name was not said in dialogue` };
+    return { ok: true, reason: saidOnly ? (isV ? 'said by the player' : 'heard in dialogue') : 'introduced in dialogue' };
 }
 
 // ---- Outbound text.
@@ -234,7 +262,7 @@ function inPlace(all, at, m) {
  * Unknown token ids render as the bare id ("someone" when empty) and go to `onUnknown`. `keepGate` leaves {{npc!:id}}
  * as is, for a block that is masked again at the prompt choke point (applyFacts).
  */
-export function maskText(text, people, { onUnknown = null, keepGate = false } = {}) {
+export function maskText(text, people, { onUnknown = null, keepGate = false, viewer = null } = {}) {
     const list = [...(people ?? [])].filter(p => p?.id);
     const byId = new Map(list.map(p => [String(p.id).toLowerCase(), p]));
     const tokens = [];
@@ -243,13 +271,13 @@ export function maskText(text, people, { onUnknown = null, keepGate = false } = 
         const p = byId.get(String(id).toLowerCase());
         if (bang && keepGate) { tokens.push(all); return `\u0001${tokens.length - 1}\u0001`; }
         let v;
-        if (p) v = bang ? (p.name || id) : shownName(p);
+        if (p) v = bang ? (p.name || id) : shownName(p, viewer, list);
         else { onUnknown?.(id); v = id || 'someone'; }
         tokens.push(v);
         return `\u0001${tokens.length - 1}\u0001`;
     });
     for (const p of list) {
-        const as = maskedAs(p);
+        const as = maskedAs(p, viewer, list);
         if (!as) continue;
         for (const n of namesOf(p)) {
             out = out.replace(nameRe(n, 'g'), (m, at, all) => {
@@ -269,11 +297,12 @@ export const maskForModel = (text, opts = {}) => maskText(text, safe(wiring.peop
  * Unknown people whose real name or alias is in `text` outside a place name: the choke-point check, run on the final
  * engine block (with the portal's own gated lines taken out). [{id, name}].
  */
-export function nameLeaks(text, people) {
+export function nameLeaks(text, people, { viewer = null } = {}) {
     const t = String(text ?? '');
+    const list = [...(people ?? [])];
     const out = [];
-    for (const p of people ?? []) {
-        if (!maskedAs(p)) continue;
+    for (const p of list) {
+        if (!maskedAs(p, viewer, list)) continue;
         const hit = namesOf(p).find(n => [...t.matchAll(nameRe(n, 'g'))].some(m => !inPlace(t, m.index, m[0])));
         if (hit) out.push({ id: p.id, name: hit });
     }
@@ -287,7 +316,8 @@ const writesName = (text, name) => { const t = String(text ?? ''); return [...t.
  * `said` uses (whole words, any case) and the narrator wrote earlier in `story` (earlier story replies, quoted or plain;
  * as written: exact case, whole words, outside a place name). The name, or '' when none.
  */
-export function saidNameOf(p, said, story = []) {
-    if (!p?.unknownAs || isKnown(p)) return '';
-    return namesOf(p).find(n => nameIn(said, n) && story.some(t => writesName(t, n))) ?? '';
+export function saidNameOf(p, said, story = [], { viewer = null, people = null, quotedOnly = false } = {}) {
+    if (!p?.unknownAs || isKnown(p, viewer, people)) return '';
+    const chunks = quotedOnly ? spokenParts(said) : [String(said ?? '')];
+    return namesOf(p).find(n => chunks.some(c => nameIn(c, n)) && (story === null || story.some(t => writesName(t, n)))) ?? '';
 }
