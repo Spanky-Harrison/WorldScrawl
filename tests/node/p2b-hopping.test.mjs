@@ -627,7 +627,8 @@ test('R2 Ast RISK 2: comingsAndGoings across a same-room hop with clock advance 
     assert.equal(env.playerAt(2), env.playerAt(4), 'same room');
     assert.ok(env.clock(4).elapsed > env.clock(2).elapsed, 'clock advanced');
     const lines = comingsAndGoings(chat, 4, cast, env);
-    assert.deepEqual(lines.filter(l => /Mara|Hesk/.test(l)), [], 'no phantom arrive/leave for the swapped protagonists');
+    assert.deepEqual(lines, [], 'no phantom arrive/leave at all (the swapped protagonists show by their unknown-as names)');
+    assert.deepEqual(lines.filter(l => /Mara|Hesk|hooded thief|bald smith/.test(l)), [], 'no phantom arrive/leave for the swapped protagonists');
 
     // Same setup without the hop still works, and a real arrival during the wait is still reported.
     const noHop = structuredClone(chat);
@@ -635,4 +636,102 @@ test('R2 Ast RISK 2: comingsAndGoings across a same-room hop with clock advance 
     delete noHop[3].extra[LOC_KEY];
     c.chat = noHop;
     assert.deepEqual(comingsAndGoings(noHop, 4, cast, scene.npcEnv(noHop, ROOMS[TAVERN])), []);
+});
+
+test('R2 mutants: sendLookAround without a chat input returns false; the Start button still sends "I look around"', async () => {
+    const { sendLookAround, startAdventure } = await import('../../extension/footer.mjs');
+    const { c, dom } = boot([
+        greeting({ [NPC_KEY]: [ctl.controlStamp('mara')], [LOC_KEY]: { mara: TAVERN } }),
+    ]);
+    assert.equal(dom.byId.get('send_textarea'), undefined);
+    assert.equal(sendLookAround(), false, 'no chat input: false, no throw');
+    const sent = withSendBox(dom);
+    assert.equal(sendLookAround(), true);
+    assert.deepEqual(sent, ['I look around']);
+    sent.length = 0;
+    await startAdventure();
+    assert.deepEqual(sent, ['I look around'], 'Start your adventure sends "I look around"');
+    assert.equal(c.chat.length, 1);
+});
+
+test('R2 mutants: leftBehind on a hop + tools-mode move (no MOVE_KEY, the new protagonist stamped at their pre-move room on the hop message) still uses that room', async () => {
+    const cast = [MARA, HESK, TAM, BRAM, ODO];
+    const { c } = boot([greeting()], cast);
+    await globalThis.worldscrawlInterceptor([...c.chat], 0, () => {}, 'normal').catch(() => {});
+    c.chat = [
+        greeting({ [NPC_KEY]: [ctl.controlStamp('mara')], [LOC_KEY]: { mara: TAVERN } }),
+        { is_user: true, mes: 'I look around.', swipe_id: 0, extra: {} },
+        { is_user: false, mes: 'The hearth crackles.', swipe_id: 0, extra: {} },
+        { is_user: true, mes: 'I step outside', swipe_id: 0, extra: { [NPC_KEY]: [ctl.controlStamp('hesk'), { v: 2, type: 'npc_stay', id: 'mara', place: TAVERN, swipe: null }], [LOC_KEY]: { hesk: SMITHY } } },
+        { is_user: false, mes: 'Outside.', swipe_id: 0, extra: { [LOC_KEY]: { hesk: SQUARE } } },
+    ];
+    assert.equal(c.chat[3].extra.worldscrawl_move, undefined);
+    assert.equal(movedThisTurn(c.chat, 4), true);
+    const left = scene.leftBehind(c.chat, 4, ROOMS[SQUARE]);
+    assert.deepEqual(left.map(p => p.npcId), ['bram'], 'Bram, with Hesk in the smithy before the move, is left behind');
+    assert.equal(left[0].fromAddress, SMITHY);
+});
+
+test('R2 mutants: on a hop+move turn, someone following the new protagonist is not announced as already in the room they arrive in', async () => {
+    const cast = [MARA, HESK, TAM, BRAM, ODO];
+    const { c, prompts } = boot([greeting()], cast);
+    realFetchWith(async u => {
+        if (u.includes('/start')) return jsonResp(ROOMS[TAVERN]);
+        if (u.includes('/location/')) { const a = decodeURIComponent(u.split('/location/')[1].split('?')[0]); return ROOMS[a] ? jsonResp(ROOMS[a]) : null; }
+        return null;
+    });
+    await globalThis.worldscrawlInterceptor([...c.chat], 0, () => {}, 'normal').catch(() => {});
+    c.chat = [
+        greeting({ [NPC_KEY]: [ctl.controlStamp('mara')], [LOC_KEY]: { mara: TAVERN } }),
+        { is_user: true, mes: 'I look around.', swipe_id: 0, extra: {} },
+        { is_user: false, mes: 'The hearth crackles.', swipe_id: 0, extra: {} },
+        { is_user: true, mes: 'I go', swipe_id: 0, extra: { [NPC_KEY]: [ctl.controlStamp('hesk'), { v: 2, type: 'npc_stay', id: 'mara', place: TAVERN, swipe: null }, { v: 2, type: 'npc_follow', id: 'bram', who: 'hesk', swipe: null }], [LOC_KEY]: { hesk: SQUARE }, worldscrawl_move: { from: SMITHY, to: SQUARE } } },
+        { is_user: false, mes: 'There.', swipe_id: 0, extra: {} },
+    ];
+    for (const k of Object.keys(prompts)) delete prompts[k];
+    await globalThis.worldscrawlInterceptor([...c.chat], 0, () => {}, 'normal');
+    const arrived = Object.values(prompts).join('\n').split('\n').filter(l => l.startsWith('Already in')).join('\n');
+    const already = arrived.split('got there:')[1] ?? '';
+    assert.match(already, /Odo/, 'Odo was already in the square');
+    assert.doesNotMatch(already, /Bram/, 'Bram came along with Hesk, so Bram was not already there');
+});
+
+test('R2 mutants: comingsAndGoings across a same-room hop does not announce a swapped protagonist on a might block as arriving', async () => {
+    const { comingsAndGoings } = await import('../../extension/npc.mjs');
+    const { loadCalendar } = await import('../../extension/clock.mjs');
+    await loadCalendar();
+    const MIGHT_MARA = mkCard('mara', 'Mara Quill', { playable: true, unknownAs: 'the hooded thief', schedule: [{ might: [`${TAVERN}(99)`], activity: 'watching', from: '12:00', to: '13:00' }, { place: TAVERN, activity: 'watching the door' }] });
+    const cast = [MIGHT_MARA, HESK, TAM, BRAM, ODO];
+    const { c } = boot([greeting()], cast);
+    await globalThis.worldscrawlInterceptor([...c.chat], 0, () => {}, 'normal').catch(() => {});
+    const chat = [
+        greeting({ [NPC_KEY]: [ctl.controlStamp('mara')], [LOC_KEY]: { mara: TAVERN } }),
+        { is_user: true, mes: 'I look around.', swipe_id: 0, extra: { [NPC_KEY]: [{ v: 2, type: 'npc_stay', id: 'hesk', place: TAVERN, swipe: null }] } },
+        { is_user: false, mes: 'The hearth crackles.', swipe_id: 0, extra: {} },
+        { is_user: true, mes: 'I wait two hours.', swipe_id: 0, extra: { [NPC_KEY]: [ctl.controlStamp('hesk'), { v: 2, type: 'npc_stay', id: 'mara', place: TAVERN, swipe: null }], [LOC_KEY]: { hesk: TAVERN }, worldscrawl_wait: { seconds: 7200 } } },
+        { is_user: false, mes: 'Later.', swipe_id: 0, extra: {} },
+    ];
+    c.chat = chat;
+    assert.deepEqual(comingsAndGoings(chat, 4, cast, scene.npcEnv(chat, ROOMS[TAVERN])), [], 'Mara (might block, now an NPC here) is not announced as arriving');
+});
+
+test('R2 mutants: comingsAndGoings with no hop (same viewpoint) is unchanged by the swap filter, even when the protagonist is on a might block', async () => {
+    const { comingsAndGoings } = await import('../../extension/npc.mjs');
+    const { loadCalendar } = await import('../../extension/clock.mjs');
+    await loadCalendar();
+    const MIGHT_MARA = mkCard('mara', 'Mara Quill', { playable: true, unknownAs: 'the hooded thief', schedule: [{ might: [`${TAVERN}(99)`], activity: 'watching', from: '13:00', to: '13:30' }, { place: SQUARE, activity: 'x' }] });
+    const cast = [MIGHT_MARA, HESK, TAM, BRAM, ODO];
+    const { c } = boot([greeting()], cast);
+    await globalThis.worldscrawlInterceptor([...c.chat], 0, () => {}, 'normal').catch(() => {});
+    const chat = [
+        greeting({ [NPC_KEY]: [ctl.controlStamp('mara')], [LOC_KEY]: { mara: TAVERN } }),
+        { is_user: true, mes: 'I look around.', swipe_id: 0, extra: { [NPC_KEY]: [{ v: 2, type: 'npc_stay', id: 'hesk', place: TAVERN, swipe: null }] } },
+        { is_user: false, mes: 'The hearth crackles.', swipe_id: 0, extra: {} },
+        { is_user: true, mes: 'I wait.', swipe_id: 0, extra: { worldscrawl_wait: { seconds: 20000 } } },
+        { is_user: false, mes: 'Later.', swipe_id: 0, extra: {} },
+    ];
+    c.chat = chat;
+    assert.equal(ctl.viewpointAt(chat, 2), ctl.viewpointAt(chat, 4), 'no hop');
+    const lines = comingsAndGoings(chat, 4, cast, scene.npcEnv(chat, ROOMS[TAVERN]));
+    assert.deepEqual(lines, ['[13:00] Mara Quill arrives.', '[13:30] Mara Quill leaves.'], 'without a hop the swap filter leaves the might walk alone');
 });
