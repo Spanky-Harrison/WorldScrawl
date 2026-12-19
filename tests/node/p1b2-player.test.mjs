@@ -112,7 +112,7 @@ test('changing the pick before the story starts moves the greeting\'s position (
     assert.equal(NPC.stampSummary({ type: 'ws_control', control: 'mara' }, '', { personName: id => ctl.castName([HESK, MARA], id) }), 'Playing as Mara Quill');
 });
 
-test('a chat with lines but no pick yet can still take one (not a hop); once picked, it is locked', async () => {
+test('a chat with lines but no pick yet can still take one (not a hop); once picked, mid-chat pick queues a pending hop', async () => {
     const c = boot([greeting({ worldscrawl_location: { hesk: TAVERN } }), { is_user: true, mes: 'hello', swipe_id: 0, extra: {} }]);
     assert.equal(ctl.canPick(c.chat), true);
     const r = await pickPlayAs('hesk');
@@ -120,8 +120,11 @@ test('a chat with lines but no pick yet can still take one (not a hop); once pic
     assert.equal(ctl.viewpointNow(c.chat), 'hesk');
     assert.equal(ctl.canPick(c.chat), false);
     const again = await pickPlayAs('mara');
-    assert.equal(again.ok, false);
-    assert.deepEqual(locOf(c.chat[0]), { hesk: TAVERN }, 'a refused pick moves nothing');
+    assert.equal(again.ok, true);
+    assert.equal(again.pending, 'mara');
+    assert.equal(ctl.viewpointNow(c.chat), 'hesk', 'pending hop does not change viewpoint yet');
+    assert.deepEqual(locOf(c.chat[0]), { hesk: TAVERN }, 'a pending hop moves nothing on message 0');
+    ctl.clearPendingHop(null);
     assert.equal(ctl.canPick([]), false);
 });
 
