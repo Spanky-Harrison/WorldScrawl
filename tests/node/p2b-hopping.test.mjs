@@ -735,3 +735,17 @@ test('R2 mutants: comingsAndGoings with no hop (same viewpoint) is unchanged by 
     const lines = comingsAndGoings(chat, 4, cast, scene.npcEnv(chat, ROOMS[TAVERN]));
     assert.deepEqual(lines, ['[13:00] Mara Quill arrives.', '[13:30] Mara Quill leaves.'], 'without a hop the swap filter leaves the might walk alone');
 });
+
+test('R2 mutants: leftBehind when the turn starts at message 0 (first message is a user line, no earlier protagonist) still lists who was left behind', async () => {
+    const cast = [MARA, HESK, TAM, BRAM, ODO];
+    const { c } = boot([greeting()], cast);
+    await globalThis.worldscrawlInterceptor([...c.chat], 0, () => {}, 'normal').catch(() => {});
+    // Tools-mode move stamped on the reply; the turn starts at the user line at index 0.
+    c.chat = [
+        { is_user: true, mes: 'I look around.', swipe_id: 0, extra: { [NPC_KEY]: [ctl.controlStamp('mara')], [LOC_KEY]: { mara: TAVERN } } },
+        { is_user: false, mes: 'Out.', swipe_id: 0, extra: { [LOC_KEY]: { mara: SQUARE } } },
+    ];
+    assert.equal(movedThisTurn(c.chat, 1), true);
+    assert.equal(ctl.viewpointAt(c.chat, 0), 'mara');
+    assert.deepEqual(scene.leftBehind(c.chat, 1, ROOMS[SQUARE]).map(p => p.npcId), ['tam'], 'Tam, in the tavern with Mara, is left behind');
+});
