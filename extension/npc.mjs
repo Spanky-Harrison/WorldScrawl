@@ -2039,13 +2039,13 @@ export function knowledgeBlock({ present = [], protagonist = null, viewer = self
         if (figMasked) {
             const unseeing = others.filter(q => isFigureMasked(p, q.id, everyone)).map(labelOfV);
             const seeing = others.filter(q => !isFigureMasked(p, q.id, everyone)).map(labelOfV);
-            noteParts.push(P('narration.knowledge_unseen', { who: [selfLabel(), ...unseeing].join(', ') }));
-            if (seeing.length) noteParts.push(P('narration.knowledge_seen', { who: seeing.join(', ') }));
+            noteParts.push(P('narration.knowledge_unseen', { people: [selfLabel(), ...unseeing].join(', ') }));
+            if (seeing.length) noteParts.push(P('narration.knowledge_seen', { people: seeing.join(', ') }));
         } else {
             const unknowing = others.filter(q => !knows(p, q.id, everyone).known).map(labelOfV);
             const knowing = others.filter(q => knows(p, q.id, everyone).known).map(labelOfV);
-            noteParts.push(P('narration.knowledge_unnamed', { who: [selfLabel(), ...unknowing].join(', ') }));
-            if (knowing.length) noteParts.push(P('narration.knowledge_named', { who: knowing.join(', ') }));
+            noteParts.push(P('narration.knowledge_unnamed', { people: [selfLabel(), ...unknowing].join(', ') }));
+            if (knowing.length) noteParts.push(P('narration.knowledge_named', { people: knowing.join(', ') }));
         }
         const notes = noteParts.join(' ');
         const rolePart = p.role ? `, ${p.role}` : '';
@@ -2059,12 +2059,12 @@ export function knowledgeBlock({ present = [], protagonist = null, viewer = self
         const unseeingV = list.filter(q => isFigureMasked(v, q.id, everyone));
         if (unseeingV.length) {
             const vFig = capFirst(figureFor(v, false, null)?.label || '');
-            const body = P('narration.knowledge_v_disguised', { pc: v.name, shown: vFig, who: unseeingV.map(labelOfV).join(', ') }); // name-ok: V's own real name ({pc})
+            const body = P('narration.knowledge_v_disguised', { pc: v.name, shown: vFig, people: unseeingV.map(labelOfV).join(', ') }); // name-ok: V's own real name ({pc})
             entries.push({ text: `- ${body}`, plain: `- ${body}`, gate: null, priority: 'never' });
         } else {
             const unknowingV = list.filter(q => !knows(v, q.id, everyone).known);
             if (unknowingV.length) {
-                const body = P('narration.knowledge_v_unnamed', { pc: v.name, who: unknowingV.map(labelOfV).join(', ') }); // name-ok: V's own real name ({pc})
+                const body = P('narration.knowledge_v_unnamed', { pc: v.name, people: unknowingV.map(labelOfV).join(', ') }); // name-ok: V's own real name ({pc})
                 entries.push({ text: `- ${body}`, plain: `- ${body}`, gate: null, priority: 'never' });
             }
         }
@@ -2079,13 +2079,13 @@ export function knowledgeBlock({ present = [], protagonist = null, viewer = self
         const unseeing = others.filter(q => isFigureMasked(p, q.id, everyone));
         if (unseeing.length) {
             const fig = capFirst(figureFor(p, false, null)?.label || '');
-            const body = P('narration.knowledge_other_disguised', { shown: fig, name: pLabel, who: unseeing.map(labelOfV).join(', ') });
+            const body = P('narration.knowledge_other_disguised', { shown: fig, name: pLabel, people: unseeing.map(labelOfV).join(', ') });
             entries.push({ text: `- ${body}`, plain: `- ${body}`, gate: null, priority: 'never' }); // disguise lines are never dropped (§4.3)
         }
         const unknowing = others.filter(q => !isFigureMasked(p, q.id, everyone) && !knows(p, q.id, everyone).known);
         if (unknowing.length) {
             const isEngaged = tiers?.[p.id]?.tier === 'engaged' || focus?.id === p.id || unknowing.some(q => tiers?.[q.id]?.tier === 'engaged' || focus?.id === q.id);
-            const body = P('narration.knowledge_other_unnamed', { name: pLabel, who: unknowing.map(labelOfV).join(', ') });
+            const body = P('narration.knowledge_other_unnamed', { name: pLabel, people: unknowing.map(labelOfV).join(', ') });
             entries.push({ text: `- ${body}`, plain: `- ${body}`, gate: null, priority: isEngaged ? 'engaged' : 'background' });
         }
     }

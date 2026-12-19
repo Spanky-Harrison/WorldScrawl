@@ -2042,10 +2042,10 @@
       "locked": "A fragment inside the Who knows what block.",
       "placeholders": [
         {
-          "name": "who"
+          "name": "people"
         }
       ],
-      "text": "Not recognised by: {{who}}."
+      "text": "Not recognised by: {{people}}."
     },
     {
       "id": "narration.knowledge_seen",
@@ -2056,10 +2056,10 @@
       "locked": "A fragment inside the Who knows what block.",
       "placeholders": [
         {
-          "name": "who"
+          "name": "people"
         }
       ],
-      "text": "Recognised by: {{who}}."
+      "text": "Recognised by: {{people}}."
     },
     {
       "id": "narration.knowledge_unnamed",
@@ -2070,10 +2070,10 @@
       "locked": "A fragment inside the Who knows what block.",
       "placeholders": [
         {
-          "name": "who"
+          "name": "people"
         }
       ],
-      "text": "Name unknown to: {{who}}."
+      "text": "Name unknown to: {{people}}."
     },
     {
       "id": "narration.knowledge_named",
@@ -2084,10 +2084,10 @@
       "locked": "A fragment inside the Who knows what block.",
       "placeholders": [
         {
-          "name": "who"
+          "name": "people"
         }
       ],
-      "text": "Name known to: {{who}}."
+      "text": "Name known to: {{people}}."
     },
     {
       "id": "narration.knowledge_v_disguised",
@@ -2104,10 +2104,10 @@
           "name": "shown"
         },
         {
-          "name": "who"
+          "name": "people"
         }
       ],
-      "text": "Your character is really {{pc}} to the narrator only. {{shown}} is not recognised by: {{who}}."
+      "text": "Your character is really {{pc}} to the narrator only. {{shown}} is not recognised by: {{people}}."
     },
     {
       "id": "narration.knowledge_v_unnamed",
@@ -2121,10 +2121,10 @@
           "name": "pc"
         },
         {
-          "name": "who"
+          "name": "people"
         }
       ],
-      "text": "Your character ({{pc}}) is not known by name to: {{who}}."
+      "text": "Your character ({{pc}}) is not known by name to: {{people}}."
     },
     {
       "id": "narration.knowledge_other_disguised",
@@ -2141,10 +2141,10 @@
           "name": "name"
         },
         {
-          "name": "who"
+          "name": "people"
         }
       ],
-      "text": "{{shown}} ({{name}}) is not recognised by: {{who}}."
+      "text": "{{shown}} ({{name}}) is not recognised by: {{people}}."
     },
     {
       "id": "narration.knowledge_other_unnamed",
@@ -2158,10 +2158,10 @@
           "name": "name"
         },
         {
-          "name": "who"
+          "name": "people"
         }
       ],
-      "text": "{{name}}'s name is not known to: {{who}}."
+      "text": "{{name}}'s name is not known to: {{people}}."
     },
     {
       "id": "narration.npc_unrecognised",
