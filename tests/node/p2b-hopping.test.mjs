@@ -290,6 +290,9 @@ test('interceptor stamps ws_control (swipe: null), npc_stay on old V, new V posi
     assert.match(factsHop, /From here the story follows Hesk Varn/, 'hop_note names new protagonist');
     assert.match(factsHop, /switched from the hooded thief/, 'hop_note uses unknownAs when new V does not know old V');
     assert.doesNotMatch(factsHop, /Mara Quill/, 'does not leak old V real name to new V who does not know them');
+    const rawHopNote = scene.hopNoteNow(c.chat, 'hesk', scene.peopleNow());
+    assert.match(rawHopNote, /switched from the hooded thief/, 'hopNoteNow itself masks old V before applyFacts maskText');
+    assert.doesNotMatch(rawHopNote, /Mara Quill/, 'hopNoteNow never emits unmasked old V name');
     assert.equal(movedThisTurn(c.chat, 3), false, 'cross-room hop is not mistaken for a player move');
 
     // Assistant replies, then swipe keeps Hesk and still includes hop_note
@@ -339,6 +342,8 @@ test('carried-over Ast P2a NIT: listedPeople and leftBehind thread explicit view
     assert.ok(tamAt2);
     assert.equal(tamAt2.name, 'Tam Reed', 'at message 2 Mara knew Tam by name');
     assert.equal(tamAt2.disposition, 'friendly', 'at message 2 Tam was friendly toward Mara');
+    const meAt2 = at2.find(p => p.you);
+    assert.equal(meAt2?.name, 'Mara Quill', 'at message 2 V (Mara) is listed by her own real name, not ambient Hesk\'s unknownAs');
 
     // Reading message 4 (after hop to Hesk): uses Hesk's knowledge and Tam's attitude toward Hesk!
     const at4 = scene.listedPeople(c.chat, 4, ROOMS[TAVERN]);
@@ -358,6 +363,15 @@ test('carried-over Ast P2a NIT: listedPeople and leftBehind thread explicit view
     const left = scene.leftBehind(c.chat, 2, ROOMS[SQUARE]);
     assert.equal(left.length, 1);
     assert.equal(left[0].name, 'Tam Reed', 'leftBehind at message 2 uses Mara\'s viewer, not ambient Hesk');
+    // Also when viewer at id learned the name on the move turn (unknown at start-1, named at id)
+    const chat3 = [
+        greeting({ [NPC_KEY]: [ctl.controlStamp('hesk')], [LOC_KEY]: { hesk: TAVERN } }),
+        { is_user: true, mes: '[go out]', swipe_id: 0, extra: { [LOC_KEY]: { hesk: SQUARE }, worldscrawl_move: { from: TAVERN, to: SQUARE, prev_name: 'Common Room' }, [NPC_KEY]: [{ v: 2, type: 'npc_name', id: 'tam', who: 'hesk', source: 'bracket', swipe: 0 }] } },
+        { is_user: false, mes: 'Hesk steps out.', swipe_id: 0, extra: {} },
+    ];
+    c.chat = chat3;
+    const left3 = scene.leftBehind(c.chat, 2, ROOMS[SQUARE]);
+    assert.equal(left3.find(p => p.npcId === 'tam')?.name, 'Tam Reed', 'leftBehind uses frame at id (where Hesk knows Tam), not start-1 p.known');
 });
 
 test('applyHop and hopAt edge cases: validation, no duplicate npc_stay, hop back holds previous V, turned-off stamp', async () => {
@@ -375,6 +389,9 @@ test('applyHop and hopAt edge cases: validation, no duplicate npc_stay, hop back
     assert.equal(ctl.hopAt(c.chat, 0), null);
     assert.equal(ctl.hopAt(c.chat, 2), null);
     assert.equal(ctl.hopAt(c.chat, 3), null, 'no control stamp yet');
+    c.chat[3].extra[NPC_KEY] = [ctl.controlStamp('mara')];
+    assert.equal(ctl.hopAt(c.chat, 3), null, 'same-character ws_control is not a hop');
+    delete c.chat[3].extra[NPC_KEY];
 
     // Pre-existing npc_stay for mara on message 3 is replaced, not duplicated
     c.chat[3].extra[NPC_KEY] = [{ v: 2, type: 'npc_stay', id: 'mara', place: SQUARE, swipe: null }];
