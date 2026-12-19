@@ -1,14 +1,15 @@
-// Who the player drives (protagonist rework P1). One chat-level stamp, ws_control {control: <cast id> | null}, in the NPC
-// stamp list (extra.worldscrawl_npc) of the greeting (message 0, the starting pick) or of a user message (a hop, from P2),
+// Who the player drives (protagonist rework P1/P2b). One chat-level stamp, ws_control {control: <cast id> | null}, in the NPC
+// stamp list (extra.worldscrawl_npc) of the greeting (message 0, the starting pick) or of a user message (a hop, P2b),
 // never an assistant reply. The field is "control", not "id", so readers that group stamps by person (s.id) never count it
 // as that person's change. It is stored with swipe: null, so it counts for every swipe of its message, and on the greeting
 // it is copied into every greeting swipe's own extra, so swiping the greeting keeps the pick. viewpointAt folds the live
 // ones: the latest at or before a message wins, a turned-off or deleted one falls back to the one before it, and none at
 // all is director mode (null).
-// P1: the pick is made only at chat start, before the first user message. Hops (a pick after that) land in P2.
+// P2b: mid-chat picks queue a pending hop (keyed by chat id) that stamps ws_control + npc_stay (for the old protagonist)
+// on the next user message.
 
 import { NPC_KEY, NPC_STAMP_V, liveNpcStamps } from './npc.mjs';
-import { LOC_KEY, positionOf, rekeyStamp } from './actors.mjs';
+import { LOC_KEY, placeStamp, positionOf, rekeyStamp } from './actors.mjs';
 
 export const CONTROL_TYPE = 'ws_control';
 
@@ -48,12 +49,14 @@ export const viewpointNow = chat => viewpointAt(chat, (chat?.length ?? 0) - 1);
 /** P1b-2: where the controlled character (V at message i) is after message i: {address, index}, or null (no pick, or not placed). */
 export const vPositionOf = (chat, i) => positionOf(chat, i, viewpointAt(chat, i));
 
-/** Whether the chat has a user message yet. The Play-as pick is open only before the first one (P1: no hops). */
+/** Whether the chat has a user message yet. */
 export const hasUserMessage = chat => Array.isArray(chat) && chat.some(m => m?.is_user === true);
 
-/** Whether a Play-as pick may be made now: a chat is open, and either no user message yet or no pick at all (P1b-2: a story
- *  can't run without one, so a chat that has none can still make its starting pick). */
+/** Whether a starting Play-as pick may be made on the greeting: a chat is open, and either no user message yet or no pick at all. */
 export const canPick = chat => Array.isArray(chat) && chat.length > 0 && (!hasUserMessage(chat) || !viewpointNow(chat));
+
+/** P2b: whether a mid-chat character hop may be queued (the story has started and has a controlled character). */
+export const canHop = chat => Array.isArray(chat) && hasUserMessage(chat) && !!viewpointNow(chat);
 
 /** P1b-2: why a turn can't run (no pick: director mode is not available yet), or '' when it can. */
 export function noPickReason(chat, cast) {
@@ -98,11 +101,11 @@ function putControl(extra, id) {
  * swipe's saved extra, so swiping to an alternate greeting keeps the pick. Changing the pick before the story starts
  * replaces the stamp (not a hop).
  * Returns { ok, msg (the greeting), id } or { ok:false, error }.
- * Refused once the chat has a user message and a pick: hops land in P2. A chat with no pick at all may still pick (P1b-2).
+ * Once the chat has a user message and a pick, use queueHop / applyHop (P2b).
  */
 export function pickControl(chat, id, cast) {
     if (!Array.isArray(chat) || !chat.length) return { ok: false, error: 'Open a chat first.' };
-    if (hasUserMessage(chat) && viewpointNow(chat)) return { ok: false, error: 'You can only pick who you play before the story starts. Switching characters mid-story comes later.' };
+    if (hasUserMessage(chat) && viewpointNow(chat)) return { ok: false, error: 'Use a mid-chat hop once the story has started.' };
     if (id === null || id === undefined || id === '') return { ok: false, error: 'Director mode is not available yet: pick a character to play.' };
     if (!pickable(cast).some(p => p.id === id)) return { ok: false, error: 'That character is not in this world\'s cast.' };
     const msg = chat[0];
@@ -115,4 +118,76 @@ export function pickControl(chat, id, cast) {
     putControl(msg.extra, id);
     for (const sw of Array.isArray(msg.swipe_info) ? msg.swipe_info : []) if (sw && typeof sw === 'object') { sw.extra = sw.extra ?? {}; rekey(sw.extra); putControl(sw.extra, id); }
     return { ok: true, msg, id };
+}
+
+// ---- P2b: mid-chat character hopping (pending hop -> stamped on the next user message) ----
+const pendingHops = new Map(); // chatKey -> cast id
+const hopKeyOf = k => String(k ?? '');
+
+/** The cast id queued for the next user message in this chat, or null. */
+export function pendingHop(chatKey = '') {
+    return pendingHops.get(hopKeyOf(chatKey)) || null;
+}
+
+/** Cancel any pending hop for this chat (or all chats when chatKey is null). */
+export function clearPendingHop(chatKey = '') {
+    if (chatKey === null) { pendingHops.clear(); return; }
+    pendingHops.delete(hopKeyOf(chatKey));
+}
+
+/**
+ * Queue a mid-chat hop (no stamp yet: takes effect on the next user message).
+ * Picking the character already in control cancels any pending hop.
+ * Returns { ok, id, pending, cancelled? } or { ok: false, error }.
+ */
+export function queueHop(chat, id, cast, chatKey = '') {
+    if (!Array.isArray(chat) || !chat.length) return { ok: false, error: 'Open a chat first.' };
+    if (!canHop(chat)) return { ok: false, error: 'Pick who you play on the greeting before the story starts.' };
+    if (id === null || id === undefined || id === '') return { ok: false, error: 'Director mode is not available yet: pick a character to play.' };
+    if (!pickable(cast).some(p => p.id === id)) return { ok: false, error: 'That character is not in this world\'s cast.' };
+    const now = viewpointNow(chat);
+    if (id === now) {
+        clearPendingHop(chatKey);
+        return { ok: true, id, pending: null, cancelled: true };
+    }
+    pendingHops.set(hopKeyOf(chatKey), id);
+    return { ok: true, id, pending: id };
+}
+
+/**
+ * Stamp a pending hop onto user message `index`: ws_control { control: id, swipe: null }, npc_stay holding the old
+ * protagonist at `oldPlace` so they do not snap-follow, and `newPlace` on worldscrawl_location for the new protagonist
+ * when given. Returns { ok, msg, from, to, oldPlace, newPlace } or { ok: false, error }.
+ */
+export function applyHop(chat, index, id, cast, { oldPlace = '', newPlace = '' } = {}) {
+    if (!Array.isArray(chat) || !Number.isInteger(index) || index < 1 || index >= chat.length) return { ok: false, error: 'No user message to stamp the hop on.' };
+    const msg = chat[index];
+    if (msg?.is_user !== true) return { ok: false, error: 'A hop can only be stamped on a user message.' };
+    if (id === null || id === undefined || id === '') return { ok: false, error: 'Director mode is not available yet: pick a character to play.' };
+    if (!pickable(cast).some(p => p.id === id)) return { ok: false, error: 'That character is not in this world\'s cast.' };
+    const from = viewpointAt(chat, index - 1);
+    if (from === id) return { ok: false, error: 'Already playing that character.' };
+    msg.extra = msg.extra ?? {};
+    putControl(msg.extra, id);
+    if (from && oldPlace) {
+        const list = msg.extra[NPC_KEY].filter(s => !(s?.type === 'npc_stay' && s.id === from));
+        list.push({ v: NPC_STAMP_V, type: 'npc_stay', id: from, place: oldPlace, swipe: null });
+        msg.extra[NPC_KEY] = list;
+    }
+    if (newPlace) {
+        const loc = placeStamp(msg.extra[LOC_KEY], id, newPlace);
+        if (loc) msg.extra[LOC_KEY] = loc;
+    }
+    return { ok: true, msg, from, to: id, oldPlace: oldPlace || null, newPlace: newPlace || null };
+}
+
+/** On a user message that hopped control from one character to another, { from, to }; else null. */
+export function hopAt(chat, index) {
+    if (!Array.isArray(chat) || !Number.isInteger(index) || index < 1 || index >= chat.length) return null;
+    if (chat[index]?.is_user !== true) return null;
+    const cur = controlOn(chat, index);
+    if (!cur || !cur.control) return null;
+    const prev = viewpointAt(chat, index - 1);
+    if (!prev || prev === cur.control) return null;
+    return { from: prev, to: cur.control };
 }

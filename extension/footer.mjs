@@ -7,8 +7,8 @@ import { api, roomTokens } from './doors.mjs';
 import { WORLD_KEY, activeWorld, broadcastMapState, ctx, goTarget, isOn, moveChatToWorld, settings, syncWorld } from './index.js';
 import { applyReveals, chatAddresses, exitLabels, placeLabel, syncDoors } from './movement.mjs';
 import { mapCtx, patchSig, relocateFrom } from './patches.mjs';
-import { applyFacts, castPack, npcEnv } from './scene.mjs';
-import { canPick, noPickReason, pickControl, pickable, viewpointAt, viewpointNow } from './control.mjs';
+import { applyFacts, castPack, hopTargetPlace, npcEnv } from './scene.mjs';
+import { canHop, canPick, castName, clearPendingHop, noPickReason, pendingHop, pickControl, pickable, queueHop, viewpointAt, viewpointNow, vPositionOf } from './control.mjs';
 import { ensureStartStamp } from './expiry.mjs';
 import { renderPatchCards } from './waits.mjs';
 
@@ -188,6 +188,7 @@ async function renderNotices() {
 // ---- "Start your adventure": a [ws-start] marker in the greeting becomes a button (display only; message text untouched).
 export const START_MARKER = '[ws-start]';
 function renderStartButton() {
+    renderPlayAsBar();
     const el = document.querySelector('#chat .mes[mesid="0"] .mes_text');
     if (!el) return;
     renderPlayAs(el);
@@ -239,10 +240,105 @@ function renderPlayAs(el) {
     box.appendChild(label);
     el.appendChild(box);
 }
-/** The picker's handler: stamp the pick on the greeting itself (message 0), so the greeting keeps its swipe arrows. */
+const hopChatKey = () => String(ctx().getCurrentChatId?.() ?? ctx().chatId ?? '');
+
+/** Cancel a pending mid-chat hop and redraw the Play-as bar. */
+export function cancelPendingHop() {
+    clearPendingHop(hopChatKey());
+    renderPlayAsBar();
+}
+
+/** P2b: mid-chat Play-as bar above #send_form: shows who you play, lets you pick another character (or persona) to hop to,
+ *  and shows "Hop to <Name> on your next message" with a Cancel button while a hop is pending. */
+export function renderPlayAsBar() {
+    if (typeof document === 'undefined') return;
+    document.getElementById?.('worldscrawl_hop_bar')?.remove();
+    const chat = ctx().chat ?? [];
+    const cast = castPack()?.npcs ?? [];
+    const people = isOn() ? pickable(cast) : [];
+    if (!people.length || !canHop(chat)) return;
+    const sendForm = document.getElementById?.('send_form');
+    const host = sendForm?.parentElement ?? document.getElementById?.('form_sheld');
+    if (!host) return;
+    const bar = document.createElement('div');
+    bar.id = 'worldscrawl_hop_bar';
+    bar.className = 'worldscrawl_hop_bar';
+    bar.style.cssText = 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:4px 8px;font-size:0.9em;';
+    const label = document.createElement('label');
+    label.style.cssText = 'display:inline-flex;gap:6px;align-items:center;margin:0;';
+    label.textContent = 'Play as:';
+    const sel = document.createElement('select');
+    sel.className = 'worldscrawl_hop_select text_pole';
+    sel.style.cssText = 'width:auto;margin:0;';
+    const now = viewpointNow(chat);
+    const pend = pendingHop(hopChatKey());
+    const shown = pend && people.some(p => p.id === pend) ? pend : now;
+    const opt = (value, text, disabled = false) => {
+        const o = document.createElement('option');
+        o.value = value;
+        o.textContent = text;
+        o.disabled = disabled;
+        if (value === (shown ?? '')) o.selected = true;
+        sel.appendChild(o);
+    };
+    for (const p of people) opt(p.id, p.name);
+    const pn = personaNow().name || 'User';
+    opt('__persona__', `Play as my persona (${pn})`);
+    opt('', 'Director (coming later)', true);
+    sel.value = shown ?? '';
+    sel.addEventListener('change', () => {
+        const val = sel.value;
+        (val === '__persona__' ? playAsPersona() : pickPlayAs(val)).catch(e => console.error('[WorldScrawl] hop', e));
+    });
+    label.appendChild(sel);
+    bar.appendChild(label);
+    if (pend && pend !== now) {
+        const note = document.createElement('span');
+        note.className = 'worldscrawl_hop_pending';
+        note.style.cssText = 'opacity:0.85;font-style:italic;';
+        note.textContent = `Hop to ${castName(cast, pend)} on your next message`;
+        const cancel = document.createElement('button');
+        cancel.type = 'button';
+        cancel.className = 'menu_button worldscrawl_hop_cancel';
+        cancel.style.cssText = 'width:auto;padding:2px 8px;margin:0;';
+        cancel.textContent = 'Cancel';
+        cancel.addEventListener('click', () => cancelPendingHop());
+        bar.appendChild(note);
+        bar.appendChild(cancel);
+    }
+    if (sendForm && sendForm.parentElement === host) host.insertBefore(bar, sendForm);
+    else host.appendChild(bar);
+}
+
+/** Send "I look around" the way the [ws-start] Start button does: fill the chat input and click Send. */
+export function sendLookAround() {
+    const ta = document.getElementById('send_textarea');
+    if (!ta) return false;
+    ta.value = 'I look around';
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+    document.getElementById('send_but')?.click();
+    return true;
+}
+/** The picker's handler: before the first user message (or with no pick), stamp ws_control on the greeting (message 0);
+ *  mid-chat (P2b), queue a hop. If the chosen character is in another room, send "I look around" straight away so the
+ *  interceptor applies the hop on that line and the new scene is established (like [ws-start]). If they are in the same
+ *  room, the hop stays pending ("Hop to <Name> on your next message") until the next user message. Picking the current
+ *  protagonist cancels a pending hop and sends nothing. */
 export async function pickPlayAs(id) {
-    const c = ctx(), chat = c.chat ?? [];
-    const r = pickControl(chat, id || null, castPack()?.npcs ?? []);
+    const c = ctx(), chat = c.chat ?? [], cast = castPack()?.npcs ?? [];
+    if (canHop(chat)) {
+        const r = queueHop(chat, id || null, cast, hopChatKey());
+        if (!r.ok) globalThis.toastr?.warning?.(r.error);
+        renderPlayAsBar();
+        if (r.ok && r.pending) {
+            const at = chat.length - 1;
+            const oldPlace = vPositionOf(chat, at)?.address || '';
+            const newPlace = hopTargetPlace(chat, at, r.pending, oldPlace);
+            if (newPlace && newPlace !== oldPlace) sendLookAround();
+        }
+        return r;
+    }
+    const r = pickControl(chat, id || null, cast);
     if (!r.ok) { globalThis.toastr?.warning?.(r.error); renderStartButton(); return r; }
     await ensureStartStamp(); // P1b-2: the start position is keyed by the picked character, so it is stamped once there is one
     c.updateMessageBlock?.(0, r.msg);
@@ -264,10 +360,7 @@ export async function startAdventure() {
     }
     const why = noPickReason(ctx().chat ?? [], castPack()?.npcs ?? []);
     if (why) { globalThis.toastr?.warning?.(`WorldScrawl: ${why}`); return; } // P1b-2: no story without a pick
-    const ta = document.getElementById('send_textarea');
-    ta.value = 'I look around';
-    ta.dispatchEvent(new Event('input', { bubbles: true }));
-    document.getElementById('send_but')?.click();
+    sendLookAround();
 }
 /** The SillyTavern persona: {name, description}. */
 export function personaNow() {
@@ -279,7 +372,7 @@ export function personaNow() {
 export async function playAsPersona() {
     const p = personaNow();
     const r = await api('/cast/persona', { method: 'POST', body: JSON.stringify({ ...p, name: p.name || 'User' }) }).catch(e => ({ ok: false, body: { detail: e.message } }));
-    if (!r?.ok) { const d = r?.body?.detail; globalThis.toastr?.error?.(`WorldScrawl could not make your persona's cast card: ${typeof d === 'string' ? d : d?.error ?? r?.status ?? 'no answer'}`); return { ok: false }; }
+    if (!r?.ok) { const d = r?.body?.detail; globalThis.toastr?.error?.(`WorldScrawl could not make your persona's cast card: ${typeof d === 'string' ? d : d?.error ?? r?.status ?? 'no answer'}`); renderPlayAsBar(); return { ok: false }; }
     rememberWorlds((await api('/worlds').catch(() => null))?.body);
     return pickPlayAs(r.body.id);
 }

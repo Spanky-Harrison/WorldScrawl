@@ -1506,6 +1506,10 @@ export function comingsAndGoings(chat, end, cast, env) {
         if (!(c1?.elapsed > c0?.elapsed)) return [];
         before = presentAt(chat, p, cast, env); now = presentAt(chat, end, cast, env);
     } catch { return []; }
+    // P2b R1: a same-room hop swaps who is the protagonist: presentAt leaves out A before and B after, so B looks gone and A
+    // looks arrived although neither moved. Leave both out of the arrive/leave comparison (other people still count).
+    const v0 = viewpointAt(chat, p), v1 = viewpointAt(chat, end);
+    const swapped = new Set(v0 !== v1 ? [v0, v1].filter(Boolean) : []);
     const was = new Set(before.map(n => n.id)), is = new Set(now.map(n => n.id));
     const span = Math.round((c1.elapsed - c0.elapsed) / 60);
     const inside = m => m != null && ((m - (c0.minutes ?? 0)) % 1440 + 1440) % 1440 <= span;
@@ -1522,7 +1526,7 @@ export function comingsAndGoings(chat, end, cast, env) {
     let last = null;
     try { last = framesOf(chat, end, cast, env.clock).at(-1) ?? null; } catch { last = null; }
     for (const n of last?.values() ?? []) {
-        if (was.has(n.id) || n.following || !(n.schedule ?? []).some(e => e && !e.broken && isMight(e))) continue;
+        if (swapped.has(n.id) || was.has(n.id) || n.following || !(n.schedule ?? []).some(e => e && !e.broken && isMight(e))) continue;
         const visits = visitsBetween(n, t0, t1, here, env);
         if (!visits.length) continue;
         let arrivedNow = false;
@@ -1532,8 +1536,8 @@ export function comingsAndGoings(chat, end, cast, env) {
         });
         if (arrivedNow || !is.has(n.id)) covered.add(n.id);
     }
-    for (const n of now) if (!was.has(n.id) && !covered.has(n.id)) lines.push(arrives(at(scheduleAt(n, c1, env)?.entry?.fromMin), n));
-    for (const n of before) if (!is.has(n.id)) {
+    for (const n of now) if (!swapped.has(n.id) && !was.has(n.id) && !covered.has(n.id)) lines.push(arrives(at(scheduleAt(n, c1, env)?.entry?.fromMin), n));
+    for (const n of before) if (!swapped.has(n.id) && !is.has(n.id)) {
         const sc = scheduleAt(n, c0, env);
         lines.push(leaves(sc?.kind === 'might' ? (sc.segEnd <= t1 ? stamp(sc.segEnd) : stamp(t1)) : at(sc?.entry?.toMin), n));
     }

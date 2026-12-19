@@ -78,7 +78,7 @@
     "existing": "nearby places not yet connected to this room, offered as an alternative to a new room (empty when there are none)",
     "exits": "the list of exits from the current room, one per line, or \"- (none)\" when there are none",
     "field": "which text to write: the description or the notes (the Expand with AI pieces)",
-    "from": "the room the party left (in the tracker: the room the people just left behind are in)",
+    "from": "the room the party left (in the tracker: the room the people just left behind are in; in Narration: character hop, the character the player switched from)",
     "scrap": "The short list the tracker sees: this place, the people here with the appearance already on the card, and the known weather.",
     "kind": "what kind of place it is: \"region\", \"area\" or \"room\"; for a saved person (People pieces), what they are when not human, from their card (\"half-orc\")",
     "label": "the name of a place the player already knows about",
@@ -1993,6 +1993,22 @@
         }
       ],
       "text": "Wants: {{wants}}"
+    },
+    {
+      "id": "narration.hop_note",
+      "title": "Narration: character hop",
+      "description": "Alongside, once, on the turn the player switches to another character: tells the narrator whose point of view the story follows from here.",
+      "group": "narration",
+      "locked": "The game fills this on the hop turn only.",
+      "placeholders": [
+        {
+          "name": "pc"
+        },
+        {
+          "name": "from"
+        }
+      ],
+      "text": "From here the story follows {{pc}} (switched from {{from}}). They know only what they have seen; earlier narration may use names they do not know."
     },
     {
       "id": "narration.name_gate",
