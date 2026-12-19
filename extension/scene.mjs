@@ -5,7 +5,7 @@ import { configureOutfit, garmentList } from './outfitdata.mjs';
 import { messageActivity } from './activity.mjs';
 import { noticeIdOf, newNoticeId, decisionOf, markDecided, unmarkDecided, once } from './notices.mjs';
 import { render as P, cards as C, npc as Npc } from './shared.mjs';
-import { LOC_KEY, positionOf } from './actors.mjs';
+import { LOC_KEY, placeStamp, positionOf } from './actors.mjs';
 import { authorRecord, freeId, nameIn, normName, resolveSchedulePlace } from './shared.mjs';
 import { protagonistEntry } from './npc.mjs';
 import { attitudeOf, secretIdentityLine, NPC_KEY, NPC_STAMP_V, FOUND_KEY, SUGGEST_AFTER, personPlaces, declinesInScene, focusRules, framesOf, absentAt, npcAt, npcPlayState, npcSlices, npcWhy, narratorView, previewPerson, previewState, tierPreview, unsavedPeople, whoAt, presentAt, readBack, readRememberAnswer, rememberRecord, fileDiff, npcTiers, askedLoreNames, loreAskedNamesPerson,  judgeFound, appearanceFor, redressDue, stampsOn, offMapReport, scheduleAt, flaggedPeople, sceneStartOf, loreFor, addLoreRequest, activeLore, loreRequests, lastsMinutes, lastsText, FACT_NO_END, factHasEnd, comingsAndGoings, parseRelArg, targetIndex, figureOf } from './npc.mjs';
@@ -114,15 +114,39 @@ export function withEffectRefs(chat, id, people) {
  * in this one (followers come along, so they never are). Each row is listedPeople's (shown name, handle, looks…) plus
  * `npcId` (the saved id), `from` (that room's name) and `fromAddress`. [] on a turn without a move. No model call.
  */
+/** P2b R1: the people with the new protagonist just before this turn's move, when the turn's user message hopped control.
+ *  The message before it belongs to the previous protagonist, so it is not used. B's pre-move room is the move's `from`
+ *  (else B's stamped place before the turn). The hop message is read with B put back at that room (a move on the same
+ *  message overwrites B's place there), so presentAt sees B's own scene: B excluded, the old protagonist included if there. */
+function hopPreMove(chat, start, cast, env) {
+    const b = viewpointAt(chat, start);
+    const pre = chat[start]?.extra?.[MOVE_KEY]?.from || positionOf(chat, start - 1, b)?.address || positionOf(chat, start, b)?.address || '';
+    if (!b || !pre || start < 1 || start >= chat.length) return { pre: pre || '', people: [] };
+    const copy = chat.slice();
+    const src = chat[start];
+    const extra = { ...(src?.extra ?? {}) };
+    extra[LOC_KEY] = placeStamp(extra[LOC_KEY], b, pre) ?? extra[LOC_KEY];
+    copy[start] = { ...src, extra };
+    const playerAt = i => (i >= start ? pre : env.playerAt(i));
+    const env2 = {
+        ...env,
+        playerAt,
+        actorAt: (i, aid) => (aid && aid === viewpointAt(chat, Math.min(Math.max(i, 0), chat.length - 1)) ? playerAt(i) : (env.actorAt ? env.actorAt(i, aid) : (positionOf(chat, Math.min(Math.max(i, 0), chat.length - 1), aid)?.address || ''))),
+    };
+    return { pre, people: presentAt(copy, start, cast, env2) };
+}
+const hoppedOn = (chat, start) => start >= 1 && viewpointAt(chat, start - 1) !== viewpointAt(chat, start);
 export function leftBehind(chat, id, loc) {
     const pack = castPack();
     if (!pack?.npcs?.length || !chat?.length || !movedThisTurn(chat, id)) return [];
     try {
         const env = npcEnv(chat, loc), start = turnStartOf(chat, id);
         const now = new Set(presentAt(chat, id, pack.npcs, env).map(p => p.id));
-        const before = presentAt(chat, start - 1, pack.npcs, env).filter(p => !now.has(p.id));
+        const hopped = hoppedOn(chat, start);
+        const hopBefore = hopped ? hopPreMove(chat, start, pack.npcs, env) : null;
+        const before = (hopBefore ? hopBefore.people : presentAt(chat, start - 1, pack.npcs, env)).filter(p => !now.has(p.id));
         if (!before.length) return [];
-        const fromAddress = vPositionOf(chat, start - 1)?.address ?? '';
+        const fromAddress = hopBefore ? hopBefore.pre : (vPositionOf(chat, start - 1)?.address ?? '');
         const move = chat[start]?.extra?.[MOVE_KEY];
         const from = (move?.from === fromAddress && move?.prev_name) || placeName(fromAddress) || fromAddress;
         const v = viewpointAt(chat, id);
@@ -575,7 +599,7 @@ function onArrivalLines(chat, loc, present, env, cast, found, viewer = null, peo
     const ui = lastUserIndex(chat);
     const move = ui >= 0 ? chat[ui]?.extra?.[MOVE_KEY] : null;
     if (!move || move.to !== loc.address || !present.length) return [];
-    const before = new Set(ui >= 1 ? presentAt(chat, ui - 1, cast, env).map(p => p.id) : []);
+    const before = new Set(hoppedOn(chat, ui) ? hopPreMove(chat, ui, cast, env).people.map(p => p.id) : (ui >= 1 ? presentAt(chat, ui - 1, cast, env).map(p => p.id) : []));
     const skip = new Set(found.map(p => p.id));
     return present.filter(p => !before.has(p.id) && !skip.has(p.id)).map(p => `${shownName(p, viewer, people)}${p.activity ? ` (${p.activity})` : ''}`);
 }
