@@ -767,20 +767,26 @@ const JUST_MET = { value: 'indifferent', reason: 'just met' };
  */
 function overlayPlay(f, play, { rows = true, selfPlay = null } = {}) {
     f.knows = s(play?.relations?.[SELF]?.knows?.state) || 'unmet';
-    if (selfPlay && play?.id && play.id !== SELF) f.selfKnows = s(selfPlay.relations?.[play.id]?.knows?.state) || 'unmet';
+    f.seesSelf = !!play?.relations?.[SELF]?.sees?.value;
+    if (selfPlay && play?.id && play.id !== SELF) {
+        f.selfKnows = s(selfPlay.relations?.[play.id]?.knows?.state) || 'unmet';
+        f.selfSees = !!selfPlay.relations?.[play.id]?.sees?.value;
+    }
     if (!rows) return f;
     for (const [who, r] of Object.entries(play?.relations ?? {})) {
         if (who === SELF || !r || typeof r !== 'object') continue;
         const att = s(r.attitude) === JUST_MET.value && s(r.reason) === JUST_MET.reason ? '' : s(r.attitude);
         const kn = s(r.knows?.state);
+        const sees = !!r.sees?.value;
         let row = f.relations.find(x => x.who === who);
-        if (!row && !att && !s(r.bond) && !kn) continue;
+        if (!row && !att && !s(r.bond) && !kn && !sees) continue;
         if (!row) f.relations.push(row = { who, attitude: '', reason: '', bond: '', knows: '' });
         row.attitude = att; row.reason = att ? s(r.reason) : '';
         if (r.bond !== undefined) row.bond = s(r.bond);
         if (kn) row.knows = kn;
+        if (sees) row.sees = true; else delete row.sees;
     }
-    f.relations = f.relations.filter(r => r.attitude || r.reason || r.bond || r.knows);
+    f.relations = f.relations.filter(r => r.attitude || r.reason || r.bond || r.knows || r.sees);
     return f;
 }
 /** A form for "In this chat": the person as the chat has them now (their folded state, not the cast file), with this chat's memories and attitude toward the player. */
@@ -849,6 +855,9 @@ export function chatStamps(playOrSeed, f, ctx = {}) {
         if (s(r.knows) !== s(was?.knows) && REL_SHOWN[s(r.knows)]) {
             stamps.push({ type: 'npc_rel', who: s(r.who), state: s(r.knows) });
         }
+        if (!!r.sees !== !!was?.sees && s(f.id)) {
+            stamps.push({ type: 'npc_unmask', id: s(r.who), who: s(f.id), value: !!r.sees, source: 'edit' });
+        }
         if (s(r.bond) === s(was?.bond)) continue;
         if (s(r.bond)) stamps.push({ type: 'npc_bond', who: s(r.who), text: s(r.bond) });
         else clearBond(s(r.who));
@@ -871,6 +880,8 @@ export function chatStamps(playOrSeed, f, ctx = {}) {
     // M4d / P2a: how well they know V (knows) and how well V knows them (selfKnows) are directional npc_rel stamps.
     if (SELF && 'knows' in f && s(f.knows) !== s(base.knows) && REL_SHOWN[s(f.knows)]) stamps.push({ type: 'npc_rel', who: SELF, state: s(f.knows) });
     if (SELF && 'selfKnows' in f && s(f.selfKnows) !== s(base.selfKnows) && REL_SHOWN[s(f.selfKnows)] && s(f.id) && s(f.id) !== SELF) stamps.push({ type: 'npc_rel', id: SELF, who: s(f.id), state: s(f.selfKnows) });
+    if (SELF && 'seesSelf' in f && !!f.seesSelf !== !!base.seesSelf && s(f.id) && s(f.id) !== SELF) stamps.push({ type: 'npc_unmask', id: SELF, who: s(f.id), value: !!f.seesSelf, source: 'edit' });
+    if (SELF && 'selfSees' in f && !!f.selfSees !== !!base.selfSees && s(f.id) && s(f.id) !== SELF) stamps.push({ type: 'npc_unmask', id: s(f.id), who: SELF, value: !!f.selfSees, source: 'edit' });
     // One format: a schedule edit is the full timed entries (never a pick); scene.mjs npcChatEdit stamps it with v: 2.
     if (scheduleJson(f, ctx) !== scheduleJson(base, ctx)) stamps.push({ type: 'npc_schedule', schedule: recordFromForm({ id: 'x', name: 'x', gist: 'x', schedule: f.schedule ?? [] }, ctx).schedule ?? [] });
     return { stamps, cannot };
@@ -878,7 +889,8 @@ export function chatStamps(playOrSeed, f, ctx = {}) {
 // M4b (Ast R1): a bond names its person as the chat editor shows them (nameOf: cast id -> name), "the player" for the player.
 const bondWho = (who, nameOf) => (!who || who === SELF ? 'you' : nameOf?.(who) || who);
 const relStampText = (x, nameOf) => (x.id && x.id === SELF && x.who !== SELF ? `you know ${bondWho(x.who, nameOf)}: ${REL_SHOWN[x.state] ?? x.state}` : x.who && x.who !== SELF ? `knows ${bondWho(x.who, nameOf)}: ${REL_SHOWN[x.state] ?? x.state}` : `knows you: ${REL_SHOWN[x.state] ?? x.state}`);
-const stampText = (x, nameOf) => (x.type === 'npc_memory' ? `memory: ${x.note}` : x.type === 'npc_bond' ? `bond with ${bondWho(x.who, nameOf)}: ${x.text}` : x.type === 'npc_disposition' ? `toward ${bondWho(x.who, nameOf)}: ${x.value}${x.reason ? ` (${x.reason})` : ''}` : x.type === 'npc_rel' ? relStampText(x, nameOf) : x.type === 'npc_schedule' ? `schedule: ${(x.schedule ?? []).map(e => `${Array.isArray(e.might) ? `might be at ${e.might.join(', ')}` : e.place || e.where || 'off the map'} — ${e.activity || ''}`).join('; ') || '(none)'}` : `${x.field === 'fact' ? 'fact' : x.field === 'secrets' ? 'secret' : x.field}: ${x.text}`);
+const unmaskStampText = (x, nameOf) => (x.who === SELF ? `you ${x.value === false ? 'no longer see' : 'see'} through ${bondWho(x.id, nameOf)}'s disguise` : `${bondWho(x.who, nameOf)} ${x.value === false ? 'no longer sees' : 'sees'} through ${bondWho(x.id, nameOf)}'s disguise`);
+const stampText = (x, nameOf) => (x.type === 'npc_memory' ? `memory: ${x.note}` : x.type === 'npc_bond' ? `bond with ${bondWho(x.who, nameOf)}: ${x.text}` : x.type === 'npc_disposition' ? `toward ${bondWho(x.who, nameOf)}: ${x.value}${x.reason ? ` (${x.reason})` : ''}` : x.type === 'npc_rel' ? relStampText(x, nameOf) : x.type === 'npc_unmask' ? unmaskStampText(x, nameOf) : x.type === 'npc_schedule' ? `schedule: ${(x.schedule ?? []).map(e => `${Array.isArray(e.might) ? `might be at ${e.might.join(', ')}` : e.place || e.where || 'off the map'} — ${e.activity || ''}`).join('; ') || '(none)'}` : `${x.field === 'fact' ? 'fact' : x.field === 'secrets' ? 'secret' : x.field}: ${x.text}`);
 export const chatStampLines = (stamps, nameOf = null) => stamps.map(x => stampText(x, nameOf));
 
 /** Latest found room per `where` label (off stamps are ignored; a later stamp for the same label wins). */

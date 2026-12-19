@@ -7,7 +7,7 @@ import { noticeIdOf, newNoticeId, decisionOf, markDecided, unmarkDecided, once }
 import { render as P, cards as C, npc as Npc } from './shared.mjs';
 import { LOC_KEY, placeStamp, positionOf } from './actors.mjs';
 import { authorRecord, freeId, nameIn, normName, resolveSchedulePlace } from './shared.mjs';
-import { protagonistEntry } from './npc.mjs';
+import { knowledgeBlock, protagonistEntry } from './npc.mjs';
 import { attitudeOf, secretIdentityLine, NPC_KEY, NPC_STAMP_V, FOUND_KEY, SUGGEST_AFTER, personPlaces, declinesInScene, focusRules, framesOf, absentAt, npcAt, npcPlayState, npcSlices, npcWhy, narratorView, previewPerson, previewState, tierPreview, unsavedPeople, whoAt, presentAt, readBack, readRememberAnswer, rememberRecord, fileDiff, npcTiers, askedLoreNames, loreAskedNamesPerson,  judgeFound, appearanceFor, redressDue, stampsOn, offMapReport, scheduleAt, flaggedPeople, sceneStartOf, loreFor, addLoreRequest, activeLore, loreRequests, lastsMinutes, lastsText, FACT_NO_END, factHasEnd, comingsAndGoings, parseRelArg, targetIndex, figureOf } from './npc.mjs';
 import { activeEffects, bumpEpoch, decideNpc, epochOf as ownerEpoch, fillCandidate, makeOwner, personOps, recompose, refreshSiblings, reviewTyped, askRewriteGist, askSplitFeatures } from './owners.mjs';
 import { EXPIRED_KIND, effectWhat, expiredNoticeText, isPersonExpiryNotice, noticePeople, noticePlaces, describeExpiries, expiryKey, expiryNarratorNote, expiryNoticeText, expiryWindow, noticedExpiries, personExpiriesBetween } from './npcexpiry.mjs';
@@ -215,7 +215,7 @@ configureOutfit(() => { const p = castPack(); return p ? { catalog: p.catalog ??
 // The name portal reads the chat (handle salt) and the map's place names through these.
 // M3d: the figure label (full concealment or a disguise) and the in-view rule (a concealment the player witnessed) read the chat as it is now.
 configureNames({ self: () => viewpointNow(ctx().chat ?? []), reveal: () => revealNamesOn(), salt: () => ctx().getCurrentChatId?.() ?? ctx().chatId ?? '', places: () => castPack()?.names ?? [], people: () => peopleNow(),
-    figure: (p, o) => { const chat = ctx().chat ?? []; return figureOf(p, { chat, env: o?.view === false ? null : () => npcEnv(chat), chatId: ctx().getCurrentChatId?.() ?? ctx().chatId ?? null, gen: castGeneration(), cast: castPack()?.npcs ?? [], view: o?.view !== false }); } });
+    figure: (p, o) => { const chat = ctx().chat ?? []; return figureOf(p, { chat, env: o?.view === false ? null : () => npcEnv(chat), chatId: ctx().getCurrentChatId?.() ?? ctx().chatId ?? null, gen: castGeneration(), cast: castPack()?.npcs ?? [], view: o?.view !== false, viewer: o?.viewer ?? null }); } });
 function chatRelocate(chat) {
     const out = {};
     for (const m of chat ?? []) for (const p of m?.extra?.[PATCH_KEY] ?? []) {
@@ -731,11 +731,15 @@ function npcPromptBits(loc) {
         const focus = stored && stored.depth ? stored : focusRules(said, present);
         const asked = askedLoreNames(chat, chat.length - 1, i => env.playerAt(i));
         const gate = p => { const sn = shownName(p, viewer, people); gateLines.push(P('narration.name_gate', { shown: sn, name: p.name })); return P('narration.name_gate', { shown: sn, name: `{{npc!:${p.id}}}` }); }; // name-ok: the gated line itself
-        // M4: a concealed person's identity line: the real name (when the player knows it) rides in as the gated token, and the plain line joins the leak check's exemptions.
-        const secretGate = p => { const plain = secretIdentityLine(p, env.pc, null, { viewer, people }); if (!plain) return ''; gateLines.push(plain); return secretIdentityLine(p, env.pc, `{{npc!:${p.id}}}`, { viewer, people }); };
         const alongDue = p => P('narration.npc_along_due', { name: capFirst(shownName(p, viewer, people)), party: partyText(), where: p.alongDue.where, activity: p.alongDue.activity });
-        const sl = npcSlices(present, focus, { tiers: npcTiers(present, focus, { chat, index: chat.length - 1, said, asked, people, viewer }), pc: env.pc, gate, secretGate, lines: { alongDue, said }, people, viewer });
-        return { ...sl, ...(absent.length ? { npcs_present: `${sl.npcs_present}\n${absent.join('\n')}` } : {}), after, protagonist, hopNote };
+        const tiers = npcTiers(present, focus, { chat, index: chat.length - 1, said, asked, people, viewer });
+        const sl = npcSlices(present, focus, { tiers, pc: env.pc, gate, lines: { alongDue, said }, people, viewer });
+        // P3a (N5, §4.3): one identity line per masked person + grouped knowledge notes in Who knows what; identity lines join gateLines.
+        const knowledge = knowledgeBlock({
+            present, protagonist: protagonistPerson(chat, viewer, people), viewer, people, tiers, focus, gateLines,
+            onDrop: line => noteCall(undefined, { kind: 'knowledge', status: 'skipped', reason: `knowledge note dropped (cap 8): ${line}` }),
+        });
+        return { ...sl, ...(absent.length ? { npcs_present: `${sl.npcs_present}\n${absent.join('\n')}` } : {}), after, protagonist, hopNote, knowledge };
     } catch (e) { console.warn('[WorldScrawl] npcs', e.message); return {}; }
 }
 const DRAMATIC_RE = /\b(attacks?|stab(?:s|bed)?|rescues?|sav(?:e|es|ed)|kills?)\b/i;
@@ -1159,7 +1163,7 @@ function mapInspect(chat, here) {
 /** "In this chat" edits from the map: stamps on the latest message, only if the chat, message and swipe are still the ones the map saw. */
 /** The Cast editor's refusal for a fact sent with a duration (nothing is stamped). */
 const FACT_LASTS_REFUSED = "Facts are permanent; they can't have a duration.";
-const CHAT_EDIT_TYPES = new Set(['npc_fact', 'npc_bond', 'npc_memory', 'npc_disposition', 'npc_rel', 'npc_appearance', 'npc_baseline', 'npc_schedule']);
+const CHAT_EDIT_TYPES = new Set(['npc_fact', 'npc_bond', 'npc_memory', 'npc_disposition', 'npc_rel', 'npc_unmask', 'npc_appearance', 'npc_baseline', 'npc_schedule']);
 /**
  * M4d: the Cast pane's narrator preview: what the narrator is given for one person at each tier (tierPreview), read from this chat as
  * it stands. Read-only: it stamps nothing and changes nothing that is fed.
@@ -1184,7 +1188,7 @@ async function npcChatEdit(d) {
     const id = String(d.id ?? '');
     if (!npcAt(chat, i, castPack()?.npcs ?? [], id)) return { ok: false, error: 'That person is not in this chat.' };
     // A schedule edit (the Cast pane's grid) is full entries only: never a pick or stored summary text.
-    const stamps = (Array.isArray(d.stamps) ? d.stamps : []).filter(s => s && CHAT_EDIT_TYPES.has(s.type)).map(s => { const { pick, about, ...rest } = s; const targetId = s.type === 'npc_rel' && typeof s.id === 'string' && s.id && npcAt(chat, i, castPack()?.npcs ?? [], s.id) ? s.id : id; return { ...(s.type === 'npc_schedule' ? rest : s), id: targetId, by: 'map' }; });
+    const stamps = (Array.isArray(d.stamps) ? d.stamps : []).filter(s => s && CHAT_EDIT_TYPES.has(s.type)).map(s => { const { pick, about, ...rest } = s; const targetId = (s.type === 'npc_rel' || s.type === 'npc_unmask') && typeof s.id === 'string' && s.id && npcAt(chat, i, castPack()?.npcs ?? [], s.id) ? s.id : id; return { ...(s.type === 'npc_schedule' ? rest : s), id: targetId, by: 'map' }; });
     if (!stamps.length) return { ok: false, error: 'Nothing changed.' };
     if (stamps.some(s => s.type === 'npc_fact' && s.lasts != null && s.lasts !== '')) return { ok: false, error: FACT_LASTS_REFUSED };
     const person = npcAt(chat, i, castPack()?.npcs ?? [], id);
@@ -1227,6 +1231,7 @@ function toolNpcStamp(args = {}) {
     if (action === 'follow') return { type: 'npc_follow', id };
     if (action === 'stay') return { type: 'npc_stay', id };
     if (action === 'came_along') return { type: 'npc_along', id };
+    if (action === 'unmask') return { type: 'npc_unmask', id, who: args.who ?? 'here' };
     if (action === 'outfit' && args.item != null) {
         // M3a: the outfit action (catalog garments only). Read against the person when it is applied (discovery).
         const outfit = Object.fromEntries(['op', 'item', 'color', 'material', 'text', 'uncovers', 'transparency', 'tightness', 'toggle', 'on', 'intent'].filter(k => args[k] != null && args[k] !== '').map(k => [k, typeof args[k] === 'boolean' ? args[k] : String(args[k])]));

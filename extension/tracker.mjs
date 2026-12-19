@@ -261,6 +261,12 @@ function readPerson(p) {
         const who = name || id;
         return who ? { action, id, name: who } : null;
     }
+    if (action === 'unmask') {
+        const target = String(p.id ?? '').trim() || name;
+        if (!target) return null;
+        const rawWho = Array.isArray(p.who) ? p.who.map(x => String(x ?? '').trim()).filter(Boolean) : String(p.who ?? '').trim();
+        return { action, id: target, who: (Array.isArray(rawWho) ? rawWho.length ? rawWho : ['here'] : rawWho || 'here') };
+    }
     if (!id && !name) return null;
     if (action === 'disposition' && !DISPOSITIONS.includes(String(p.value ?? '').toLowerCase())) return null;
     const item = { action, id: id || name };

@@ -372,6 +372,7 @@ export function factsText(loc, move, toolsOn, extra = {}) {
         (extra.npcs_present || extra.npc_focus) ? P('narration.npcs', { npcs_present: extra.npcs_present || '(none)', npc_focus: extra.npc_focus || '' }) : '',
         extra.protagonist || '', // P1b: the character the player controls (narration.protagonist), right after the people here
         extra.hopNote || '', // P2b: one-time character hop note, right after the protagonist block
+        extra.knowledge || '', // P3a: Who knows what block (identity lines, knowledge notes, standing rule)
     ];
     const arr = move && move.to === loc.address ? arrival(loc, move) : null;
     const arrivalText = arr ? ` ${who} ${arr.text}.` : '', where = arr?.where ?? move?.to_name;
