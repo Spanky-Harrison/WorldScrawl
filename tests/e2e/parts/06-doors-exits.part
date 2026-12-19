@@ -270,6 +270,96 @@
         await settle(500);
         check('P1c: the scratch user card is removed again', pcOrig ? JSON.stringify(JSON.parse(fs.readFileSync(pcPath, 'utf8'))) === JSON.stringify(pcOrig) : !fs.existsSync(pcPath), pWid);
     }
+    // ---- P2b: mid-chat character hopping (Play-as bar above #send_form, pending banner + Cancel, ws_control + npc_stay + one-time hop_note)
+    {
+        await freshStart();
+        await page.selectOption('#chat .worldscrawl_play_as_select', 'pc');
+        await settle(500);
+        check('P2b: no mid-chat hop bar before first user message', await page.locator('#worldscrawl_hop_bar').count() === 0);
+        await queue([{ content: 'stay' }, { content: 'The hearth glows.' }, { content: 'The hearth glows.' }]);
+        await page.fill('#send_textarea', 'I look around.');
+        await page.click('#send_but');
+        await startTurn();
+        const bar0 = await page.evaluate(() => {
+            const b = document.getElementById('worldscrawl_hop_bar');
+            const sf = document.getElementById('send_form');
+            return b ? { beforeSend: b.nextElementSibling === sf, val: b.querySelector('.worldscrawl_hop_select')?.value, pend: b.querySelector('.worldscrawl_hop_pending')?.textContent ?? null } : null;
+        });
+        check('P2b: mid-chat Play-as bar appears above #send_form showing current protagonist', bar0 && bar0.beforeSend && bar0.val === 'pc' && bar0.pend === null, JSON.stringify(bar0));
+        // R2: a character in the same room as the protagonist (zz_mate, in the common room) -> pending hop.
+        const addMate = async () => page.evaluate(async () => {
+            const k = await import('/scripts/extensions/third-party/WorldScrawl/clock.mjs'), sc = await import('/scripts/extensions/third-party/WorldScrawl/scene.mjs'), f = await import('/scripts/extensions/third-party/WorldScrawl/footer.mjs');
+            const mate = { ok: true, id: 'zz_mate', name: 'Mate', schedule: [{ place: 'riverton:drowned_rat/common_room', activity: 'sweeping' }] };
+            const away = { ok: true, id: 'zz_away', name: 'Away', schedule: [{ place: 'riverton:streets/square', activity: 'waiting' }] };
+            const lists = [...new Set([sc.castPack(), ...k.worldCasts.values()].filter(p => Array.isArray(p?.npcs)).map(p => p.npcs))];
+            for (const l of lists) { if (!l.some(n => n.id === 'zz_mate')) l.push({ ...mate }); if (!l.some(n => n.id === 'zz_away')) l.push({ ...away }); }
+            f.renderPlayAsBar();
+        });
+        await addMate();
+        await settle(300);
+        await page.selectOption('#worldscrawl_hop_bar .worldscrawl_hop_select', 'zz_mate');
+        await settle(1500);
+        const bar1 = await page.evaluate(() => {
+            const b = document.getElementById('worldscrawl_hop_bar'), c = SillyTavern.getContext();
+            const ctlNow = c.chat.flatMap(m => m.extra?.worldscrawl_npc ?? []).filter(s => s?.type === 'ws_control').at(-1)?.control;
+            return { n: c.chat.length, val: b?.querySelector('.worldscrawl_hop_select')?.value, pend: b?.querySelector('.worldscrawl_hop_pending')?.textContent ?? null, cancel: !!b?.querySelector('.worldscrawl_hop_cancel'), ctlNow };
+        });
+        check('P2b R2: picking a character in the same room queues a pending hop with banner + Cancel, sends nothing, current viewpoint unchanged', bar1.n === 3 && bar1.val === 'zz_mate' && /Hop to Mate on your next message/.test(bar1.pend || '') && bar1.cancel && bar1.ctlNow === 'pc', JSON.stringify(bar1));
+        await page.click('#worldscrawl_hop_bar .worldscrawl_hop_cancel');
+        await settle(300);
+        const bar2 = await page.evaluate(() => {
+            const b = document.getElementById('worldscrawl_hop_bar');
+            return { val: b?.querySelector('.worldscrawl_hop_select')?.value, pend: b?.querySelector('.worldscrawl_hop_pending')?.textContent ?? null };
+        });
+        check('P2b: Cancel clears pending hop and snaps select back to current protagonist', bar2.val === 'pc' && bar2.pend === null, JSON.stringify(bar2));
+        // Pending same-room hop is applied on the next user message.
+        await page.selectOption('#worldscrawl_hop_bar .worldscrawl_hop_select', 'zz_mate');
+        await settle(500);
+        await queue([{ content: 'stay' }, { content: 'Mate looks up from the broom.' }, { content: 'Mate looks up from the broom.' }]);
+        await page.fill('#send_textarea', 'I nod to Mate.');
+        await page.click('#send_but');
+        await startTurn();
+        const mateHop = await page.evaluate(() => {
+            const c = SillyTavern.getContext();
+            const u = c.chat.findLast(m => m?.is_user);
+            const stamps = u?.extra?.worldscrawl_npc ?? [];
+            return { mes: u?.mes, ctl: stamps.find(s => s?.type === 'ws_control'), stay: stamps.find(s => s?.type === 'npc_stay' && s.id === 'pc'), pend: document.querySelector('#worldscrawl_hop_bar .worldscrawl_hop_pending')?.textContent ?? null };
+        });
+        check('P2b R2: the next user message applies the pending same-room hop (ws_control zz_mate, npc_stay on pc) and clears the banner', mateHop.mes === 'I nod to Mate.' && mateHop.ctl?.control === 'zz_mate' && mateHop.stay?.id === 'pc' && mateHop.pend === null, JSON.stringify(mateHop));
+        // R2: switching to a character in another room (zz_away, in the square) sends "I look around" at once.
+        const rBeforeHop = (await reqsOf('all')).length;
+        await queue([{ content: 'stay' }, { content: 'Away waits in the square.' }, { content: 'Away waits in the square.' }]);
+        await page.selectOption('#worldscrawl_hop_bar .worldscrawl_hop_select', 'zz_away');
+        await startTurn();
+        await settle(1500);
+        const hopReqs = (await reqsOf('all')).slice(rBeforeHop);
+        const hopState = await page.evaluate(() => {
+            const c = SillyTavern.getContext();
+            const u = c.chat.findLast(m => m?.is_user);
+            const stamps = u?.extra?.worldscrawl_npc ?? [];
+            const b = document.getElementById('worldscrawl_hop_bar');
+            return {
+                n: c.chat.length,
+                mes: u?.mes,
+                ctl: stamps.find(s => s?.type === 'ws_control'),
+                stay: stamps.find(s => s?.type === 'npc_stay' && s.id === 'zz_mate'),
+                loc: u?.extra?.worldscrawl_location ?? null,
+                val: b?.querySelector('.worldscrawl_hop_select')?.value,
+                pend: b?.querySelector('.worldscrawl_hop_pending')?.textContent ?? null,
+            };
+        });
+        const hopPromptHasNote = hopReqs.some(r => /From here the story follows Away/.test(JSON.stringify(r.messages ?? r.prompt ?? '')));
+        check('P2b R2: picking a character in another room sends "I look around" at once, which stamps ws_control (swipe: null) + npc_stay on the old V, places Away, leaves no pending banner, and sends narration.hop_note', hopState.mes === 'I look around' && hopState.ctl?.control === 'zz_away' && hopState.ctl?.swipe === null && hopState.stay?.id === 'zz_mate' && !!hopState.stay?.place && hopState.val === 'zz_away' && hopState.pend === null && hopPromptHasNote, JSON.stringify({ hopState, hopPromptHasNote }));
+        // Following user message: narration.hop_note is NOT repeated (one-time)
+        const rAfterHop = (await reqsOf('all')).length;
+        await queue([{ content: 'stay' }, { content: 'The mugs clink.' }, { content: 'The mugs clink.' }]);
+        await page.fill('#send_textarea', 'I pour a mug.');
+        await page.click('#send_but');
+        await startTurn();
+        const nextReqs = (await reqsOf('all')).slice(rAfterHop);
+        const nextHasNote = nextReqs.some(r => /From here the story follows/.test(JSON.stringify(r.messages ?? r.prompt ?? '')));
+        check('P2b: narration.hop_note is one-time and not sent on the following turn', !nextHasNote, JSON.stringify({ nextHasNote, count: nextReqs.length }));
+    }
     await page.evaluate(async () => { const c = SillyTavern.getContext(); await c.executeSlashCommandsWithOptions('/newchat'); });
     await settle(3000);
     await page.evaluate(async () => { const c = SillyTavern.getContext(); c.chat[0].mes = 'Welcome, traveler. [ws-start]'; if (c.chat[0].swipes) c.chat[0].swipes[c.chat[0].swipe_id ?? 0] = c.chat[0].mes; await c.saveChat(); await c.reloadCurrentChat(); });
