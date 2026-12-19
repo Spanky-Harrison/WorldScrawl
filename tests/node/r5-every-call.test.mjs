@@ -450,7 +450,15 @@ const ALLOW = {
     'npc.outfit_toggled': 'a toggle turned on in play (hood up); covered in outfit-visibility',
     'npc.outfit_mark_hint': 'a mark under translucent cloth; covered in outfit-visibility',
     'npc.outfit_mark_hint_at': 'a mark under translucent cloth; covered in outfit-visibility',
-    'narration.npc_secret_identity': 'a concealed or disguised person the player has not seen through; covered in m4a-secret-identity',
+    // Protagonist rework P3a: conditional Who knows what pieces (covered in p3a-disguises and m4a-secret-identity).
+    'narration.knowledge_unseen': 'a disguised or concealed person not recognised by someone present; covered in p3a-disguises',
+    'narration.knowledge_seen': 'a disguised person recognised by a bystander present; covered in p3a-disguises',
+    'narration.knowledge_named': 'an unknown-name person known by name to a bystander present; covered in p3a-disguises',
+    'narration.knowledge_v_disguised': 'a disguised player character with bystanders present; covered in p3a-disguises',
+    'narration.knowledge_v_unnamed': 'a picked player character whose name is unknown to someone present; covered in p3a-disguises',
+    'narration.knowledge_other_disguised': 'a disguised person seen through by V but not by bystanders; covered in p3a-disguises',
+    'narration.knowledge_other_unnamed': 'a person known by name to V whose name is unknown to bystanders; covered in p3a-disguises',
+    'narration.npc_unrecognised': 'a relation toward a disguised person fed at deep focus or when named; covered in p3a-disguises',
     'npc.outfit_glossary': 'an unusual catalog material (star cloth) worn; covered in outfit-visibility',
 };
 // (a) sees only text outside every entry. Text inside placeholder values is R8 (c), below: since R8 the map-edit op list

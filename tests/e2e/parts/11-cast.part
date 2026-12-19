@@ -653,7 +653,47 @@
     await cw.locator('.cast-preview-viewer').selectOption('maren'); await cw.waitForTimeout(600);
     const p2aPrev1 = await cw.evaluate(() => ({ val: document.querySelector('.cast-preview-viewer')?.value, txt: document.querySelector('.cast-preview-body')?.innerText ?? '' }));
     check('P2a: switching preview viewer reloads preview for that viewer', p2aPrev1.val === 'maren' && /Maren/.test(p2aPrev1.txt), JSON.stringify(p2aPrev1).slice(0, 400));
-    await cw.screenshot({ path: '/tmp/ws-e2e-cast.png' });
-    await cw.close();
-    await page.evaluate(() => { SillyTavern.getContext().extensionSettings.worldscrawl.world = ''; });
-    await page.screenshot({ path: '/tmp/ws-e2e.png' });
+
+    // ---- P3a: Cast chat-edit sees-through checkboxes (relation row + seesSelf + selfSees), npc_unmask stamp persistence, and absence in file-edit mode.
+    await cw.evaluate(() => wsCast.selectId('hesk', 'resolved')); await cw.waitForTimeout(300);
+    await cw.locator('button.cast-edit:not([disabled])').click(); await cw.waitForTimeout(300);
+    if (!(await cw.locator('.castform .cf-relationsrow').count())) await cw.locator('.castform .cf-addrelations').click();
+    const p3aChatEdit = await cw.evaluate(() => ({
+        seesSelf: document.querySelectorAll('.castform .cf-sees-self').length,
+        selfSees: document.querySelectorAll('.castform .cf-self-sees').length,
+        relSees: document.querySelectorAll('.castform .cf-relationsrow input[type="checkbox"]').length,
+        selfSeesChecked: !!document.querySelector('.castform .cf-self-sees')?.checked,
+        seesSelfChecked: !!document.querySelector('.castform .cf-sees-self')?.checked,
+    }));
+    check('P3a: Cast chat-edit form shows seesSelf, selfSees, and relation sees-through checkboxes', p3aChatEdit.seesSelf === 1 && p3aChatEdit.selfSees === 1 && p3aChatEdit.relSees >= 1 && !p3aChatEdit.selfSeesChecked && !p3aChatEdit.seesSelfChecked, JSON.stringify(p3aChatEdit));
+    await cw.locator('.castform .cf-self-sees').check();
+    await cw.locator('.castform .cf-sees-self').check();
+    await pbConfirm();
+    const p3aStampOn = await page.evaluate(() => {
+        const last = SillyTavern.getContext().chat.at(-1);
+        return (last?.extra?.worldscrawl_npc ?? []).filter(s => s.type === 'npc_unmask');
+    });
+    check('P3a: checking selfSees + seesSelf and saving stamps npc_unmask for both directions', p3aStampOn.some(s => s.id === 'hesk' && s.value === true) && p3aStampOn.some(s => s.who === 'hesk' && s.value === true), JSON.stringify(p3aStampOn));
+    await cw.locator('button.cast-edit:not([disabled])').click(); await cw.waitForTimeout(300);
+    const p3aReloaded = await cw.evaluate(() => ({
+        selfSees: !!document.querySelector('.castform .cf-self-sees')?.checked,
+        seesSelf: !!document.querySelector('.castform .cf-sees-self')?.checked,
+    }));
+    check('P3a: reopening chat-edit form reflects persisted selfSees and seesSelf state', p3aReloaded.selfSees === true && p3aReloaded.seesSelf === true, JSON.stringify(p3aReloaded));
+    await cw.locator('.castform .cf-self-sees').uncheck();
+    await cw.locator('.castform .cf-sees-self').uncheck();
+    await pbConfirm();
+    const p3aStampOff = await page.evaluate(() => {
+        const last = SillyTavern.getContext().chat.at(-1);
+        return (last?.extra?.worldscrawl_npc ?? []).filter(s => s.type === 'npc_unmask');
+    });
+    check('P3a: unchecking selfSees + seesSelf and saving stamps npc_unmask value: false', p3aStampOff.some(s => s.id === 'hesk' && s.value === false) && p3aStampOff.some(s => s.who === 'hesk' && s.value === false), JSON.stringify(p3aStampOff));
+    await cw.locator('button.cast-saveas').click(); await cw.waitForTimeout(300);
+    if (!(await cw.locator('.castform .cf-relationsrow').count())) await cw.locator('.castform .cf-addrelations').click();
+    const p3aFileEdit = await cw.evaluate(() => ({
+        seesSelf: document.querySelectorAll('.castform .cf-sees-self').length,
+        selfSees: document.querySelectorAll('.castform .cf-self-sees').length,
+        relSees: document.querySelectorAll('.castform .cf-relationsrow input[type="checkbox"]').length,
+    }));
+    check('P3a: Cast file-edit form omits play-time sees-through checkboxes', p3aFileEdit.seesSelf === 0 && p3aFileEdit.selfSees === 0 && p3aFileEdit.relSees === 0, JSON.stringify(p3aFileEdit));
+    await cw.locator('.castform .cast-cancel').click(); await cw.waitForTimeout(300);
