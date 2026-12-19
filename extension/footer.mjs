@@ -7,8 +7,8 @@ import { api, roomTokens } from './doors.mjs';
 import { WORLD_KEY, activeWorld, broadcastMapState, ctx, goTarget, isOn, moveChatToWorld, settings, syncWorld } from './index.js';
 import { applyReveals, chatAddresses, exitLabels, placeLabel, syncDoors } from './movement.mjs';
 import { mapCtx, patchSig, relocateFrom } from './patches.mjs';
-import { applyFacts, castPack, npcEnv } from './scene.mjs';
-import { canHop, canPick, castName, clearPendingHop, noPickReason, pendingHop, pickControl, pickable, queueHop, viewpointAt, viewpointNow } from './control.mjs';
+import { applyFacts, castPack, hopTargetPlace, npcEnv } from './scene.mjs';
+import { canHop, canPick, castName, clearPendingHop, noPickReason, pendingHop, pickControl, pickable, queueHop, viewpointAt, viewpointNow, vPositionOf } from './control.mjs';
 import { ensureStartStamp } from './expiry.mjs';
 import { renderPatchCards } from './waits.mjs';
 
@@ -310,14 +310,32 @@ export function renderPlayAsBar() {
     else host.appendChild(bar);
 }
 
+/** Send "I look around" the way the [ws-start] Start button does: fill the chat input and click Send. */
+export function sendLookAround() {
+    const ta = document.getElementById('send_textarea');
+    if (!ta) return false;
+    ta.value = 'I look around';
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+    document.getElementById('send_but')?.click();
+    return true;
+}
 /** The picker's handler: before the first user message (or with no pick), stamp ws_control on the greeting (message 0);
- *  mid-chat (P2b), queue a pending hop that takes effect on the next user message. */
+ *  mid-chat (P2b), queue a hop. If the chosen character is in another room, send "I look around" straight away so the
+ *  interceptor applies the hop on that line and the new scene is established (like [ws-start]). If they are in the same
+ *  room, the hop stays pending ("Hop to <Name> on your next message") until the next user message. Picking the current
+ *  protagonist cancels a pending hop and sends nothing. */
 export async function pickPlayAs(id) {
     const c = ctx(), chat = c.chat ?? [], cast = castPack()?.npcs ?? [];
     if (canHop(chat)) {
         const r = queueHop(chat, id || null, cast, hopChatKey());
         if (!r.ok) globalThis.toastr?.warning?.(r.error);
         renderPlayAsBar();
+        if (r.ok && r.pending) {
+            const at = chat.length - 1;
+            const oldPlace = vPositionOf(chat, at)?.address || '';
+            const newPlace = hopTargetPlace(chat, at, r.pending, oldPlace);
+            if (newPlace && newPlace !== oldPlace) sendLookAround();
+        }
         return r;
     }
     const r = pickControl(chat, id || null, cast);
@@ -342,10 +360,7 @@ export async function startAdventure() {
     }
     const why = noPickReason(ctx().chat ?? [], castPack()?.npcs ?? []);
     if (why) { globalThis.toastr?.warning?.(`WorldScrawl: ${why}`); return; } // P1b-2: no story without a pick
-    const ta = document.getElementById('send_textarea');
-    ta.value = 'I look around';
-    ta.dispatchEvent(new Event('input', { bubbles: true }));
-    document.getElementById('send_but')?.click();
+    sendLookAround();
 }
 /** The SillyTavern persona: {name, description}. */
 export function personaNow() {
