@@ -449,3 +449,190 @@ test('hopTargetPlace fallback chain and movedThisTurn on hop with/without move',
     c.chat[4].extra[LOC_KEY] = { hesk: SQUARE };
     assert.equal(movedThisTurn(c.chat, 4), true);
 });
+
+// ---- P2b R2: cross-room switch sends "I look around" at once; same-room switch stays pending; Ast R1 hop edge cases ----
+const BRAM = mkCard('bram', 'Bram Holt', { schedule: [{ place: SMITHY, activity: 'working the bellows' }] });
+const ODO = mkCard('odo', 'Odo Finch', { schedule: [{ place: SQUARE, activity: 'selling apples' }] });
+/** Give the fake DOM the chat input and Send button; returns the list of texts sent by clicking Send. */
+function withSendBox(dom) {
+    const sent = [];
+    const mk = id => { const el = { id, value: '', listeners: {}, addEventListener() {}, dispatchEvent() {}, click() {} }; dom.byId.set(id, el); return el; };
+    const ta = mk('send_textarea'), btn = mk('send_but');
+    btn.click = () => { sent.push(ta.value); };
+    return sent;
+}
+const realFetchWith = (handler) => { const base = globalThis.fetch; globalThis.fetch = async (url, opts) => (await handler(String(url), opts)) ?? base(url, opts); };
+const jsonResp = body => ({ ok: true, status: 200, headers: { get: k => k.toLowerCase() === 'content-type' ? 'application/json' : null }, text: async () => JSON.stringify(body), json: async () => body });
+
+test('R2 cross-room switch: pickPlayAs queues the hop and sends "I look around" at once; the interceptor applies ws_control, npc_stay, the new position and hop_note on that line', async () => {
+    const { c, dom, prompts } = boot([
+        greeting({ [NPC_KEY]: [ctl.controlStamp('mara')], [LOC_KEY]: { mara: TAVERN } }),
+        { is_user: true, mes: 'I look around.', swipe_id: 0, extra: {} },
+        { is_user: false, mes: 'The hearth crackles.', swipe_id: 0, extra: {} },
+    ], [MARA, HESK, TAM, BRAM, ODO]);
+    const sent = withSendBox(dom);
+    const r = await pickPlayAs('hesk'); // Hesk is at the smithy, Mara in the tavern
+    assert.equal(r.ok, true);
+    assert.deepEqual(sent, ['I look around'], 'cross-room switch sends "I look around" straight away');
+    assert.equal(ctl.pendingHop('p2b'), 'hesk', 'the hop is queued for that sent line');
+    assert.equal(ctl.viewpointNow(c.chat), 'mara', 'control changes only when the sent line is processed');
+
+    // The send puts "I look around" in the chat as the next user message; the interceptor applies the hop.
+    c.chat.push({ is_user: true, mes: 'I look around', swipe_id: 0, extra: {} });
+    await globalThis.worldscrawlInterceptor([...c.chat], 0, () => {}, 'normal');
+    const stamps = c.chat[3].extra[NPC_KEY];
+    assert.deepEqual(stamps.find(s => s.type === 'ws_control'), { v: 2, type: 'ws_control', control: 'hesk', swipe: null });
+    assert.deepEqual(stamps.find(s => s.type === 'npc_stay' && s.id === 'mara'), { v: 2, type: 'npc_stay', id: 'mara', place: TAVERN, swipe: null });
+    assert.equal(positionOf(c.chat, 3, 'hesk')?.address, SMITHY);
+    assert.equal(ctl.pendingHop('p2b'), null);
+    assert.equal(ctl.viewpointNow(c.chat), 'hesk');
+    assert.match(prompts[ext.FACTS_KEY] ?? '', /From here the story follows Hesk Varn/);
+    renderPlayAsBar();
+    const bar = dom.byId.get('worldscrawl_hop_bar');
+    assert.equal(bar.findClass('worldscrawl_hop_pending'), null, 'no pending banner left after the immediate hop');
+    assert.equal(bar.findClass('worldscrawl_hop_select').value, 'hesk');
+});
+
+test('R2 same-room switch stays pending until the next user message; picking the current protagonist cancels without sending', async () => {
+    const { c, dom } = boot([
+        greeting({ [NPC_KEY]: [ctl.controlStamp('mara')], [LOC_KEY]: { mara: TAVERN } }),
+        { is_user: true, mes: 'I look around.', swipe_id: 0, extra: {} },
+        { is_user: false, mes: 'Tam counts coin.', swipe_id: 0, extra: {} },
+    ], [MARA, HESK, TAM, BRAM, ODO]);
+    const sent = withSendBox(dom);
+    const r = await pickPlayAs('tam'); // Tam is in the tavern with Mara
+    assert.equal(r.pending, 'tam');
+    assert.deepEqual(sent, [], 'same-room switch sends nothing');
+    assert.equal(ctl.pendingHop('p2b'), 'tam');
+    renderPlayAsBar();
+    const bar = dom.byId.get('worldscrawl_hop_bar');
+    assert.equal(bar.findClass('worldscrawl_hop_pending')?.textContent, 'Hop to Tam Reed on your next message');
+    assert.ok(bar.findClass('worldscrawl_hop_cancel'));
+
+    const rc = await pickPlayAs('mara');
+    assert.equal(rc.cancelled, true);
+    assert.equal(ctl.pendingHop('p2b'), null);
+    assert.deepEqual(sent, [], 'picking the current protagonist sends nothing');
+
+    // A pending cross-room target replaced by... picking current while a cross-room hop is queued also sends nothing more.
+    await pickPlayAs('tam');
+    c.chat.push({ is_user: true, mes: 'I nod to Tam.', swipe_id: 0, extra: {} });
+    await globalThis.worldscrawlInterceptor([...c.chat], 0, () => {}, 'normal');
+    assert.equal(ctl.viewpointNow(c.chat), 'tam', 'pending same-room hop applies on the next user message');
+    assert.equal(c.chat[3].extra[NPC_KEY].find(s => s.type === 'ws_control')?.control, 'tam');
+    assert.deepEqual(sent, []);
+});
+
+test('R2 persona mid-chat: a brand-new persona card (no place of its own) stays pending; an existing persona card in another room hops at once', async () => {
+    const { dom } = boot([
+        greeting({ [NPC_KEY]: [ctl.controlStamp('mara')], [LOC_KEY]: { mara: TAVERN } }),
+        { is_user: true, mes: 'I look around.', swipe_id: 0, extra: {} },
+    ]);
+    const sent = withSendBox(dom);
+    const r = await playAsPersona();
+    assert.equal(r.pending, 'knarfy');
+    assert.equal(ctl.pendingHop('p2b'), 'knarfy');
+    assert.deepEqual(sent, [], 'brand-new persona card falls back to the current room: pending');
+
+    const { dom: dom2 } = boot([
+        greeting({ [NPC_KEY]: [ctl.controlStamp('mara')], [LOC_KEY]: { mara: TAVERN } }),
+        { is_user: true, mes: 'I look around.', swipe_id: 0, extra: {} },
+    ]);
+    const sent2 = withSendBox(dom2);
+    const KNARFY_SMITHY = mkCard('knarfy', 'Knarfy', { playable: true, schedule: [{ place: SMITHY, activity: 'sharpening a blade' }] });
+    realFetchWith(async u => /\/worlds(\?|$)/.test(u) ? jsonResp({ default: 'riverton', worlds: [{ id: 'riverton', name: 'Riverton', cast: [MARA, HESK, TAM, KNARFY_SMITHY], places: [...PLACES], subs: [], regions: ['riverton'], elsewhere: [] }] }) : null);
+    const r2 = await playAsPersona();
+    assert.equal(r2.ok, true);
+    assert.equal(ctl.pendingHop('p2b'), 'knarfy');
+    assert.deepEqual(sent2, ['I look around'], 'existing persona card in another room: immediate hop');
+});
+
+test('R2 Ast RISK 1: leftBehind on a hop+move turn uses the new protagonist\'s pre-move room, not the old protagonist\'s', async () => {
+    const cast = [MARA, HESK, TAM, BRAM, ODO];
+    const { c } = boot([greeting()], cast);
+    await globalThis.worldscrawlInterceptor([...c.chat], 0, () => {}, 'normal').catch(() => {});
+    const hopMove = (to) => [
+        greeting({ [NPC_KEY]: [ctl.controlStamp('mara')], [LOC_KEY]: { mara: TAVERN } }),
+        { is_user: true, mes: 'I look around.', swipe_id: 0, extra: {} },
+        { is_user: false, mes: 'The hearth crackles.', swipe_id: 0, extra: {} },
+        { is_user: true, mes: '[go out]', swipe_id: 0, extra: { [NPC_KEY]: [ctl.controlStamp('hesk'), { v: 2, type: 'npc_stay', id: 'mara', place: TAVERN, swipe: null }], [LOC_KEY]: { hesk: to }, worldscrawl_move: { from: SMITHY, to } } },
+        { is_user: false, mes: 'Outside.', swipe_id: 0, extra: {} },
+    ];
+    c.chat = hopMove(SQUARE);
+    const left = scene.leftBehind(c.chat, 4, ROOMS[SQUARE]);
+    assert.deepEqual(left.map(p => p.npcId), ['bram'], 'Bram (smithy, with Hesk before the move) is left behind; Tam (Mara\'s tavern) is not');
+    assert.equal(left[0].fromAddress, SMITHY, 'left-behind room is Hesk\'s pre-move room');
+
+    // Hop + move by a later position change on the reply (tools mode): same result
+    const tm = hopMove(SMITHY);
+    delete tm[3].extra.worldscrawl_move;
+    tm[4].extra[LOC_KEY] = { hesk: SQUARE };
+    tm[3].extra.worldscrawl_move = { from: SMITHY, to: SQUARE };
+    c.chat = tm;
+    assert.deepEqual(scene.leftBehind(c.chat, 4, ROOMS[SQUARE]).map(p => p.npcId), ['bram']);
+
+    // No hop: unchanged behaviour (Mara leaves Tam in the tavern)
+    c.chat = [
+        greeting({ [NPC_KEY]: [ctl.controlStamp('mara')], [LOC_KEY]: { mara: TAVERN } }),
+        { is_user: true, mes: '[go out]', swipe_id: 0, extra: { [LOC_KEY]: { mara: SQUARE }, worldscrawl_move: { from: TAVERN, to: SQUARE } } },
+        { is_user: false, mes: 'Out.', swipe_id: 0, extra: {} },
+    ];
+    assert.deepEqual(scene.leftBehind(c.chat, 2, ROOMS[SQUARE]).map(p => p.npcId), ['tam']);
+});
+
+test('R2 Ast RISK 1: onArrivalLines on a hop+move into the old protagonist\'s room announces the people there', async () => {
+    const cast = [MARA, HESK, TAM, BRAM, ODO];
+    const { c, prompts } = boot([greeting()], cast);
+    realFetchWith(async u => {
+        if (u.includes('/start')) return jsonResp(ROOMS[TAVERN]);
+        if (u.includes('/location/')) { const a = decodeURIComponent(u.split('/location/')[1].split('?')[0]); return ROOMS[a] ? jsonResp(ROOMS[a]) : null; }
+        return null;
+    });
+    const run = async (extra) => {
+        c.chat = [
+            greeting({ [NPC_KEY]: [ctl.controlStamp('mara')], [LOC_KEY]: { mara: TAVERN } }),
+            { is_user: true, mes: 'I look around.', swipe_id: 0, extra: {} },
+            { is_user: false, mes: 'The hearth crackles.', swipe_id: 0, extra: {} },
+            { is_user: true, mes: 'I go', swipe_id: 0, extra },
+            { is_user: false, mes: 'There.', swipe_id: 0, extra: {} },
+        ];
+        for (const k of Object.keys(prompts)) delete prompts[k];
+        await globalThis.worldscrawlInterceptor([...c.chat], 0, () => {}, 'normal');
+        return Object.values(prompts).join('\n').split('\n').filter(l => l.startsWith('Already in')).join('\n');
+    };
+    const intoTavern = await run({ [NPC_KEY]: [ctl.controlStamp('hesk'), { v: 2, type: 'npc_stay', id: 'mara', place: TAVERN, swipe: null }], [LOC_KEY]: { hesk: TAVERN }, worldscrawl_move: { from: SMITHY, to: TAVERN } });
+    assert.match(intoTavern, /quiet clerk/, 'Tam was not with Hesk before the move, so Tam is announced on arrival');
+    assert.match(intoTavern, /hooded thief/, 'Mara, held in the tavern, is announced too');
+    const intoSquare = await run({ [NPC_KEY]: [ctl.controlStamp('hesk'), { v: 2, type: 'npc_stay', id: 'mara', place: TAVERN, swipe: null }], [LOC_KEY]: { hesk: SQUARE }, worldscrawl_move: { from: SMITHY, to: SQUARE } });
+    assert.match(intoSquare, /Odo/);
+    assert.doesNotMatch(intoSquare, /Bram/, 'Bram stayed in the smithy');
+});
+
+test('R2 Ast RISK 2: comingsAndGoings across a same-room hop with clock advance reports no phantom arrive/leave for the two protagonists', async () => {
+    const { comingsAndGoings } = await import('../../extension/npc.mjs');
+    const { loadCalendar } = await import('../../extension/clock.mjs');
+    await loadCalendar();
+    const cast = [MARA, HESK, TAM, BRAM, ODO];
+    const { c } = boot([greeting()], cast);
+    await globalThis.worldscrawlInterceptor([...c.chat], 0, () => {}, 'normal').catch(() => {});
+    const chat = [
+        greeting({ [NPC_KEY]: [ctl.controlStamp('mara')], [LOC_KEY]: { mara: TAVERN } }),
+        { is_user: true, mes: 'I look around.', swipe_id: 0, extra: { [NPC_KEY]: [{ v: 2, type: 'npc_stay', id: 'hesk', place: TAVERN, swipe: null }] } },
+        { is_user: false, mes: 'The hearth crackles.', swipe_id: 0, extra: {} },
+        { is_user: true, mes: 'I wait two hours.', swipe_id: 0, extra: { [NPC_KEY]: [ctl.controlStamp('hesk'), { v: 2, type: 'npc_stay', id: 'mara', place: TAVERN, swipe: null }], [LOC_KEY]: { hesk: TAVERN }, worldscrawl_wait: { seconds: 7200 } } },
+        { is_user: false, mes: 'Later.', swipe_id: 0, extra: {} },
+    ];
+    c.chat = chat;
+    const env = scene.npcEnv(chat, ROOMS[TAVERN]);
+    assert.equal(env.playerAt(2), env.playerAt(4), 'same room');
+    assert.ok(env.clock(4).elapsed > env.clock(2).elapsed, 'clock advanced');
+    const lines = comingsAndGoings(chat, 4, cast, env);
+    assert.deepEqual(lines.filter(l => /Mara|Hesk/.test(l)), [], 'no phantom arrive/leave for the swapped protagonists');
+
+    // Same setup without the hop still works, and a real arrival during the wait is still reported.
+    const noHop = structuredClone(chat);
+    noHop[3].extra[NPC_KEY] = [];
+    delete noHop[3].extra[LOC_KEY];
+    c.chat = noHop;
+    assert.deepEqual(comingsAndGoings(noHop, 4, cast, scene.npcEnv(noHop, ROOMS[TAVERN])), []);
+});
