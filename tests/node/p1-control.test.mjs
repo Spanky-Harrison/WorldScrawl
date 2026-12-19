@@ -93,15 +93,19 @@ test('other stamps on the greeting are kept when the pick is written', async () 
     assert.deepEqual(controls(bare.swipe_info[2]).map(s => s.control), ['mara']);
 });
 
-test('hops are blocked in P1: no pick once a user message exists', async () => {
+test('P2b: picking mid-chat queues a pending hop without changing viewpoint until the next user message', async () => {
     const { c } = boot([greeting()]);
     await pickPlayAs('mara');
     c.chat.push({ is_user: true, mes: 'I look around', extra: {} });
-    const r = await pickPlayAs('hesk');
-    assert.equal(r.ok, false);
-    assert.match(r.error, /before the story starts/);
-    assert.equal(ctl.viewpointNow(c.chat), 'mara');
     assert.equal(ctl.canPick(c.chat), false);
+    assert.equal(ctl.canHop(c.chat), true);
+    assert.equal(ctl.pickControl(c.chat, 'hesk', [HESK, MARA]).ok, false, 'pickControl is greeting-only');
+    const r = await pickPlayAs('hesk');
+    assert.equal(r.ok, true);
+    assert.equal(r.pending, 'hesk');
+    assert.equal(ctl.pendingHop('p1'), 'hesk');
+    assert.equal(ctl.viewpointNow(c.chat), 'mara', 'viewpoint stays on old V until next user message');
+    ctl.clearPendingHop('p1');
 });
 
 test('director and unknown ids are refused; the chat is untouched', async () => {

@@ -428,6 +428,7 @@ const ALLOW = {
     // Protagonist rework P1b: only with a character picked (the scripted run has no pick); each rendered in p1b-protagonist.
     'narration.protagonist': 'needs a picked character (Play as); covered in p1b-protagonist',
     'narration.protagonist_wants': 'a picked character with wants; covered in p1b-protagonist',
+    'narration.hop_note': 'only on a character-hop turn; covered in p2b-hopping',
     'npc.tracker_you': 'the picked character\'s tracker line; covered in p1b-protagonist',
     'npc.tracker_who': 'the tracker label with a picked character; covered in p1b-protagonist',
     'npc.tracker_controls': 'the tracker rule with a picked character; covered in p1b-protagonist',

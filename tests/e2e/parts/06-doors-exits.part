@@ -270,6 +270,70 @@
         await settle(500);
         check('P1c: the scratch user card is removed again', pcOrig ? JSON.stringify(JSON.parse(fs.readFileSync(pcPath, 'utf8'))) === JSON.stringify(pcOrig) : !fs.existsSync(pcPath), pWid);
     }
+    // ---- P2b: mid-chat character hopping (Play-as bar above #send_form, pending banner + Cancel, ws_control + npc_stay + one-time hop_note)
+    {
+        await freshStart();
+        await page.selectOption('#chat .worldscrawl_play_as_select', 'pc');
+        await settle(500);
+        check('P2b: no mid-chat hop bar before first user message', await page.locator('#worldscrawl_hop_bar').count() === 0);
+        await queue([{ content: 'stay' }, { content: 'The hearth glows.' }, { content: 'The hearth glows.' }]);
+        await page.fill('#send_textarea', 'I look around.');
+        await page.click('#send_but');
+        await startTurn();
+        const bar0 = await page.evaluate(() => {
+            const b = document.getElementById('worldscrawl_hop_bar');
+            const sf = document.getElementById('send_form');
+            return b ? { beforeSend: b.nextElementSibling === sf, val: b.querySelector('.worldscrawl_hop_select')?.value, pend: b.querySelector('.worldscrawl_hop_pending')?.textContent ?? null } : null;
+        });
+        check('P2b: mid-chat Play-as bar appears above #send_form showing current protagonist', bar0 && bar0.beforeSend && bar0.val === 'pc' && bar0.pend === null, JSON.stringify(bar0));
+        await page.selectOption('#worldscrawl_hop_bar .worldscrawl_hop_select', 'hesk');
+        await settle(300);
+        const bar1 = await page.evaluate(() => {
+            const b = document.getElementById('worldscrawl_hop_bar'), c = SillyTavern.getContext();
+            const ctlNow = c.chat.flatMap(m => m.extra?.worldscrawl_npc ?? []).filter(s => s?.type === 'ws_control').at(-1)?.control;
+            return { val: b?.querySelector('.worldscrawl_hop_select')?.value, pend: b?.querySelector('.worldscrawl_hop_pending')?.textContent ?? null, cancel: !!b?.querySelector('.worldscrawl_hop_cancel'), ctlNow };
+        });
+        check('P2b: picking another character queues pending hop with banner + Cancel without changing current viewpoint', bar1.val === 'hesk' && /Hop to Hesk on your next message/.test(bar1.pend || '') && bar1.cancel && bar1.ctlNow === 'pc', JSON.stringify(bar1));
+        await page.click('#worldscrawl_hop_bar .worldscrawl_hop_cancel');
+        await settle(300);
+        const bar2 = await page.evaluate(() => {
+            const b = document.getElementById('worldscrawl_hop_bar');
+            return { val: b?.querySelector('.worldscrawl_hop_select')?.value, pend: b?.querySelector('.worldscrawl_hop_pending')?.textContent ?? null };
+        });
+        check('P2b: Cancel clears pending hop and snaps select back to current protagonist', bar2.val === 'pc' && bar2.pend === null, JSON.stringify(bar2));
+        // Re-select Hesk and send next user message: stamps ws_control + npc_stay + sends one-time narration.hop_note
+        await page.selectOption('#worldscrawl_hop_bar .worldscrawl_hop_select', 'hesk');
+        await settle(300);
+        const rBeforeHop = (await reqsOf('all')).length;
+        await queue([{ content: 'stay' }, { content: 'Hesk wipes the counter.' }, { content: 'Hesk wipes the counter.' }]);
+        await page.fill('#send_textarea', 'I check the counter.');
+        await page.click('#send_but');
+        await startTurn();
+        const hopReqs = (await reqsOf('all')).slice(rBeforeHop);
+        const hopState = await page.evaluate(() => {
+            const c = SillyTavern.getContext();
+            const u = c.chat.findLast(m => m?.is_user);
+            const stamps = u?.extra?.worldscrawl_npc ?? [];
+            const b = document.getElementById('worldscrawl_hop_bar');
+            return {
+                ctl: stamps.find(s => s?.type === 'ws_control'),
+                stay: stamps.find(s => s?.type === 'npc_stay' && s.id === 'pc'),
+                val: b?.querySelector('.worldscrawl_hop_select')?.value,
+                pend: b?.querySelector('.worldscrawl_hop_pending')?.textContent ?? null,
+            };
+        });
+        const hopPromptHasNote = hopReqs.some(r => /From here the story follows Hesk/.test(JSON.stringify(r.messages ?? r.prompt ?? '')));
+        check('P2b: next user message stamps ws_control (swipe: null) + npc_stay on old V, clears pending banner, and sends narration.hop_note', hopState.ctl?.control === 'hesk' && hopState.ctl?.swipe === null && hopState.stay?.id === 'pc' && !!hopState.stay?.place && hopState.val === 'hesk' && hopState.pend === null && hopPromptHasNote, JSON.stringify({ hopState, hopPromptHasNote }));
+        // Following user message: narration.hop_note is NOT repeated (one-time)
+        const rAfterHop = (await reqsOf('all')).length;
+        await queue([{ content: 'stay' }, { content: 'The mugs clink.' }, { content: 'The mugs clink.' }]);
+        await page.fill('#send_textarea', 'I pour a mug.');
+        await page.click('#send_but');
+        await startTurn();
+        const nextReqs = (await reqsOf('all')).slice(rAfterHop);
+        const nextHasNote = nextReqs.some(r => /From here the story follows/.test(JSON.stringify(r.messages ?? r.prompt ?? '')));
+        check('P2b: narration.hop_note is one-time and not sent on the following turn', !nextHasNote, JSON.stringify({ nextHasNote, count: nextReqs.length }));
+    }
     await page.evaluate(async () => { const c = SillyTavern.getContext(); await c.executeSlashCommandsWithOptions('/newchat'); });
     await settle(3000);
     await page.evaluate(async () => { const c = SillyTavern.getContext(); c.chat[0].mes = 'Welcome, traveler. [ws-start]'; if (c.chat[0].swipes) c.chat[0].swipes[c.chat[0].swipe_id ?? 0] = c.chat[0].mes; await c.saveChat(); await c.reloadCurrentChat(); });
