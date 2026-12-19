@@ -322,9 +322,10 @@ export function maskText(text, people, { onUnknown = null, keepGate = false, vie
         const as = maskedAs(p, viewer, list);
         if (!as) continue;
         // P3a (§4.4): a disguised/figure-masked person's unknownAs is masked behind their figure label too (never leaks "the bald smith" onto a shrouded figure).
-        const terms = [...namesOf(p), ...(isFigureMasked(p, viewer, list) && p.unknownAs && normName(p.unknownAs) !== normName(as) ? [p.unknownAs] : [])];
-        for (const n of terms) {
-            out = out.replace(nameRe(n, 'g'), (m, at, all) => {
+        const figUnknown = isFigureMasked(p, viewer, list) && p.unknownAs && normName(p.unknownAs) !== normName(as) ? p.unknownAs : null;
+        const terms = [...namesOf(p).map(n => ({ n, ci: false })), ...(figUnknown ? [{ n: figUnknown, ci: true }] : [])].sort((a, b) => b.n.length - a.n.length);
+        for (const { n, ci } of terms) {
+            out = out.replace(nameRe(n, ci ? 'gi' : 'g'), (m, at, all) => {
                 if (inPlace(all, at, m)) return m;
                 const before = all.slice(0, at);
                 return !before.trim() || /[.!?:]\s*$|\n\s*$/.test(before) ? capFirst(as) : as;
@@ -349,9 +350,10 @@ export function nameLeaks(text, people, { viewer = null } = {}) {
         const as = maskedAs(p, viewer, list);
         if (!as) continue;
         // P3a (§4.4): also catch a disguised/figure-masked person's unknownAs outside identity/gate lines.
-        const terms = [...namesOf(p), ...(isFigureMasked(p, viewer, list) && p.unknownAs && normName(p.unknownAs) !== normName(as) ? [p.unknownAs] : [])];
-        const hit = terms.find(n => [...t.matchAll(nameRe(n, 'g'))].some(m => !inPlace(t, m.index, m[0])));
-        if (hit) out.push({ id: p.id, name: hit });
+        const figUnknown = isFigureMasked(p, viewer, list) && p.unknownAs && normName(p.unknownAs) !== normName(as) ? p.unknownAs : null;
+        const terms = [...namesOf(p).map(n => ({ n, ci: false })), ...(figUnknown ? [{ n: figUnknown, ci: true }] : [])];
+        const hit = terms.find(({ n, ci }) => [...t.matchAll(nameRe(n, ci ? 'gi' : 'g'))].some(m => !inPlace(t, m.index, m[0])));
+        if (hit) out.push({ id: p.id, name: hit.n });
     }
     return out;
 }
