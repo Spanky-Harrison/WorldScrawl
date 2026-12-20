@@ -303,7 +303,7 @@ test('Cast chat-edit sees toggle (castdata + npcChatEdit): emits npc_unmask stam
             assert.equal(stamps.filter(s => s.type === 'npc_unmask').length, 3);
             const lines = chatStampLines(stamps, id => ({ hesk: 'Hesk', mara: 'Mara', bryn: 'Bryn' }[id] || id));
             assert.ok(lines.some(l => /you see through Hesk's disguise/.test(l)));
-            assert.ok(lines.some(l => /Hesk sees through you's disguise|Hesk sees through/.test(l)));
+            assert.ok(lines.some(l => /Hesk sees through your disguise/.test(l)));
             assert.ok(lines.some(l => /Hesk sees through Bryn's disguise/.test(l)));
 
             // Never exported to cast file
@@ -449,6 +449,135 @@ test('P3a mutants: Cast chat-edit form reads persisted seesSelf/selfSees, and sa
             off2.selfSees = false;
             const s2 = chatStamps(seed, off2, {}).stamps.filter(s => s.type === 'npc_unmask');
             assert.deepEqual(s2.map(s => [s.id, s.who, s.value]), [['hesk', 'mara', false]], 'clearing selfSees stamps Mara no longer sees through Hesk');
+        } finally { setSelf(''); }
+    });
+});
+
+// ---- Ast P3a R1 fixes.
+
+test('Ast P3a R1 #1: disguised V in a mixed room: who does not see through V, and who sees through V but does not know V\'s name, are both listed', async () => {
+    await withCast({ maraDisguise: 'a hooded traveler' }, async ({ c }) => {
+        const i = reply(c, 'The hooded traveler lets Bryn see her face.');
+        (c.chat[i].extra[NPC.NPC_KEY] ??= []).push({ swipe: 0, type: 'npc_unmask', v: 2, id: 'mara', who: 'bryn', source: 'tracker' });
+        const people = scene.peopleNow();
+        const mara = people.find(p => p.id === 'mara');
+        const hesk = people.find(p => p.id === 'hesk');
+        const bryn = people.find(p => p.id === 'bryn');
+        assert.equal(N.isFigureMasked(mara, 'hesk', people), true, 'Hesk does not see through Mara');
+        assert.equal(N.isFigureMasked(mara, 'bryn', people), false, 'Bryn sees through Mara');
+        assert.equal(N.knows(mara, 'bryn', people).known, false, 'Bryn does not know Mara by name');
+        const kb = NPC.knowledgeBlock({ present: [hesk, bryn], protagonist: mara, viewer: 'mara', people });
+        assert.match(kb, /- Your character is really Mara to the narrator only\. A hooded traveler is not recognised by: Hesk\./);
+        assert.match(kb, /- Your character \(Mara\) is not known by name to: The watchman\./, 'Bryn sees through the disguise but does not know the name: ' + kb);
+
+        // Once Bryn knows Mara's name, the unknown-name note goes away and the disguise note stays.
+        const i2 = reply(c, 'Bryn learns her name.');
+        (c.chat[i2].extra[NPC.NPC_KEY] ??= []).push({ swipe: 0, type: 'npc_rel', v: 2, id: 'bryn', who: 'mara', state: 'named' });
+        const p2 = scene.peopleNow();
+        assert.equal(N.knows(p2.find(p => p.id === 'mara'), 'bryn', p2).known, true);
+        const kb2 = NPC.knowledgeBlock({ present: [p2.find(p => p.id === 'hesk'), p2.find(p => p.id === 'bryn')], protagonist: p2.find(p => p.id === 'mara'), viewer: 'mara', people: p2 });
+        assert.match(kb2, /A hooded traveler is not recognised by: Hesk\./);
+        assert.doesNotMatch(kb2, /not known by name to/);
+    });
+});
+
+test('Ast P3a R1 #1: disguised V that nobody present sees through lists only the disguise note (no unknown-name note for those who do not see through)', async () => {
+    await withCast({ maraDisguise: 'a hooded traveler' }, async ({ c }) => {
+        const people = scene.peopleNow();
+        const kb = NPC.knowledgeBlock({ present: [people.find(p => p.id === 'hesk'), people.find(p => p.id === 'bryn')], protagonist: people.find(p => p.id === 'mara'), viewer: 'mara', people });
+        assert.match(kb, /A hooded traveler is not recognised by: /);
+        assert.doesNotMatch(kb, /not known by name to/, kb);
+    });
+});
+
+test('Ast P3a R1 #2: an engaged NPC who does not see through disguised V gets "(doesn\'t recognise them here)" on its attitude and knows-V lines; one who sees through does not', async () => {
+    await withCast({ maraDisguise: 'a hooded traveler' }, async ({ c }) => {
+        const i = reply(c, 'Bryn eyes the hooded traveler.');
+        (c.chat[i].extra[NPC.NPC_KEY] ??= []).push(
+            { swipe: 0, type: 'npc_disposition', v: 2, id: 'bryn', who: 'mara', value: 'unfriendly', reason: 'owes the watch coin' },
+            { swipe: 0, type: 'npc_disposition', v: 2, id: 'hesk', who: 'mara', value: 'friendly', reason: 'a regular' },
+        );
+        const slice = (focus) => {
+            const people = scene.peopleNow();
+            const present = [people.find(p => p.id === 'hesk'), people.find(p => p.id === 'bryn')];
+            const tiers = NPC.npcTiers(present, focus, { said: '', chat: c.chat, index: c.chat.length - 1, people, viewer: 'mara' });
+            return NPC.npcSlices(present, focus, { tiers, pc: 'Mara', people, viewer: 'mara' });
+        };
+        const lineOf = (text, label) => text.split('\n').find(l => l.startsWith(label + ':')) ?? '';
+
+        let out = slice({ id: 'bryn', depth: 'focused' });
+        let bryn = lineOf(out.npcs_present, 'The watchman');
+        assert.match(bryn, /Attitude toward Mara: unfriendly \(owes the watch coin\)\. \(doesn't recognise them here\)/, bryn);
+        assert.match(bryn, /(Knows Mara by name|Met Mara but doesn't know Mara by name|Has not met Mara before)\. \(doesn't recognise them here\)/, bryn);
+        assert.match(out.npc_focus, /(Knows Mara by name|Met Mara but doesn't know Mara by name|Has not met Mara before)\. \(doesn't recognise them here\)/, 'focus slice: ' + out.npc_focus);
+
+        // Hesk sees through Mara's disguise: Hesk's lines stay untagged while Bryn's are still tagged.
+        const i2 = reply(c, 'Hesk knows the hood.');
+        (c.chat[i2].extra[NPC.NPC_KEY] ??= []).push({ swipe: 0, type: 'npc_unmask', v: 2, id: 'mara', who: 'hesk', source: 'tracker' });
+        out = slice({ id: 'hesk', depth: 'focused' });
+        const hesk = lineOf(out.npcs_present, 'Hesk');
+        assert.match(hesk, /Attitude toward Mara: friendly \(a regular\)\./, hesk);
+        assert.doesNotMatch(hesk, /doesn't recognise them here/, hesk);
+        assert.doesNotMatch(out.npc_focus, /doesn't recognise them here/, out.npc_focus);
+        out = slice({ id: 'bryn', depth: 'focused' });
+        bryn = lineOf(out.npcs_present, 'The watchman');
+        assert.match(bryn, /\(doesn't recognise them here\)/, bryn);
+
+        // Bryn sees through too: no tag anywhere.
+        const i3 = reply(c, 'Bryn knows the hood.');
+        (c.chat[i3].extra[NPC.NPC_KEY] ??= []).push({ swipe: 0, type: 'npc_unmask', v: 2, id: 'mara', who: 'bryn', source: 'tracker' });
+        out = slice({ id: 'bryn', depth: 'focused' });
+        assert.match(out.npcs_present, /Attitude toward Mara: /);
+        assert.doesNotMatch(out.npcs_present + out.npc_focus, /doesn't recognise them here/);
+    });
+});
+
+test('Ast P3a R1 #2: with V not disguised, engaged attitude and knows-V lines carry no unrecognised tag', async () => {
+    await withCast({}, async ({ c }) => {
+        const i = reply(c, 'Bryn eyes Mara.');
+        (c.chat[i].extra[NPC.NPC_KEY] ??= []).push({ swipe: 0, type: 'npc_disposition', v: 2, id: 'bryn', who: 'mara', value: 'unfriendly', reason: 'owes the watch coin' });
+        const people = scene.peopleNow();
+        const present = [people.find(p => p.id === 'hesk'), people.find(p => p.id === 'bryn')];
+        const focus = { id: 'bryn', depth: 'focused' };
+        const tiers = NPC.npcTiers(present, focus, { said: '', chat: c.chat, index: c.chat.length - 1, people, viewer: 'mara' });
+        const out = NPC.npcSlices(present, focus, { tiers, pc: 'Mara', people, viewer: 'mara' });
+        assert.match(out.npcs_present, /Attitude toward Mara: unfriendly \(owes the watch coin\)\./);
+        assert.doesNotMatch(out.npcs_present + out.npc_focus, /doesn't recognise them here/);
+    });
+});
+
+test('Ast P3a R1 nit: Cast chat-edit unmask stamp text says "your disguise" when the disguised person is the player character', async () => {
+    await withCast({ maraDisguise: 'a hooded traveler', heskDisguise: 'a grey pilgrim' }, async ({ c }) => {
+        setSelf('mara');
+        try {
+            const people = scene.peopleNow();
+            const hesk = people.find(p => p.id === 'hesk');
+            const mara = people.find(p => p.id === 'mara');
+            const seed = formFromPlay(hesk, { selfPlay: mara });
+            const edited = structuredClone(seed);
+            edited.seesSelf = true;
+            const nameOf = id => ({ hesk: 'Hesk', mara: 'Mara', bryn: 'Bryn' }[id] || id);
+            const { stamps } = chatStamps(seed, edited, { nameOf });
+            assert.deepEqual(stamps.filter(s => s.type === 'npc_unmask').map(s => [s.id, s.who, s.value]), [['mara', 'hesk', true]]);
+            assert.deepEqual(chatStampLines(stamps, nameOf), ['Hesk sees through your disguise']);
+
+            // Saved through the real handler, then cleared: "no longer sees through your disguise".
+            const res = await scene.npcChatEdit({ chatId: c.chatId, id: 'hesk', msg: c.chat.length - 1, swipe: c.chat.at(-1).swipe_id ?? 0, stamps });
+            assert.equal(res.ok, true);
+            const after = scene.peopleNow();
+            const seed2 = formFromPlay(after.find(p => p.id === 'hesk'), { selfPlay: after.find(p => p.id === 'mara') });
+            assert.equal(seed2.seesSelf, true);
+            const off = structuredClone(seed2);
+            off.seesSelf = false;
+            const s2 = chatStamps(seed2, off, { nameOf }).stamps;
+            assert.deepEqual(chatStampLines(s2, nameOf), ['Hesk no longer sees through your disguise']);
+
+            // The other direction keeps the NPC's possessive, and NPC-to-NPC wording is unchanged.
+            const other = structuredClone(seed);
+            other.selfSees = true;
+            assert.deepEqual(chatStampLines(chatStamps(seed, other, { nameOf }).stamps, nameOf), ["you see through Hesk's disguise"]);
+            assert.deepEqual(chatStampLines([{ type: 'npc_unmask', id: 'hesk', who: 'bryn', value: true }], nameOf), ["Bryn sees through Hesk's disguise"]);
+            assert.deepEqual(chatStampLines([{ type: 'npc_unmask', id: 'mara', who: 'bryn', value: false }], nameOf), ['Bryn no longer sees through your disguise']);
         } finally { setSelf(''); }
     });
 });
