@@ -694,7 +694,7 @@ test('P3b R1 Cast editor: formWarnings does not self-warn on a character\'s own 
     assert.match(other['role.warn'] ?? '', /⚠.*quiet cellar hand/);
     const orin = formWarnings({ id: 'orin', name: 'Orin', role: 'helper of the bald smith', gist: 'Quiet.', wants: '', reason: '', facts: [], memory: [], secrets: [], relations: [] }, { people });
     assert.match(orin['role.warn'] ?? '', /⚠.*bald smith/);
-    // Own memory/facts still checked as before (only role/gist skip self).
-    const mem = formWarnings({ id: 'hesk', name: 'Hesk', role: '', gist: '', wants: '', reason: '', facts: [], memory: [], secrets: [], relations: [] }, { people });
-    assert.equal(Object.keys(mem).filter(k => k.endsWith('.warn')).length, 0);
+    // Own memory/facts/secrets/wants still checked as before (only role/gist skip self).
+    const mem = formWarnings({ id: 'hesk', name: 'Hesk', role: '', gist: '', wants: 'Fool the bald smith', reason: '', facts: [{ text: 'Owes the bald smith coin', core: false }], memory: ['Saw the bald smith at dawn.'], secrets: [{ text: 'Is the bald smith', cover: '' }], relations: [] }, { people });
+    for (const k of ['wants', 'facts', 'memory', 'secrets']) assert.match(mem[k + '.warn'] ?? '', /⚠.*bald smith/, k + ' still checks the character themself: ' + JSON.stringify(mem));
 });
