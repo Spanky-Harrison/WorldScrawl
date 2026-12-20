@@ -535,6 +535,7 @@ async function applyReveals(id, reveals, source, present = null) {
     const vRec = v ? folded.find(p => p.id === v) ?? null : null;
     const everyoneHere = [...(vRec ? [vRec] : []), ...hereNpcs].filter((p, i, a) => p?.id && a.findIndex(q => q?.id === p.id) === i);
     let changed = false;
+    const stamped = new Set(); // Ast P5 R1 #2: one npc_reveal per (target, secret, knower) in this turn
     for (const row of reveals) {
         if (!row?.id || !row?.secret) continue;
         const target = resolveAt(c.chat, id, row.id, folded, { noteAt: id }).person;
@@ -547,15 +548,19 @@ async function applyReveals(id, reveals, source, present = null) {
         for (const token of rawList) {
             if (token.toLowerCase() === 'here') { for (const p of everyoneHere) if (p.id !== target.id) recipients.add(p.id); continue; }
             const hit = resolveAt(c.chat, id, token, folded, { noteAt: id }).person;
-            if (hit && hit.id !== target.id) recipients.add(hit.id);
+            if (!hit) { noteCall(id, { kind: 'npc_reveal', status: 'skipped', reason: `${target.name || target.id}: no saved person matched "${token}" (to)` }); continue; } // name-ok: call log
+            if (hit.id !== target.id) recipients.add(hit.id);
         }
         for (const knowerId of recipients) {
+            const trip = JSON.stringify([target.id, secretKey(x), knowerId]);
+            if (stamped.has(trip)) continue;
             if (secretKnown(x, knowerId, target.id)) {
                 const knowerName = folded.find(p => p.id === knowerId)?.name || knowerId;
                 noteCall(id, { kind: 'npc_reveal', status: 'skipped', reason: `${target.name || target.id}: ${knowerName} already knows "${x.text}"` }); // name-ok: call log
                 continue;
             }
             addNpcStamp(msg, { type: 'npc_reveal', id: target.id, secret: secretKey(x), text: x.text, to: knowerId, source });
+            stamped.add(trip);
             changed = true;
         }
     }

@@ -1847,7 +1847,8 @@ const factWords = q => [q.name, ...(Array.isArray(q.aliases) ? q.aliases : []), 
 /** P5/M6a (§4.5): when a fact names someone present whom holder has not seen through, tag it "(doesn't recognise them here)". */
 const tagUnrecognisedFact = (f, holder, present, people) => {
     const masked = (present ?? []).some(q => q?.id && q.id !== holder?.id && isFigureMasked(q, holder.id, people) && factWords(q).some(w => nameIn(f, w)));
-    return masked ? `${f} ${P('narration.npc_unrecognised')}` : f;
+    const tag = P('narration.npc_unrecognised');
+    return masked && !String(f).endsWith(tag) ? `${f} ${tag}` : f; // tagging twice (namedFacts, then npcSlices) never doubles the tag
 };
 /**
  * P5/M6a (Q3): p's non-core facts that name someone the player's line or the last reply names by an exact trigger through the portal
@@ -1943,6 +1944,7 @@ export function npcSlices(present, focus = {}, { tiers = null, pc = 'the player'
     // Ast P3a R1 #2: p's attitude / knowledge toward V, when V is disguised or concealed and p does not see through it, carries the same
     // "(doesn't recognise them here)" tag as NPC-to-NPC relation rows toward a disguised target (relationText).
     const vPerson = viewer ? everyone.find(x => x?.id === viewer) ?? null : null;
+    const roomHere = [...(vPerson && !list.some(q => q?.id === vPerson.id) ? [vPerson] : []), ...list]; // everyone present, V included (Ast P5 R1 #1)
     const towardV = p => (vPerson && p.id !== vPerson.id && isFigureMasked(vPerson, p.id, everyone) ? ` ${P('narration.npc_unrecognised')}` : '');
     const od = outfitData();
     const views = [];
@@ -1991,7 +1993,9 @@ export function npcSlices(present, focus = {}, { tiers = null, pc = 'the player'
             if (p.speech) bits.push(P('narration.npc_speech', { speech: p.speech }));
             if (p.says) bits.push(P('narration.npc_says', { says: p.says }));
             if (p.wants) bits.push(P('narration.npc_wants', { wants: p.wants }));
-            const core = coreFacts(p);
+            // Ast P5 R1 #1: every emitted fact (core, [lore] topical, named, focus at focused or deep) is tagged when it names someone present
+            // (V included) whom the holder has not seen through.
+            const core = coreFacts(p).map(f => tagUnrecognisedFact(f, p, roomHere, everyone));
             if (core.length) bits.push(P('narration.npc_core_facts', { facts: core.join('; ') }));
             // P5/M6a: at T2, feed covers for secrets that not everyone present knows (or where the owner is disguised to a knower).
             // Who knows each secret is told in Who knows what (narration.knowledge), never as a per-person "learned by" line.
@@ -2005,7 +2009,7 @@ export function npcSlices(present, focus = {}, { tiers = null, pc = 'the player'
         }
         // D6: [lore] <name> pulls their non-core facts; P5/M6a (Q3): else those naming someone just named (not when the focus slice lists them all).
         const factsInFocus = focus?.id === p.id && focus.depth && focus.depth !== 'present';
-        const extraFacts = factsInFocus ? [] : t.topical ? topicalFacts(p) : t.namedFacts ?? [];
+        const extraFacts = (factsInFocus ? [] : t.topical ? topicalFacts(p) : t.namedFacts ?? []).map(f => tagUnrecognisedFact(f, p, roomHere, everyone));
         if (extraFacts.length) bits.push(P('narration.npc_topical_facts', { facts: extraFacts.join('; ') }));
         // M4: relations to others present (T2, engaged) and to someone named (T3); the deep focus slice below lists them all.
         const deepHere = focus?.id === p.id && focus.depth === 'deep';
@@ -2018,7 +2022,7 @@ export function npcSlices(present, focus = {}, { tiers = null, pc = 'the player'
     let npc_focus = '';
     if (who && focus.depth && focus.depth !== 'present') {
         const bits = [P('narration.npc_more', { shown: shownName(who, viewer, everyone) }), relLine(who, pc, viewer) + towardV(who)]; // the secret-identity line is in the person's npcs_present entry only (Ast R2 nit)
-        const rest = topicalFacts(who).map(f => focus.depth === 'deep' ? tagUnrecognisedFact(f, who, list, everyone) : f); // P5/M6a: core facts are on their T2 line already
+        const rest = topicalFacts(who).map(f => tagUnrecognisedFact(f, who, roomHere, everyone)); // P5/M6a: core facts are on their T2 line already
         if (rest.length) bits.push(P('narration.npc_facts', { facts: rest.join('; ') }));
         if (who.memory?.length) bits.push(P('narration.npc_memory', { memories: who.memory.map(m => `- ${renderDisguisedMemory(m, who, everyone, { viewer })}`).join('\n') }));
         if (focus.depth === 'deep') {
