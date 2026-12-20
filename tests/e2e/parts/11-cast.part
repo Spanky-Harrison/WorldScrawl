@@ -678,6 +678,12 @@
     const p3aDisg = await p3aPinDisguise('a grey pilgrim');
     await p3aReopenCast();
     const p3aPrevDis = await p3aPrevRows();
+    // P4: Cast preview viewer picker includes Director; Director viewer shows real name + disguised-as header and no secret identity
+    const p4DirOpt = await cw.evaluate(() => [...(document.querySelector('.cast-preview-viewer')?.options ?? [])].some(o => o.value === '__director__' && o.textContent === 'Viewer: Director'));
+    await cw.locator('.cast-preview-viewer').selectOption('__director__'); await cw.waitForTimeout(600);
+    const p4PrevDir = await p3aPrevRows();
+    check('P4: Cast preview viewer picker offers Director, showing real name + disguised-as and Secret identity: none', p4DirOpt && /Hesk.*disguised as a grey pilgrim/.test(p4PrevDir['Shown as'] ?? '') && p4PrevDir['Secret identity'] === 'none', JSON.stringify({ p4DirOpt, rows: p4PrevDir }));
+    await cw.locator('.cast-preview-viewer').selectOption(''); await cw.waitForTimeout(600);
     const p3aUndisg = await p3aPinDisguise('');
     await p3aReopenCast();
     const p3aPrevBack = await p3aPrevRows();

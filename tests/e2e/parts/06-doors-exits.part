@@ -149,11 +149,11 @@
     // P1c: with no pick, Start asks "Who are you playing?": every cast character (a persona card like pc too), "Play as my persona (User)",
     // Cancel; no Director. Cancel, Escape and a click outside send nothing and leave the button.
     const rN = (await reqsOf('all')).length;
-    const whoNow = () => page.evaluate(() => { const b = document.querySelector('.worldscrawl_who'); return b ? { title: b.querySelector('h3')?.textContent, picks: [...b.querySelectorAll('.worldscrawl_who_pick')].map(x => [x.dataset.id, x.textContent]), persona: b.querySelector('.worldscrawl_who_persona')?.textContent, cancel: !!b.querySelector('.worldscrawl_who_cancel'), all: b.textContent } : null; });
+    const whoNow = () => page.evaluate(() => { const b = document.querySelector('.worldscrawl_who'); return b ? { title: b.querySelector('h3')?.textContent, picks: [...b.querySelectorAll('.worldscrawl_who_pick')].map(x => [x.dataset.id, x.textContent]), persona: b.querySelector('.worldscrawl_who_persona')?.textContent, director: b.querySelector('.worldscrawl_who_director')?.textContent, cancel: !!b.querySelector('.worldscrawl_who_cancel'), all: b.textContent } : null; });
     await page.click('#chat .worldscrawl_start_button');
     await settle(800);
     const w0 = await whoNow();
-    check('P1c: Start with no pick opens "Who are you playing?": the cast characters, Play as my persona (User), Cancel; no Director', w0 && w0.title === 'Who are you playing?' && w0.picks.some(([id, t]) => id === 'hesk' && t === 'Hesk') && w0.picks.some(([id]) => id === 'pc') && w0.persona === 'Play as my persona (User)' && w0.cancel && !/Director/.test(w0.all), JSON.stringify(w0));
+    check('P4/P1c: Start with no pick opens "Who are you playing?": the cast characters, Play as my persona (User), Director, Cancel', w0 && w0.title === 'Who are you playing?' && w0.picks.some(([id, t]) => id === 'hesk' && t === 'Hesk') && w0.picks.some(([id]) => id === 'pc') && w0.persona === 'Play as my persona (User)' && /Director/.test(w0.director || '') && w0.cancel, JSON.stringify(w0));
     check('P1c R2: the popup lists every cast character, the pc card included (a persona card is just a character)', w0 && w0.picks.some(([id]) => id === 'pc'), JSON.stringify(w0?.picks));
     await page.click('.worldscrawl_who_cancel');
     await settle(1200);
@@ -191,7 +191,7 @@
     });
     await settle(3000);
     const pa0 = await page.evaluate(() => ({ sel: document.querySelectorAll('#chat .mes[mesid="0"] .worldscrawl_play_as_select').length, opts: [...(document.querySelector('#chat .worldscrawl_play_as_select')?.options ?? [])].map(o => [o.value, o.textContent, o.disabled]), swipes: SillyTavern.getContext().chat[0].swipes?.length }));
-    check('P1a: Play as picker in the greeting: "Choose who to play…" placeholder, Director (coming later) disabled, cast characters pickable', pa0.sel === 1 && pa0.opts[0]?.[1] === 'Choose who to play…' && pa0.opts[1]?.[1] === 'Director (coming later)' && pa0.opts[1]?.[2] === true && pa0.opts.some(([v, , d]) => v === 'hesk' && !d) && pa0.swipes === 2, JSON.stringify(pa0));
+    check('P4/P1a: Play as picker in the greeting: "Choose who to play…" placeholder, Director enabled, cast characters pickable', pa0.sel === 1 && pa0.opts[0]?.[1] === 'Choose who to play…' && pa0.opts[1]?.[0] === '__director__' && pa0.opts[1]?.[1] === 'Director' && pa0.opts[1]?.[2] === false && pa0.opts.some(([v, , d]) => v === 'hesk' && !d) && pa0.swipes === 2, JSON.stringify(pa0));
     // P1b: playable: true sorts the picker (playable first, then by name). Two extra cast records for this check only.
     const pb = await page.evaluate(async () => {
         const k = await import('/scripts/extensions/third-party/WorldScrawl/clock.mjs'), s = await import('/scripts/extensions/third-party/WorldScrawl/scene.mjs'), f = await import('/scripts/extensions/third-party/WorldScrawl/footer.mjs');
@@ -200,7 +200,7 @@
         const lists = [...new Set(packs.map(p => p.npcs))];
         for (const l of lists) l.push(...extra.map(x => ({ ...x })));
         f.renderStartButton();
-        const ids = [...(document.querySelector('#chat .worldscrawl_play_as_select')?.options ?? [])].map(o => o.value).filter(Boolean);
+        const ids = [...(document.querySelector('#chat .worldscrawl_play_as_select')?.options ?? [])].map(o => o.value).filter(v => v && v !== '__director__');
         for (const l of lists) for (let i = l.length - 1; i >= 0; i--) if (String(l[i]?.id).startsWith('zz_')) l.splice(i, 1);
         f.renderStartButton();
         return { ids, packs: packs.length };
@@ -359,17 +359,58 @@
         const nextReqs = (await reqsOf('all')).slice(rAfterHop);
         const nextHasNote = nextReqs.some(r => /From here the story follows/.test(JSON.stringify(r.messages ?? r.prompt ?? '')));
         check('P2b: narration.hop_note is one-time and not sent on the following turn', !nextHasNote, JSON.stringify({ nextHasNote, count: nextReqs.length }));
+        // ---- P4: mid-chat hop to Director mode via Play-as bar
+        await page.selectOption('#worldscrawl_hop_bar .worldscrawl_hop_select', '__director__');
+        await settle(500);
+        const dirPend = await page.evaluate(() => ({
+            val: document.querySelector('#worldscrawl_hop_bar .worldscrawl_hop_select')?.value,
+            pend: document.querySelector('#worldscrawl_hop_bar .worldscrawl_hop_pending')?.textContent ?? null,
+            cancel: !!document.querySelector('#worldscrawl_hop_bar .worldscrawl_hop_cancel'),
+        }));
+        check('P4: picking Director in mid-chat Play-as bar queues pending switch with banner + Cancel', dirPend.val === '__director__' && /Switch to Director mode on your next message/.test(dirPend.pend || '') && dirPend.cancel, JSON.stringify(dirPend));
+        const rDirHop = (await reqsOf('all')).length;
+        await queue([{ content: 'stay' }, { content: 'The tavern settles into evening.' }, { content: 'The tavern settles into evening.' }]);
+        await page.fill('#send_textarea', 'Hesk wipes the counter.');
+        await page.click('#send_but');
+        await startTurn();
+        const dirHopReqs = (await reqsOf('all')).slice(rDirHop);
+        const dirHopState = await page.evaluate(() => {
+            const c = SillyTavern.getContext();
+            const u = [...c.chat].reverse().find(m => m.is_user);
+            const stamps = u?.extra?.worldscrawl_npc ?? [];
+            return {
+                ctl: stamps.find(s => s?.type === 'ws_control') ?? null,
+                stay: stamps.find(s => s?.type === 'npc_stay') ?? null,
+                val: document.querySelector('#worldscrawl_hop_bar .worldscrawl_hop_select')?.value,
+                pend: document.querySelector('#worldscrawl_hop_bar .worldscrawl_hop_pending')?.textContent ?? null,
+            };
+        });
+        const dirPromptOk = dirHopReqs.some(r => /Director mode: the player controls no character/.test(JSON.stringify(r.messages ?? r.prompt ?? '')));
+        check('P4: next user message applies hop to Director (ws_control null + npc_stay on old V), clears banner, sends narration.director', dirHopState.ctl?.control === null && dirHopState.ctl?.swipe === null && dirHopState.stay?.id === 'zz_away' && dirHopState.val === '__director__' && dirHopState.pend === null && dirPromptOk, JSON.stringify({ dirHopState, dirPromptOk }));
     }
     await page.evaluate(async () => { const c = SillyTavern.getContext(); await c.executeSlashCommandsWithOptions('/newchat'); });
     await settle(3000);
     await page.evaluate(async () => { const c = SillyTavern.getContext(); c.chat[0].mes = 'Welcome, traveler. [ws-start]'; if (c.chat[0].swipes) c.chat[0].swipes[c.chat[0].swipe_id ?? 0] = c.chat[0].mes; await c.saveChat(); await c.reloadCurrentChat(); });
     await settle(3000);
-    // P1b-2: a typed line with no pick runs no turn: the generation is stopped with a toast; nothing goes to the model.
+    // P4: Start popup Director button starts directly in Director mode
+    const rDirStart = (await reqsOf('all')).length;
+    await queue([{ content: 'stay' }, { content: 'Rain taps the shutters of the Drowned Rat.' }, { content: 'Rain taps the shutters of the Drowned Rat.' }]);
+    await page.click('#chat .worldscrawl_start_button'); await settle(800);
+    await page.click('.worldscrawl_who_director');
+    await startTurn();
+    const dirStartReqs = (await reqsOf('all')).slice(rDirStart);
+    const ds = await page.evaluate(() => { const c = SillyTavern.getContext(); return { ctl: (c.chat[0].extra?.worldscrawl_npc ?? []).find(s => s?.type === 'ws_control') ?? null, pop: document.querySelectorAll('.worldscrawl_who').length, bar: document.querySelector('#worldscrawl_hop_bar .worldscrawl_hop_select')?.value }; });
+    check('P4: Start popup Director button stamps ws_control {control: null} and starts the story in Director mode', ds.ctl?.control === null && ds.pop === 0 && ds.bar === '__director__' && dirStartReqs.some(r => /Director mode: the player controls no character/.test(JSON.stringify(r.messages ?? r.prompt ?? ''))), JSON.stringify(ds));
+    // P4: a typed line with no pick runs in Director mode (no refusal toast)
+    await freshStart();
     const rT = (await reqsOf('all')).length;
-    await page.fill('#send_textarea', 'I look around.'); await page.click('#send_but');
-    await settle(3000);
-    const tp = await page.evaluate(() => ({ toast: [...document.querySelectorAll('#toast-container .toast')].map(t => t.textContent).join(' | '), loc: SillyTavern.getContext().chat.some(m => m.extra?.worldscrawl_location) }));
-    check('P1b-2: a typed line with no pick sends nothing to the model, stamps no place, and says to pick who you play', (await reqsOf('all')).length === rT && !tp.loc && /Pick who you play/.test(tp.toast), JSON.stringify(tp));
+    await queue([{ content: 'stay' }, { content: 'The hearth crackles.' }, { content: 'The hearth crackles.' }]);
+    await page.fill('#send_textarea', 'The tavern is quiet.'); await page.click('#send_but');
+    await startTurn();
+    const dirTypedReqs = (await reqsOf('all')).slice(rT);
+    const tp = await page.evaluate(() => ({ toast: [...document.querySelectorAll('#toast-container .toast')].map(t => t.textContent).join(' | '), bar: document.querySelector('#worldscrawl_hop_bar .worldscrawl_hop_select')?.value }));
+    check('P4: a typed line with no pick runs in Director mode without refusal toast', dirTypedReqs.length > 0 && !/Pick who you play/.test(tp.toast) && tp.bar === '__director__' && dirTypedReqs.some(r => /Director mode: the player controls no character/.test(JSON.stringify(r.messages ?? r.prompt ?? ''))), JSON.stringify(tp));
+    await freshStart();
     const sentMarker = (await reqsOf('all')).some(r => JSON.stringify(r.messages ?? r.prompt ?? '').includes('[ws-start]')); // the tracker too: it never reads the greeting
     check('model never saw the [ws-start] marker', !sentMarker);
     await page.evaluate(() => SillyTavern.getContext().executeSlashCommandsWithOptions('/ws-off')); await settle(1000);

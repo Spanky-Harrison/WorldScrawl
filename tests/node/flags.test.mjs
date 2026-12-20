@@ -538,7 +538,7 @@ test('the tracker scrap is one pass over the live place and every field a person
         schedule: [{ place: BAR, activity: 'pouring drinks' }],
     }, { file: 'hesk.json', places: new Set([BAR]) });
     rememberWorlds({ default: 'riverton', worlds: [{ id: 'riverton', name: 'Riverton', cast: [card], places: [BAR], subs: [], regions: ['riverton'], elsewhere: [] }] });
-    const listed = listedPeople([{ mes: 'hello', is_user: true }], 0, { address: BAR, name: 'Uncommon Room', display_name: 'Uncommon Room (The Uncommon Room)' });
+    const listed = listedPeople([{ mes: 'hello', is_user: true, extra: { worldscrawl_npc: [{ v: 2, type: 'ws_control', control: 'pc', swipe: null }] } }], 0, { address: BAR, name: 'Uncommon Room', display_name: 'Uncommon Room (The Uncommon Room)' });
     assert.equal(listed.length, 1);
     assert.equal(listed[0].facts.length, 7);
     assert.deepEqual(listed[0].memory, ['Joe lied about the coin.']);

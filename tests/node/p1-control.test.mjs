@@ -35,11 +35,11 @@ function boot(chat, cast = [HESK, MARA]) {
 }
 const controls = m => (m?.extra?.[NPC_KEY] ?? []).filter(s => s.type === 'ws_control');
 
-test('no pick is director mode (the stub): whoMoves keeps the setting, viewpoint null', () => {
+test('no pick is director mode: whoMoves keeps the setting, viewpoint null, partyText defaults to You with no movers', () => {
     const { c } = boot([greeting()]);
     assert.equal(ctl.viewpointNow(c.chat), null);
     assert.equal(ext.whoMoves(), 'Knarfy');
-    assert.equal(ext.partyText(), 'Knarfy');
+    assert.equal(ext.partyText(), 'You');
 });
 
 test('Play as at chat start stamps a swipe-independent ws_control on the greeting itself; no message is added', async () => {
@@ -108,17 +108,17 @@ test('P2b: picking mid-chat queues a pending hop without changing viewpoint unti
     ctl.clearPendingHop('p1');
 });
 
-test('director and unknown ids are refused; the chat is untouched', async () => {
+test('unknown ids are refused while director mode is accepted at chat start', async () => {
     const { c } = boot([greeting()]);
-    for (const id of ['', null, 'nobody']) {
-        const r = await pickPlayAs(id);
-        assert.equal(r.ok, false);
-    }
-    assert.match((await pickPlayAs('')).error, /Director mode is not available yet/);
-    assert.match((await pickPlayAs(null)).error, /Director mode is not available yet/);
-    assert.match((await pickPlayAs('nobody')).error, /not in this world/);
+    const bad = await pickPlayAs('nobody');
+    assert.equal(bad.ok, false);
+    assert.match(bad.error, /not in this world/);
     assert.equal(c.chat.length, 1);
     assert.equal(controls(c.chat[0]).length, 0);
+    const dir = await pickPlayAs(ctl.DIRECTOR);
+    assert.equal(dir.ok, true);
+    assert.equal(dir.id, null);
+    assert.equal(ctl.viewpointNow(c.chat), null);
     assert.equal(ctl.pickControl(c.chat, 'mara', [{ ok: false, id: 'mara', name: 'Mara' }]).ok, false, 'a record that did not validate is not offered');
     assert.equal(ctl.pickControl([], 'mara', [MARA]).ok, false);
     const u = boot([{ is_user: true, mes: 'hello', extra: {} }]);

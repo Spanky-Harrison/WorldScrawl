@@ -94,7 +94,9 @@ const { cases } = await import('./fixtures/prompt-cases.mjs');
 const snap = JSON.parse(fs.readFileSync(new URL('fixtures/prompts.snapshot.json', import.meta.url), 'utf8'));
 ext.setPrompts(def); uiPrompts.setPrompts(def);
 
-test('default prompts give byte-identical output to the old code', () => {
+test('default prompts give byte-identical output to the old code', async () => {
+    const { configureNames } = await import('../../extension/names.mjs');
+    configureNames({ director: () => false });
     const now = cases({ ext, patches, placeform });
     assert.deepEqual(Object.keys(now).sort(), Object.keys(snap).sort());
     for (const k of Object.keys(snap)) assert.equal(now[k], snap[k], `prompt case ${k} changed`);

@@ -461,6 +461,12 @@ const ALLOW = {
     'narration.npc_unrecognised': 'a relation toward a disguised person fed at deep focus or when named; covered in p3a-disguises',
     'narration.knowledge_secret_known': 'a secret known to at least one bystander present; covered in p5-m6a-secrets',
     'npc.outfit_glossary': 'an unusual catalog material (star cloth) worn; covered in outfit-visibility',
+    // Protagonist rework P4: director mode prompts (covered in p4-director).
+    'narration.director': 'director mode narration instruction (no controlled character); covered in p4-director',
+    'narration.knowledge_director': 'director mode Who knows what block (real names, no player character); covered in p4-director',
+    'narration.npc_disguised_as': 'director mode disguised person header piece; covered in p4-director',
+    'npc.who_director': 'director mode focus disambiguation question; covered in p4-director',
+    'npc.remember_system_director': 'director mode Remember system prompt (no protagonist attitude); covered in p4-director',
 };
 // (a) sees only text outside every entry. Text inside placeholder values is R8 (c), below: since R8 the map-edit op list
 // (change.edit_types) and the pick-one option meanings are entries too, and the player's quoted message is pick.said (R6).

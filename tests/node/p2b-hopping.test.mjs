@@ -191,16 +191,16 @@ test('pending hop lifecycle: queue, replace, pick-same cancels, cancelPendingHop
     cancelPendingHop();
     assert.equal(ctl.pendingHop('p2b'), null);
 
-    // Invalid ids refused without changing pending hop
+    // Director hop is accepted; unknown id is refused without changing pending hop
     await pickPlayAs('hesk');
-    const bad1 = await pickPlayAs('');
-    assert.equal(bad1.ok, false);
-    assert.match(bad1.error, /Director mode/);
+    const dirHop = await pickPlayAs(ctl.DIRECTOR);
+    assert.equal(dirHop.ok, true);
+    assert.equal(dirHop.pending, ctl.DIRECTOR);
     const bad2 = await pickPlayAs('nobody');
     assert.equal(bad2.ok, false);
     assert.match(bad2.error, /not in this world/);
-    assert.equal(ctl.pendingHop('p2b'), 'hesk', 'failed pick keeps existing pending hop');
-    assert.ok(toasts.length >= 2);
+    assert.equal(ctl.pendingHop('p2b'), ctl.DIRECTOR, 'failed pick keeps existing pending hop');
+    assert.ok(toasts.length >= 1);
 });
 
 test('mid-chat Play-as DOM bar: renders above #send_form, shows pending banner + Cancel, hidden before first user msg or when off', async () => {
@@ -383,7 +383,6 @@ test('applyHop and hopAt edge cases: validation, no duplicate npc_stay, hop back
     ]);
     assert.equal(ctl.applyHop(c.chat, 0, 'hesk', [MARA, HESK]).ok, false, 'cannot stamp hop on greeting');
     assert.equal(ctl.applyHop(c.chat, 2, 'hesk', [MARA, HESK]).ok, false, 'cannot stamp hop on assistant reply');
-    assert.equal(ctl.applyHop(c.chat, 3, '', [MARA, HESK]).ok, false, 'director refused');
     assert.equal(ctl.applyHop(c.chat, 3, 'nobody', [MARA, HESK]).ok, false, 'unknown id refused');
     assert.equal(ctl.applyHop(c.chat, 3, 'mara', [MARA, HESK]).ok, false, 'already playing mara');
     assert.equal(ctl.hopAt(c.chat, 0), null);

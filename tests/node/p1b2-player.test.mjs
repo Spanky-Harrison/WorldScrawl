@@ -57,24 +57,16 @@ function boot(chat, cast = [HESK, MARA]) {
 const locOf = m => m?.extra?.worldscrawl_location;
 
 // ---- A story needs a pick: the interceptor runs no turn without one.
-test('no pick: the interceptor aborts the turn with a toast naming Play as; nothing is stamped and no model is called', async () => {
-    const c = boot([greeting(), { is_user: true, mes: 'I [move] out', swipe_id: 0, extra: {} }]);
-    const before = JSON.stringify(c.chat);
+test('P4: no pick is director mode; interceptor runs normally and labels user lines Director', async () => {
+    const c = boot([greeting(), { is_user: true, mes: 'The room is quiet.', swipe_id: 0, extra: { worldscrawl_intent_checked: true } }]);
+    c.generateRaw = async () => '{}';
+    const copy = structuredClone(c.chat);
     const aborts = [];
-    await globalThis.worldscrawlInterceptor(structuredClone(c.chat), 0, v => aborts.push(v), 'normal'); // the prompt's copy
-    assert.deepEqual(aborts, [true], 'the generation is stopped');
-    assert.deepEqual(toasts, [['warning', 'WorldScrawl: Pick who you play (Play as, under the greeting) before the story starts.']]);
-    assert.equal(JSON.stringify(c.chat), before, 'no move, no stamp, no notice');
-});
-
-test('no pick in a world with no cast: the toast says to add a cast character first', async () => {
-    const c = boot([greeting(), { is_user: true, mes: 'I look around.', swipe_id: 0, extra: {} }], []);
-    const aborts = [];
-    await globalThis.worldscrawlInterceptor(structuredClone(c.chat), 0, v => aborts.push(v), 'normal');
-    assert.deepEqual(aborts, [true]);
-    assert.deepEqual(toasts, [['warning', 'WorldScrawl: This world has no cast characters to play yet. Add one to the cast, then pick who you play.']]);
-    assert.equal(ctl.noPickReason(c.chat, [HESK]), 'Pick who you play (Play as, under the greeting) before the story starts.');
-    assert.equal(ctl.noPickReason([{ extra: { [NPC_KEY]: [pickStamp('hesk')] } }], []), '', 'a pick: no reason');
+    await globalThis.worldscrawlInterceptor(copy, 0, v => aborts.push(v), 'normal');
+    assert.equal(aborts.includes(true), false, 'director turn runs without abort');
+    assert.equal(copy[1].name, 'Director', 'narrator copy labels director user line');
+    assert.equal(ctl.noPickReason(c.chat, [HESK]), '');
+    assert.equal(ctl.noPickReason(c.chat, []), '');
 });
 
 test('with a pick the interceptor does not refuse the turn', async () => {
@@ -112,17 +104,17 @@ test('changing the pick before the story starts moves the greeting\'s position (
     assert.equal(NPC.stampSummary({ type: 'ws_control', control: 'mara' }, '', { personName: id => ctl.castName([HESK, MARA], id) }), 'Playing as Mara Quill');
 });
 
-test('a chat with lines but no pick yet can still take one (not a hop); once picked, mid-chat pick queues a pending hop', async () => {
+test('P4: once a user line exists (even in director mode), mid-chat pick queues a pending hop', async () => {
     const c = boot([greeting({ worldscrawl_location: { hesk: TAVERN } }), { is_user: true, mes: 'hello', swipe_id: 0, extra: {} }]);
-    assert.equal(ctl.canPick(c.chat), true);
+    assert.equal(ctl.canPick(c.chat), false);
+    assert.equal(ctl.canHop(c.chat), true);
     const r = await pickPlayAs('hesk');
     assert.equal(r.ok, true, JSON.stringify(r));
-    assert.equal(ctl.viewpointNow(c.chat), 'hesk');
-    assert.equal(ctl.canPick(c.chat), false);
+    assert.equal(r.pending, 'hesk');
+    assert.equal(ctl.viewpointNow(c.chat), null, 'pending hop from director does not change viewpoint yet');
     const again = await pickPlayAs('mara');
     assert.equal(again.ok, true);
     assert.equal(again.pending, 'mara');
-    assert.equal(ctl.viewpointNow(c.chat), 'hesk', 'pending hop does not change viewpoint yet');
     assert.deepEqual(locOf(c.chat[0]), { hesk: TAVERN }, 'a pending hop moves nothing on message 0');
     ctl.clearPendingHop(null);
     assert.equal(ctl.canPick([]), false);

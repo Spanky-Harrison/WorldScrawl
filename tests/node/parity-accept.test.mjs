@@ -1150,14 +1150,15 @@ test('the tracker is told who is not known by name; its name item for someone no
     assert.match(tp, /\{\{memory_rules\}\}/);
     assert.match(promptText('npc.memory_rules'), /Always write people by their real name in memories, never "the stranger" and never a bracketed handle/);
     assert.doesNotMatch(tp, /real name/i);
-    c.chat = [msg([])];
+    const pcPick = () => ({ v: 2, type: 'ws_control', control: 'pc', swipe: null });
+    c.chat = [msg([pcPick()])];
     assert.equal(knows(npcAt(c.chat, 0, [LANDLADY], 'hesk')).known, false);
     // She is not in the scene and nobody said her name in dialogue: the portal refuses the learn (names.test.mjs has the rest).
     await applyTrackerResult(0, readTrackerAnswer('{"people": [{"id": "hesk", "action": "name", "name": "Hesk"}]}'));
     assert.equal((c.chat[0].extra[NPC_KEY] ?? []).some(s => s.type === 'npc_name'), false);
     assert.equal(knows(npcAt(c.chat, 0, [LANDLADY], 'hesk')).known, false);
     // By the shown name with no name heard: still nothing.
-    c.chat = [msg([])];
+    c.chat = [msg([pcPick()])];
     await applyTrackerResult(0, readTrackerAnswer('{"people": [{"id": "the landlady", "action": "name"}]}'));
     assert.equal(knows(npcAt(c.chat, 0, [LANDLADY], 'hesk')).known, false);
 });
@@ -1301,6 +1302,7 @@ test('a tracker wait {until: "17:15"} kept on its card also lands on 17:15', asy
 test('a person expiry crossed by a wait: the wait summary names her, one engine notice, the narrator note, the tracker is told, and a no-op proposal drops itself', async () => {
     const { c, prompts, facts } = bootAt('16:20');
     await gnollFor1h(c, prompts);
+    c.chat[0].extra[NPC_KEY] = [...(c.chat[0].extra[NPC_KEY] ?? []), { v: 2, type: 'ws_control', control: 'pc', swipe: null }];
     const user = userMsg('I [wait] 2h');
     c.chat.push(user);
     await bracketIntent(user, parseBracket(user.mes));
@@ -1343,7 +1345,7 @@ test('a person expiry crossed by a wait: the wait summary names her, one engine 
     await onStorySwipe(at);
     const trackerPrompt = prompts.tracker?.[0];
     assert.match(trackerPrompt, /Already done by the game \(not new changes; do not report them\):\nThe landlady \[p[0-9a-z]+\]: The temporary change "turned into a gnoll" on the landlady ran out; the game already changed them back\. The appearance listed above is the result\./);
-    assert.doesNotMatch(trackerPrompt.split('\n\nPlayer:')[0], /Hesk|\[hesk\]/, 'the engine part; the story is the story');
+    assert.doesNotMatch(trackerPrompt.split('\n\nDirector:')[0], /Hesk|\[hesk\]/, 'the engine part; the story is the story');
     assert.equal(prompts.filter(p => /turned back into a woman \[body\]/.test(p)).length, 0, 'deleted: no fields-ask [body] prompt');
     assert.ok(prompts.some(p => /full-scope rewrite/.test(p)), 'the heavy leftover is a full rewrite');
     assert.match(trackerPrompt, /anything under "Already done by the game" has already been applied \(the appearance listed above is the result\)/);
@@ -1528,6 +1530,7 @@ test('a kept temporary change: Edit → Approve edited saves the typed for-now t
 test('re-timing a kept wait rechecks person expiries too; a tracker fact with a duration is dropped, so nothing about it runs out', async () => {
     const { c, prompts } = bootAt('16:20');
     await gnollFor1h(c, prompts);
+    c.chat[0].extra[NPC_KEY] = [...(c.chat[0].extra[NPC_KEY] ?? []), { v: 2, type: 'ws_control', control: 'pc', swipe: null }];
     await applyTrackerResult(0, readTrackerAnswer('{"people": [{"id": "hesk", "action": "fact", "text": "has a split lip", "lasts": "90 minutes"}]}'));
     assert.equal((c.chat[0].extra[NPC_KEY] ?? []).some(x => x.type === 'npc_fact'), false, 'no fact stamp');
     assert.ok(Object.values(c.chat[0].extra.worldscrawl_calls ?? {}).flat().some(n => n.kind === 'tracker fact' && n.status === 'skipped' && n.reason === 'a fact has no end: dropped (has a split lip, 90 minutes)'));
