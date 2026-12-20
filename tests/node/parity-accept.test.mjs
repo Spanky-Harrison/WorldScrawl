@@ -1148,7 +1148,7 @@ test('the tracker is told who is not known by name; its name item for someone no
     assert.match(tp, /"action": "name"[^\n]*when someone listed has their name said aloud in this exchange/);
     assert.match(tp, /id is the handle in \[brackets\] after their name/);
     assert.match(tp, /\{\{memory_rules\}\}/);
-    assert.match(promptText('npc.memory_rules'), /Call people by the names the story or this prompt gives them, never "the stranger" and never a bracketed handle/);
+    assert.match(promptText('npc.memory_rules'), /Always write people by their real name in memories, never "the stranger" and never a bracketed handle/);
     assert.doesNotMatch(tp, /real name/i);
     c.chat = [msg([])];
     assert.equal(knows(npcAt(c.chat, 0, [LANDLADY], 'hesk')).known, false);
