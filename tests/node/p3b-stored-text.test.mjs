@@ -19,6 +19,9 @@ import { callNotes } from '../../extension/calllog.mjs';
 import { rememberWorlds, loadCalendar } from '../../extension/clock.mjs';
 import { render as P } from '../../extension/shared.mjs';
 import { setSelf, formWarnings, formProblems, unconfirmedKey } from '../../plugin/ui/castdata.mjs';
+import { makeDoc } from './fakedom.mjs';
+import { renderPatchCards } from '../../extension/waits.mjs';
+// x '../../extension/cardacts.mjs';
 
 await loadCalendar();
 
@@ -155,6 +158,12 @@ test('P3b isDistinctiveUnknownAs & storeCheck: distinctive unknownAs and figure 
         const r7 = N.storeCheck('Hesk and Red Hesk run the tavern.', folded);
         assert.equal(r7.text, 'Hesk and Red Hesk run the tavern.');
         assert.equal(r7.flagged, false);
+
+        // 5b. appearance.disguise alone (no figureOf wiring) still flags without rewriting
+        const r5b = N.storeCheck('Saw the grey pilgrim by the gate.', [{ id: 'x', name: 'Xan', appearance: { disguise: 'a grey pilgrim' } }], { figureOf: () => null });
+        assert.equal(r5b.text, 'Saw the grey pilgrim by the gate.');
+        assert.equal(r5b.flagged, true);
+        assert.equal(r5b.warnings[0].kind, 'figure');
 
         // 6. resolveHandles: false keeps even [h] verbatim (for user edits)
         const r8 = N.storeCheck(`Met [${hHesk}] and the bald smith.`, folded, { resolveHandles: false });
@@ -381,5 +390,196 @@ test('P3b Cast editor: formWarnings flags distinctive unknownAs & figure labels 
         assert.equal(fact.text, 'Fears the bald smith.'); // never rewritten
         assert.ok(fact.storeWarn?.length >= 1);
         assert.ok(callNotes(c.chat[ri]).some(n => n.kind === 'store check' && n.status === 'warn'));
+    });
+});
+
+// ---- Coverage for the remaining P3b output / card / wiring paths (unit-mutant follow-ups).
+const flush = (ms = 40) => new Promise(r => setTimeout(r, ms));
+function drawAll(c) { const doc = makeDoc(c.chat.map((_, i) => i)); globalThis.document = doc; renderPatchCards(); return doc; }
+const byText = (root, t) => root.querySelectorAll('.worldscrawl_card_btn').find(b => b.textContent === t);
+
+test('P3b output paths: narratorView inspector memories and the engaged "Remembers" line render [id|disguised], never raw', async () => {
+    await withCast({ heskDisguise: 'a bulky shrouded figure', maraKnowsHesk: true, maraSeesHesk: true, brynSeesHesk: false }, async ({ c }) => {
+        const ui = user(c, 'Bryn watches closely.');
+        const ri = reply(c, 'The shrouded figure hands Bryn a sealed letter.');
+        await applyTrackerResult(ri, readTrackerAnswer(JSON.stringify({ place: null, people: [{ id: N.handleOf('bryn'), action: 'memory', text: 'Hesk handed Bryn a sealed letter.' }], wait: null })));
+        const mems = (c.chat[ri].extra[NPC.NPC_KEY] ?? []).filter(s => s.type === 'npc_memory');
+        assert.equal(mems[0].note, '[hesk|disguised] handed Bryn a sealed letter.');
+
+        // Engaged "Remembers:" line on Bryn's present entry while someone else (Mara) is the focus
+        const env = scene.npcEnv(c.chat, { address: TAVERN });
+        const present = NPC.presentAt(c.chat, ri, scene.castPack().npcs, env);
+        const everyone = [...NPC.framesOf(c.chat, ri, scene.castPack().npcs).at(-1).values()];
+        const tiers = { bryn: { tier: 'engaged' }, mara: { tier: 'engaged' }, hesk: { tier: 'engaged' } };
+        const slices = NPC.npcSlices(present, { id: 'mara', depth: 'focused' }, { tiers, pc: 'Mara', people: everyone, viewer: 'mara' });
+        assert.match(slices.npcs_present, /Remembers: A bulky shrouded figure handed Bryn a sealed letter/);
+        assert.doesNotMatch(slices.npcs_present, /\|disguised\]/);
+
+        // Narrator preview inspector: the next reply's user line focuses Bryn deeply
+        user(c, 'I look at Bryn.', { worldscrawl_focus: { id: 'bryn', depth: 'focused' } });
+        const rNext = reply(c, 'Bryn nods.');
+        const view = NPC.narratorView(c.chat, rNext, scene.castPack().npcs, env);
+        const brynRow = view.listed.find(x => x.id === 'bryn');
+        assert.ok(brynRow, JSON.stringify(view.listed));
+        assert.ok(brynRow.memories.length >= 1, JSON.stringify(brynRow));
+        assert.ok(brynRow.memories.some(m => m.includes('A bulky shrouded figure handed Bryn a sealed letter')), JSON.stringify(brynRow.memories));
+        assert.ok(brynRow.memories.every(m => !m.includes('|disguised]')));
+    });
+});
+
+test('P3b cards: pending fact and kept memory cards show the store-check ⚠ in the title and the warning text', async () => {
+    await withCast({ heskDisguise: 'a bulky shrouded figure' }, async ({ c }) => {
+        globalThis.toastr = { info() {}, success() {}, warning() {}, error() {} };
+        user(c, 'Bryn watches closely.');
+        const ri = reply(c, 'Bryn frowns.');
+        const hBryn = N.handleOf('bryn');
+        await applyTrackerResult(ri, readTrackerAnswer(JSON.stringify({ place: null, people: [
+            { id: hBryn, action: 'fact', text: 'Suspects the bald smith of smuggling.' },
+            { id: hBryn, action: 'memory', text: 'Saw the bald smith near the cellar.' },
+            { id: hBryn, action: 'fact', text: 'Works alongside the guard at the gate.' },
+        ], wait: null })));
+        const doc = drawAll(c);
+        const cards = [...doc.querySelectorAll('.worldscrawl_card_fact')].map(e => e.textContent);
+        const all = cards.join(' | ');
+        const fact = cards.find(t => t.includes('Suspects the bald smith of smuggling.'));
+        assert.ok(fact, all);
+        assert.match(fact, /Lasting change for Bryn: Suspects the bald smith of smuggling\. ⚠/);
+        const mem = cards.find(t => t.includes('Saw the bald smith near the cellar.'));
+        assert.ok(mem, all);
+        assert.match(mem, /⚠/);
+        const plain = cards.find(t => t.includes('Works alongside the guard at the gate.'));
+        assert.ok(plain, all);
+        assert.doesNotMatch(plain, /⚠/);
+        const warnEls = [...doc.querySelectorAll('.worldscrawl_store_warn')].map(e => e.textContent);
+        assert.ok(warnEls.length >= 2, JSON.stringify(warnEls) + ' :: ' + all);
+        assert.ok(warnEls.every(t => /bald smith/.test(t) && t.startsWith('⚠')), JSON.stringify(warnEls));
+    });
+});
+
+test('P3b storeCheck: place names are left alone, short labels and labels equal to a real name are not flagged, each label source flags', async () => {
+    await withCast({ heskDisguise: 'a bulky shrouded figure' }, async ({ c }) => {
+        const folded = [...NPC.framesOf(c.chat, 0, scene.castPack().npcs).at(-1).values()];
+        // Place names: a label that is part of a map place name (\"Bald Smith Lane\") is not flagged there ...
+        N.configureNames({ places: () => ['Bald Smith Lane', 'Common Room'] });
+        try {
+            const rp = N.storeCheck('Waited on Bald Smith Lane for Mara.', folded);
+            assert.equal(rp.warnings.length, 0, JSON.stringify(rp.warnings));
+            assert.equal(N.storeCheck('Waited for the bald smith.', folded).flagged, true, 'outside the place name the label is flagged');
+            // ... and a real name inside a place name is not turned into a marker on write.
+            N.configureNames({ places: () => ["Hesk's Room", 'Common Room'] });
+            const bryn = folded.find(p => p.id === 'bryn');
+            assert.equal(N.markDisguisedMemory("Bryn saw Hesk in Hesk's Room.", bryn, folded), "Bryn saw [hesk|disguised] in Hesk's Room.");
+        } finally {
+            await scene.refreshLivePlaces();
+            N.configureNames({ places: () => scene.castPack()?.names ?? [] });
+        }
+
+        // Labels shorter than 3 characters are never flagged
+        const rs = N.storeCheck('Saw Bo run.', [{ id: 'bo', name: 'Boren', appearance: { disguise: 'Bo' } }], { figureOf: () => null });
+        assert.equal(rs.flagged, false);
+        // A label identical to the person's own real name or alias is not flagged
+        const rn = N.storeCheck('Hesk poured ale.', [{ id: 'h2', name: 'Hesk', appearance: { disguise: 'Hesk' } }], { figureOf: () => null });
+        assert.equal(rn.flagged, false);
+
+        // Each label source alone: top-level disguise, figureLabel, and the live figure label
+        const d1 = N.storeCheck('Saw the grey pilgrim.', [{ id: 'x', name: 'Xan', disguise: 'a grey pilgrim' }], { figureOf: () => null });
+        assert.equal(d1.flagged, true);
+        const d2 = N.storeCheck('Saw the hooded monk.', [{ id: 'y', name: 'Yara', figureLabel: 'a hooded monk' }], { figureOf: () => null });
+        assert.equal(d2.flagged, true);
+        const d3 = N.storeCheck('Saw the veiled nun.', [{ id: 'z', name: 'Zed' }], { figureOf: () => ({ label: 'a veiled nun' }) });
+        assert.equal(d3.flagged, true);
+
+        // "Alias [h]": the handle is dropped, the alias stays
+        const hHesk = N.handleOf('hesk');
+        const ra = N.storeCheck(`Red Hesk [${hHesk}] paid the tab.`, folded);
+        assert.equal(ra.text, 'Red Hesk paid the tab.');
+        // an alias that does not end in the real name: "Redfang [h]" keeps the alias and drops the handle
+        const rf = N.storeCheck(`Redfang [${hHesk}] paid the tab.`, [...folded.filter(p => p.id !== 'hesk'), { ...folded.find(p => p.id === 'hesk'), aliases: ['Red Hesk', 'Redfang'] }]);
+        assert.equal(rf.text, 'Redfang paid the tab.');
+    });
+});
+
+test('P3b [id|disguised]: existing markers survive a re-mark, in-view witnessing counts as seen through, viewer false gives the real name', async () => {
+    await withCast({ heskDisguise: 'a bulky shrouded figure', maraKnowsHesk: true, maraSeesHesk: true, brynSeesHesk: false }, async ({ c }) => {
+        const folded = [...NPC.framesOf(c.chat, 0, scene.castPack().npcs).at(-1).values()];
+        const bryn = folded.find(p => p.id === 'bryn');
+        const again = N.markDisguisedMemory('[hesk|disguised] waved at Bryn. Hesk left.', bryn, folded);
+        assert.equal(again, '[hesk|disguised] waved at Bryn. [hesk|disguised] left.');
+        // a marker whose id equals that person's name in the same case is kept whole on a re-mark
+        const pip = { id: 'pip', name: 'pip', appearance: { disguise: 'a small shadow' }, relations: {} };
+        assert.equal(N.markDisguisedMemory('[pip|disguised] waved at Bryn. pip left.', bryn, [...folded, pip]), '[pip|disguised] waved at Bryn. [pip|disguised] left.');
+
+        // Holder Bryn saw through Hesk, but viewer Mara does not know Hesk's name: viewer false -> real name
+        const brynSees = { ...bryn, relations: { ...bryn.relations, hesk: { ...bryn.relations.hesk, sees: { value: true, at: 1, by: 'unmask' } } } };
+        const maraNo = folded.map(p => (p.id === 'bryn' ? brynSees : p.id === 'mara' ? { ...p, relations: { ...p.relations, hesk: { ...p.relations.hesk, knows: { state: 'met' }, sees: { value: false } } } } : p));
+        const asMara = N.renderDisguisedMemory('[hesk|disguised] left.', brynSees, maraNo, { viewer: 'mara' });
+        const asReal = N.renderDisguisedMemory('[hesk|disguised] left.', brynSees, maraNo, { viewer: false });
+        assert.equal(asReal, 'Hesk left.');
+        assert.notEqual(asMara, asReal, 'Mara does not know the name, so her label differs from the real name');
+    });
+
+    // Full concealment witnessed in view by the holder: no marker on write, and an old marker renders as the viewer's label
+    await withCast({ heskDisguise: '', maraKnowsHesk: true, maraSeesHesk: false, brynSeesHesk: false }, async ({ c }) => {
+        const i = reply(c, 'Hesk pulls on a black full veil robe and blindfold.');
+        for (const item of ['black full veil robe', 'blindfold']) {
+            await applyTrackerResult(i, readTrackerAnswer(JSON.stringify({ place: null, people: [{ id: N.handleOf('hesk'), action: 'outfit', op: 'add', item }], wait: null })));
+            const s = (c.chat[i].extra[NPC.NPC_KEY] ?? []).find(x => x.type === 'npc_appearance' && x.candidate && !x.committed);
+            assert.ok(s, 'review proposal created for ' + item);
+            assert.equal(scene.decideNpc(c.chat, s.identity, s.decisionRev, 'approve', { token: s.candidate.token, elapsed: scene.npcClock(c.chat, i).elapsed }).ok, true);
+        }
+        const folded = [...NPC.framesOf(c.chat, i, scene.castPack().npcs).at(-1).values()];
+        const mara = folded.find(p => p.id === 'mara');
+        assert.equal(N.isFigureMasked(folded.find(p => p.id === 'hesk'), 'mara', folded), false, 'Mara witnessed the veil');
+        assert.equal(N.markDisguisedMemory('Hesk pulled on the veil.', mara, folded), 'Hesk pulled on the veil.');
+        const rendered = N.renderDisguisedMemory('[hesk|disguised] pulled on the veil.', mara, folded, { viewer: 'mara' });
+        assert.match(rendered, /^Hesk/);
+    });
+});
+
+test('P3b Remember real model path: offerRemember + prefetch checks the parsed card (⚠ unconfirmed + Activity log); Approve edited through the card passes its store warnings on', async () => {
+    await withCast({ heskDisguise: 'a bulky shrouded figure', maraKnowsHesk: true, maraSeesHesk: true }, async ({ c }) => {
+        globalThis.toastr = { info() {}, success() {}, warning() {}, error() {} };
+        const answer = { name: 'Orin', pronouns: 'he', identity: { role: 'helper of the bald smith', gist: 'A quiet cellar hand.' }, personality: { manner: 'Quiet.', speech: 'Low.', wants: 'Keep his job' },
+            appearance: { gist: 'thin man', notes: 'Thin.' }, outfit: { note: 'A stained apron.' }, attitude: { value: 'friendly', reason: 'You tipped him.' }, facts: ['Works in the cellar'], memory: ['Met Mara at the bar.'], unconfirmed: [] };
+        c.generateRaw = async args => (/Remember this person/.test(String(args?.prompt ?? '')) ? JSON.stringify(answer) : '{}');
+        const ri = reply(c, 'Orin nods and wipes his hands.');
+        assert.equal((await scene.offerRemember(c.chat[ri], 'Orin')).ok, true);
+        drawAll(c); // drawing the card starts the Remember call
+        await flush(150);
+        const card = c.chat[ri].extra[scene.REMEMBER_KEY];
+        assert.ok(card.proposal?.got, JSON.stringify(card));
+        assert.ok(card.proposal.got.unconfirmed.includes('identity.role'), JSON.stringify(card.proposal.got.unconfirmed));
+        assert.ok(callNotes(c.chat[ri]).some(n => n.kind === 'store check' && /Remember Orin/.test(n.reason)), JSON.stringify(callNotes(c.chat[ri])));
+
+        // Approve edited on the drawn card, typing a memory that names a label
+        const doc = drawAll(c);
+        const remEl = () => doc.querySelector('.worldscrawl_remembercard');
+        let el = remEl();
+        assert.ok(el, 'remember card drawn');
+        byText(el, 'Edit').click();
+        await flush(20);
+        const memBox = remEl().querySelector('.worldscrawl_remember_memory');
+        assert.ok(memBox, 'memory box');
+        memBox.value = 'Saw the bald smith at dawn.'; memBox.dispatchEvent({ type: 'input' });
+        const before = callNotes(c.chat[ri]).filter(n => n.kind === 'store check').length;
+        byText(remEl(), 'Approve edited').click();
+        await flush(120);
+        const after = callNotes(c.chat[ri]).filter(n => n.kind === 'store check');
+        assert.ok((c.chat[ri].extra[NPC.NPC_KEY] ?? []).some(s => s.type === 'npc_create'), 'remembered');
+        assert.ok(after.length > before, 'Approve edited logs its store-check warning: ' + JSON.stringify(after));
+        const kept = (c.chat[ri].extra[NPC.NPC_KEY] ?? []).filter(s => s.type === 'npc_memory');
+        assert.ok(kept.some(s => s.note === 'Saw the bald smith at dawn.'), JSON.stringify(kept));
+    });
+});
+
+test('P3b Cast editor data: mapNpcs carries the live figure label, and formWarnings flags role and gist labels', async () => {
+    await withCast({ heskDisguise: 'a bulky shrouded figure' }, async ({ c }) => {
+        reply(c, 'Evening.');
+        const row = scene.mapNpcs(c.chat, { address: TAVERN }).find(n => n.id === 'hesk');
+        assert.ok(row, 'hesk row');
+        assert.match(row.figureLabel, /bulky shrouded figure/);
+        const people = [{ id: 'hesk', name: 'Hesk', aliases: ['Red Hesk'], unknownAs: 'the bald smith', disguise: 'a bulky shrouded figure', figureLabel: 'a bulky shrouded figure' }];
+        const w = formWarnings({ id: 'orin', name: 'Orin', role: 'helper of the bald smith', gist: 'Quiet.', facts: [], memory: [], secrets: [], relations: [] }, { people });
+        assert.match(w['role.warn'] ?? '', /⚠.*bald smith/);
     });
 });
