@@ -583,3 +583,118 @@ test('P3b Cast editor data: mapNpcs carries the live figure label, and formWarni
         assert.match(w['role.warn'] ?? '', /⚠.*bald smith/);
     });
 });
+
+// ---- P3b R1: card edits refresh storeWarn / [id|disguised]; Cast editor role/gist skip the character's own unknownAs.
+const noteEl = (doc, re) => [...doc.querySelectorAll('.worldscrawl_card_fact')].find(e => re.test(e.textContent));
+async function editNote(c, re, typed) {
+    let doc = drawAll(c);
+    const el0 = noteEl(doc, re);
+    assert.ok(el0, 'card ' + re);
+    byText(el0, 'Edit').click();
+    await flush(20);
+    doc = drawAll(c) && doc;
+    const el = noteEl(doc, re);
+    const box = el.querySelector('.worldscrawl_note_text');
+    assert.ok(box, 'note box');
+    box.value = typed; box.dispatchEvent({ type: 'input' });
+    byText(el, 'Approve edited').click();
+    await flush(60);
+    return doc;
+}
+const storeNotes = (m) => callNotes(m).filter(n => n.kind === 'store check');
+
+test('P3b R1 card edits: editing a ⚠ npc_fact card (Approve edited on a pending one, Save on a kept one) clears storeWarn when fixed and updates it when still flagged', async () => {
+    await withCast({ heskDisguise: 'a bulky shrouded figure' }, async ({ c }) => {
+        globalThis.toastr = { info() {}, success() {}, warning() {}, error() {} };
+        user(c, 'Bryn watches closely.');
+        const ri = reply(c, 'Bryn frowns.');
+        const hBryn = N.handleOf('bryn');
+        await applyTrackerResult(ri, readTrackerAnswer(JSON.stringify({ place: null, people: [
+            { id: hBryn, action: 'fact', text: 'Suspects the bald smith of smuggling.' },
+            { id: hBryn, action: 'fact', text: 'Fears the bald smith.' },
+        ], wait: null })));
+        const facts = () => (c.chat[ri].extra[NPC.NPC_KEY] ?? []).filter(s => s.type === 'npc_fact');
+        const [pend, kept] = facts();
+        assert.ok(pend.pending && pend.storeWarn?.length >= 1 && kept.storeWarn?.length >= 1);
+        // Kept fact first (Save): fix the label -> storeWarn cleared, no new warning logged.
+        delete kept.pending;
+        let n0 = storeNotes(c.chat[ri]).length;
+        await editNote(c, /Fears the bald smith\./, 'Fears Hesk.');
+        assert.equal(kept.text, 'Fears Hesk.');
+        assert.equal(kept.storeWarn, undefined, 'kept fact fixed: ' + JSON.stringify(kept));
+        assert.equal(storeNotes(c.chat[ri]).length, n0, 'clearing logs nothing new');
+        // Pending fact (Approve edited): still flagged with a different label -> storeWarn updated and logged.
+        await editNote(c, /Suspects the bald smith of smuggling\./, 'Suspects a bulky shrouded figure of smuggling.');
+        assert.equal(pend.text, 'Suspects a bulky shrouded figure of smuggling.');
+        assert.equal(pend.pending, undefined);
+        assert.ok(pend.storeWarn?.length >= 1, 'still flagged');
+        assert.match(pend.storeWarn.join(' '), /bulky shrouded figure/);
+        assert.doesNotMatch(pend.storeWarn.join(' '), /bald smith/);
+        assert.ok(storeNotes(c.chat[ri]).length > n0, 'changed warning logged');
+        // Pending fact fixed through Approve edited clears.
+        scene.addNpcStamp(c.chat[ri], { ...structuredClone(pend), text: 'Owes the bald smith coin.', pending: true, storeWarn: pend.storeWarn, decisionRev: 1 });
+        const third = facts().find(s => s.text === 'Owes the bald smith coin.');
+        await editNote(c, /Owes the bald smith coin\./, 'Owes Hesk coin.');
+        assert.equal(third.text, 'Owes Hesk coin.');
+        assert.equal(third.pending, undefined);
+        assert.equal(third.storeWarn, undefined, 'pending fact fixed: ' + JSON.stringify(third));
+        const doc = drawAll(c);
+        assert.doesNotMatch(noteEl(doc, /Owes Hesk coin\./).textContent, /⚠/);
+        assert.doesNotMatch(noteEl(doc, /Fears Hesk\./).textContent, /⚠/);
+        assert.match(noteEl(doc, /bulky shrouded figure of smuggling/).textContent, /⚠/);
+    });
+});
+
+test('P3b R1 card edits: editing an npc_memory card clears storeWarn and re-runs markDisguisedMemory ([hesk|disguised] when the holder has not seen through)', async () => {
+    await withCast({ heskDisguise: 'a bulky shrouded figure', maraKnowsHesk: true, maraSeesHesk: true, brynSeesHesk: false }, async ({ c }) => {
+        globalThis.toastr = { info() {}, success() {}, warning() {}, error() {} };
+        user(c, 'Bryn watches closely.');
+        const ri = reply(c, 'Bryn frowns.');
+        const hBryn = N.handleOf('bryn');
+        await applyTrackerResult(ri, readTrackerAnswer(JSON.stringify({ place: null, people: [
+            { id: hBryn, action: 'memory', text: 'Saw the bald smith near the cellar.' },
+            { id: hBryn, action: 'memory', text: 'Saw the hooded figure near the well.' },
+        ], wait: null })));
+        const mems = (c.chat[ri].extra[NPC.NPC_KEY] ?? []).filter(s => s.type === 'npc_memory');
+        const [flagged, plain] = mems;
+        assert.ok(flagged.storeWarn?.length >= 1);
+        await editNote(c, /Saw the bald smith near the cellar\./, 'Saw Hesk near the cellar.');
+        assert.equal(flagged.storeWarn, undefined, 'memory fixed: ' + JSON.stringify(flagged));
+        assert.equal(flagged.note, 'Saw [hesk|disguised] near the cellar.', 'edited memory re-marked for Bryn: ' + flagged.note);
+        // Still flagged after an edit: warning stays (updated), label kept verbatim.
+        await editNote(c, /Saw the hooded figure near the well\./, 'Saw the bald smith near the well.');
+        assert.equal(plain.note, 'Saw the bald smith near the well.');
+        assert.ok(plain.storeWarn?.length >= 1);
+        assert.match(plain.storeWarn.join(' '), /bald smith/);
+    });
+    await withCast({ heskDisguise: 'a bulky shrouded figure', maraKnowsHesk: true, maraSeesHesk: true, brynSeesHesk: true }, async ({ c }) => {
+        globalThis.toastr = { info() {}, success() {}, warning() {}, error() {} };
+        user(c, 'Bryn watches closely.');
+        const ri = reply(c, 'Bryn frowns.');
+        const hBryn = N.handleOf('bryn');
+        await applyTrackerResult(ri, readTrackerAnswer(JSON.stringify({ place: null, people: [
+            { id: hBryn, action: 'memory', text: 'Saw the bald smith near the cellar.' },
+        ], wait: null })));
+        const m = (c.chat[ri].extra[NPC.NPC_KEY] ?? []).find(s => s.type === 'npc_memory');
+        await editNote(c, /Saw the bald smith near the cellar\./, 'Saw Hesk near the cellar.');
+        assert.equal(m.note, 'Saw Hesk near the cellar.', 'holder saw through: no marker');
+        assert.equal(m.storeWarn, undefined);
+    });
+});
+
+test('P3b R1 Cast editor: formWarnings does not self-warn on a character\'s own role/gist with a 2+ word unknownAs, but still warns about other characters\' labels', async () => {
+    const people = [
+        { id: 'hesk', name: 'Hesk', aliases: ['Red Hesk'], unknownAs: 'the bald smith', disguise: 'a bulky shrouded figure', figureLabel: 'a bulky shrouded figure' },
+        { id: 'orin', name: 'Orin', aliases: [], unknownAs: 'the quiet cellar hand', disguise: '', figureLabel: '' },
+    ];
+    const self = formWarnings({ id: 'hesk', name: 'Hesk', role: 'the bald smith of Riverton', gist: 'Everyone calls the bald smith stubborn.', wants: '', reason: '', facts: [], memory: [], secrets: [], relations: [] }, { people });
+    assert.equal(self['role.warn'], undefined, JSON.stringify(self));
+    assert.equal(self['gist.warn'], undefined, JSON.stringify(self));
+    const other = formWarnings({ id: 'hesk', name: 'Hesk', role: 'friend of the quiet cellar hand', gist: 'Quiet.', wants: '', reason: '', facts: [], memory: [], secrets: [], relations: [] }, { people });
+    assert.match(other['role.warn'] ?? '', /⚠.*quiet cellar hand/);
+    const orin = formWarnings({ id: 'orin', name: 'Orin', role: 'helper of the bald smith', gist: 'Quiet.', wants: '', reason: '', facts: [], memory: [], secrets: [], relations: [] }, { people });
+    assert.match(orin['role.warn'] ?? '', /⚠.*bald smith/);
+    // Own memory/facts still checked as before (only role/gist skip self).
+    const mem = formWarnings({ id: 'hesk', name: 'Hesk', role: '', gist: '', wants: '', reason: '', facts: [], memory: [], secrets: [], relations: [] }, { people });
+    assert.equal(Object.keys(mem).filter(k => k.endsWith('.warn')).length, 0);
+});
