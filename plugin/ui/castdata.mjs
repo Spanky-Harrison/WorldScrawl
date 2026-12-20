@@ -1,7 +1,7 @@
 // The cast browser and editor's data side (pure, no DOM): the list (cast files plus people created in play), search and
 // filters, the editor form <-> cast record, inline validation, the in-play view's rows, and the map's NPC markers.
 // The server validates again on save (plugin/npc.mjs validateRecord); these checks are for showing problems inline.
-import { BUILDS, CAPS, GIST_FIELDS, checkStoredText, formatHeight, parseHeight, NPC_ID, REL_STATES, RESERVED_FEATURE_KEYS, SIZES, authorRecord, exportRecord, gistKeyOfTarget, isNowhere, mightTable, normName, parseHm, parseMightOption, renameGistKey, suggestGistFrom, windowsOverlap, wornWarnings } from '../shared/npc.mjs';
+import { BUILDS, CAPS, GIST_FIELDS, checkStoredText, formatHeight, parseHeight, NPC_ID, REL_STATES, RESERVED_FEATURE_KEYS, SIZES, authorRecord, exportRecord, gistKeyOfTarget, isNowhere, mightTable, normName, parseHm, parseMightOption, renameGistKey, secretKey, suggestGistFrom, windowsOverlap, wornWarnings } from '../shared/npc.mjs';
 // P1b-2: the character the player controls (V, a cast id; null outside a chat or before a pick). The fields that used to be
 // "toward the player" read and write that person's row (relations[V]). The Cast pane sets it from the map state (state.protagonist).
 let SELF = null;
@@ -278,7 +278,8 @@ export function recordFromForm(f, ctx = {}) {
         if (Object.keys(x).length) rel[s(r.who)] = x;
     }
     if (Object.keys(rel).length) out.relations = rel;
-    const secrets = (f.secrets ?? []).filter(x => s(x.text)).map(x => ({ ...(s(x.id) ? { id: s(x.id) } : {}), text: s(x.text), ...(s(x.cover) ? { cover: s(x.cover) } : {}) }));
+    // P5/M6a: every secret is saved with an id (made from its text when the row has none): an npc_reveal stamp names it.
+    const secrets = (f.secrets ?? []).filter(x => s(x.text)).map(x => ({ id: secretKey({ id: s(x.id), text: s(x.text) }), text: s(x.text), ...(s(x.cover) ? { cover: s(x.cover) } : {}) }));
     if (secrets.length) out.secrets = secrets;
     const facts = (f.facts ?? []).filter(x => s(x.text)).map(x => (x.core ? { text: s(x.text), core: true } : s(x.text)));
     if (facts.length) out.facts = facts;
@@ -335,7 +336,15 @@ export function formProblems(f, { places = null, ids = new Set(), resolve = null
     (f.marks ?? []).forEach((m, i) => { if (!s(m.text) && ((m.at ?? []).length || s(m.id) || s(m.where))) p[`marks.${i}.text`] = 'What does the mark look like?'; });
     (f.worn ?? []).forEach((r, i) => { if (!s(r.garment) && !s(r.text) && ['color', 'material', 'note'].some(k => s(r[k]))) p[`worn.${i}.garment`] = 'Name the garment.'; });
     (f.carried ?? []).forEach((r, i) => { if (!s(r.garment) && !s(r.text) && s(r.where)) p[`carried.${i}.text`] = 'What do they carry?'; });
-    (f.secrets ?? []).forEach((x, i) => { if (s(x.cover) && !s(x.text)) p[`secrets.${i}.text`] = 'What is the secret?'; });
+    const seenSecretKeys = new Set();
+    (f.secrets ?? []).forEach((x, i) => {
+        if (s(x.cover) && !s(x.text)) p[`secrets.${i}.text`] = 'What is the secret?';
+        if (s(x.text)) {
+            const k = secretKey({ id: s(x.id), text: s(x.text) });
+            if (seenSecretKeys.has(k)) p[`secrets.${i}.text`] = `Two secrets share the id "${k}" — give one of them an id.`;
+            else seenSecretKeys.add(k);
+        }
+    });
     (f.relations ?? []).forEach((r, i) => {
         if ((s(r.attitude) || s(r.reason) || s(r.bond) || s(r.knows)) && !s(r.who)) p[`relations.${i}.who`] = 'Who is this about?';
         if (s(r.attitude) && !DISPOSITIONS.includes(s(r.attitude))) p[`relations.${i}.attitude`] = `One of ${DISPOSITIONS.join(', ')}.`;
@@ -794,6 +803,11 @@ function overlayPlay(f, play, { rows = true, selfPlay = null } = {}) {
         f.selfSees = !!selfPlay.relations?.[play.id]?.sees?.value;
     }
     if (!rows) return f;
+    // P5/M6a: who knows each secret in this chat (from npc_reveal stamps; the file never stores it).
+    for (const row of f.secrets ?? []) {
+        const match = (play?.secrets ?? []).find(x => secretKey(x) === secretKey(row));
+        row.knownBy = match?.knownBy ? Object.keys(match.knownBy).sort() : [];
+    }
     for (const [who, r] of Object.entries(play?.relations ?? {})) {
         if (who === SELF || !r || typeof r !== 'object') continue;
         const att = s(r.attitude) === JUST_MET.value && s(r.reason) === JUST_MET.reason ? '' : s(r.attitude);
@@ -859,7 +873,25 @@ export function chatStamps(playOrSeed, f, ctx = {}) {
     const added = (now, was) => texts(now).filter(x => !texts(was).includes(x));
     const removed = (now, was) => texts(was).filter(x => !texts(now).includes(x));
     for (const t of added(f.facts, base.facts)) stamps.push({ type: 'npc_fact', field: 'fact', text: t });
-    for (const t of added(f.secrets, base.secrets)) stamps.push({ type: 'npc_fact', field: 'secrets', text: t });
+    // P5/M6a: a new secret is stamped with its cover; a new cover on an existing secret restamps its truth; knownBy diffs become npc_reveal stamps.
+    // Ast nit: ticking Known on a new secret whose key collides with another secret is refused (applyStamp would suffix _2).
+    const existingSecretKeys = new Set((base.secrets ?? []).map(secretKey));
+    const addedSecretKeys = new Set();
+    for (const row of (f.secrets ?? []).filter(x => s(x.text))) {
+        const was = (base.secrets ?? []).find(x => s(x.text) === s(row.text));
+        if (!was || (s(row.cover) && s(row.cover) !== s(was.cover))) stamps.push({ type: 'npc_fact', field: 'secrets', text: s(row.text), ...(s(row.cover) ? { cover: s(row.cover) } : {}) });
+        else if (!s(row.cover) && s(was.cover)) cannot.push(`clear the cover of the secret "${s(row.text)}"`);
+        const wasKnown = new Set(Array.isArray(was?.knownBy) ? was.knownBy : []);
+        const nowKnown = new Set((Array.isArray(row.knownBy) ? row.knownBy : []).map(x => s(x)).filter(Boolean));
+        const key = secretKey(was ?? { id: s(row.id), text: s(row.text) });
+        if (!was && (existingSecretKeys.has(key) || addedSecretKeys.has(key))) {
+            if (nowKnown.size) cannot.push(`mark "${s(row.text)}" as known (its secret id "${key}" collides with another secret — save it first or give one of them an id)`);
+        } else {
+            for (const to of nowKnown) if (!wasKnown.has(to)) stamps.push({ type: 'npc_reveal', secret: key, text: s(row.text), to, known: true });
+            for (const to of wasKnown) if (!nowKnown.has(to)) stamps.push({ type: 'npc_reveal', secret: key, text: s(row.text), to, known: false });
+        }
+        if (!was) addedSecretKeys.add(key);
+    }
     for (const t of added(f.memory, base.memory)) stamps.push({ type: 'npc_memory', note: t });
     // M4b (Ast R1): a bond is stamped only when set; clearing one, or dropping or renaming a row that has one, is reported, never dropped silently.
     // M4d: the same for an attitude toward someone else: set, it is one dramatic npc_disposition for that person (it lands as chosen); cleared, it is reported.
@@ -913,7 +945,8 @@ const relStampText = (x, nameOf) => (x.id && x.id === SELF && x.who !== SELF ? `
 // Ast P3a R1 nit: the disguised person's possessive is "your" when that person is the player character ("Hesk sees through your disguise").
 const disguiseOf = (id, nameOf) => (!id || id === SELF ? 'your disguise' : `${bondWho(id, nameOf)}'s disguise`);
 const unmaskStampText = (x, nameOf) => (x.who === SELF ? `you ${x.value === false ? 'no longer see' : 'see'} through ${disguiseOf(x.id, nameOf)}` : `${bondWho(x.who, nameOf)} ${x.value === false ? 'no longer sees' : 'sees'} through ${disguiseOf(x.id, nameOf)}`);
-const stampText = (x, nameOf) => (x.type === 'npc_memory' ? `memory: ${x.note}` : x.type === 'npc_bond' ? `bond with ${bondWho(x.who, nameOf)}: ${x.text}` : x.type === 'npc_disposition' ? `toward ${bondWho(x.who, nameOf)}: ${x.value}${x.reason ? ` (${x.reason})` : ''}` : x.type === 'npc_rel' ? relStampText(x, nameOf) : x.type === 'npc_unmask' ? unmaskStampText(x, nameOf) : x.type === 'npc_schedule' ? `schedule: ${(x.schedule ?? []).map(e => `${Array.isArray(e.might) ? `might be at ${e.might.join(', ')}` : e.place || e.where || 'off the map'} — ${e.activity || ''}`).join('; ') || '(none)'}` : `${x.field === 'fact' ? 'fact' : x.field === 'secrets' ? 'secret' : x.field}: ${x.text}`);
+const revealStampText = (x, nameOf) => { const label = x.text || x.secret; return x.to === SELF ? `${x.known === false ? 'you no longer know' : 'you know'} the secret "${label}"` : `${bondWho(x.to, nameOf)} ${x.known === false ? 'no longer knows' : 'knows'} the secret "${label}"`; };
+const stampText = (x, nameOf) => (x.type === 'npc_memory' ? `memory: ${x.note}` : x.type === 'npc_bond' ? `bond with ${bondWho(x.who, nameOf)}: ${x.text}` : x.type === 'npc_disposition' ? `toward ${bondWho(x.who, nameOf)}: ${x.value}${x.reason ? ` (${x.reason})` : ''}` : x.type === 'npc_rel' ? relStampText(x, nameOf) : x.type === 'npc_reveal' ? revealStampText(x, nameOf) : x.type === 'npc_unmask' ? unmaskStampText(x, nameOf) : x.type === 'npc_schedule' ? `schedule: ${(x.schedule ?? []).map(e => `${Array.isArray(e.might) ? `might be at ${e.might.join(', ')}` : e.place || e.where || 'off the map'} — ${e.activity || ''}`).join('; ') || '(none)'}` : `${x.field === 'fact' ? 'fact' : x.field === 'secrets' ? 'secret' : x.field}: ${x.text}`);
 export const chatStampLines = (stamps, nameOf = null) => stamps.map(x => stampText(x, nameOf));
 
 /** Latest found room per `where` label (off stamps are ignored; a later stamp for the same label wins). */

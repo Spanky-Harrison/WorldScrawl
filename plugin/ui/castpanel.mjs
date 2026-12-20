@@ -450,6 +450,20 @@ export function castPanel(doc, io) {
                 if (c.kind === 'check') { const cb = $('input', { type: 'checkbox', class: `cf-${key}-${c.k}`, title: c.title ?? '' }); cb.checked = !!r[c.k]; cb.addEventListener('change', () => { r[c.k] = cb.checked; check(); }); return $('label', { class: 'cf-check', title: c.title ?? '' }, cb, ` ${c.label}`); }
                 if (c.kind === 'select') { const e = $('select', { class: `pf-input cf-${key}-${c.k}` }, ...c.options.map(o => $('option', { value: o }, o || c.blank))); e.value = r[c.k] ?? ''; e.addEventListener('change', () => { r[c.k] = e.value; check(); }); return e; }
                 if (c.kind === 'zones') return zonesCell(r, c, key);
+                if (c.kind === 'knownBy') {
+                    const others = (rows ?? []).filter(p => p?.id && p.id !== f.id);
+                    const wrap = $('div', { class: `cf-${key}-${c.k}`, title: c.title ?? '' });
+                    if (!others.length) return wrap;
+                    wrap.append($('span', { class: 'muted' }, 'Known to: '));
+                    const cur = new Set(Array.isArray(r[c.k]) ? r[c.k] : []);
+                    for (const p of others) {
+                        const cb = $('input', { type: 'checkbox', class: 'cf-secret-knower', 'data-who': p.id });
+                        cb.checked = cur.has(p.id);
+                        cb.addEventListener('change', () => { if (cb.checked) cur.add(p.id); else cur.delete(p.id); r[c.k] = [...cur].sort(); check(); });
+                        wrap.append($('label', { class: 'cf-check' }, cb, ` ${p.name || p.id}`));
+                    }
+                    return wrap;
+                }
                 const i = $('input', { type: 'text', class: `pf-input cf-${key}-${c.k}`, ...(c.list ? { list: c.list } : {}), placeholder: c.ph ?? '', title: c.title ?? c.ph ?? '' }); i.value = r[c.k] ?? ''; i.addEventListener('input', () => { c.onEdit?.(r, i.value); r[c.k] = i.value; check(); }); return i;
             };
             // One line per entry: the ✕ leads, then any checkbox (core), then the text boxes; the errors drop under the line.
@@ -825,9 +839,9 @@ export function castPanel(doc, io) {
         if (shows('profile')) form.append(...kept(section('relations', 'Relations', (chatMode ? 'This chat as it stands. An attitude you change is stamped as a dramatic change (it lands as chosen); clearing one or a bond cannot be stamped. Setting an attitude marks them as having met.' : selfL ? 'Toward ' + selfL.name + ' is fed while they are here; bonds are fed when they are the focus of a deep question.' : 'Bonds are fed when they are the focus of a deep question.') + (selfL ? '' : ' Pick who you play in a chat to set how they feel toward your character.')),
             ...(selfL ? [fieldRow('disposition', selfL.disposition, dsel), fieldRow('reason', selfL.reason, text('reason')), fieldRow('playerBond', selfL.bond, text('playerBond')), ...(!chatMode ? [fieldRow('playerKnows', 'Knows ' + selfL.name, playerKnowsSel)] : [])] : []),
             labelled('relations', 'Others', $('div', {}, rowList('relations', [{ k: 'who', ph: 'who (a cast id, or a name)', list: 'cf-cast-people', title: 'A cast id is named only as the player knows them. A plain name is fed as written.' }, { k: 'attitude', kind: 'select', options: ['', ...DISPOSITIONS], blank: '(attitude)' }, { k: 'reason', ph: 'because' }, { k: 'bond', ph: 'bond (late husband…)' }, { k: 'knows', kind: 'select', options: ['', 'unmet', 'met', 'named'], blank: '(knows)' }, ...(chatMode ? [{ k: 'sees', kind: 'check', label: 'sees through', title: 'Sees through this person\'s disguise or concealment in this chat.' }] : [])], { who: '', attitude: '', reason: '', bond: '', knows: '', ...(chatMode ? { sees: false } : {}) }, 'Add relation'), warnEl('relations.warn'), castList())), ...(chatMode ? [fieldRow('knows', 'Knows you', knowsSel), ...(selfL && f.id !== selfOf() ? [fieldRow('selfKnows', `${selfL.name} knows them`, selfKnowsSel), fieldRow('seesSelf', `Sees through ${selfL.name}`, (() => { const cb = $('input', { type: 'checkbox', class: 'cf-sees-self' }); cb.checked = !!f.seesSelf; cb.addEventListener('change', () => { f.seesSelf = cb.checked; check(); }); return $('label', { class: 'cf-check' }, cb, ' sees through disguise'); })()), fieldRow('selfSees', `${selfL.name} sees through them`, (() => { const cb = $('input', { type: 'checkbox', class: 'cf-self-sees' }); cb.checked = !!f.selfSees; cb.addEventListener('change', () => { f.selfSees = cb.checked; check(); }); return $('label', { class: 'cf-check' }, cb, ' sees through disguise'); })())] : [])] : []),
-            section('secrets', 'Secrets', 'The truth is fed only when they are the focus of a deep question.'),
-            labelled('secrets', 'Secrets', $('div', {}, rowList('secrets', [{ k: 'text', ph: 'the truth' }, { k: 'cover', ph: 'what they say instead' }], { id: '', text: '', cover: '' }, 'Add secret'), warnEl('secrets.warn'))),
-            section('facts', 'Facts', 'Every fact is fed when they are the focus; the non-core ones also when a lore request names them ([lore] Hesk).'),
+            section('secrets', 'Secrets', chatMode ? 'The cover is fed while they are engaged; the truth only when they are the focus of a deep question. Known to: which characters have learned this secret in this chat (noted in Who knows what). The story can only reveal a secret; unticking someone here is the way back.' : 'The cover (what they say instead) is fed while they are engaged; the truth only when they are the focus of a deep question.'),
+            labelled('secrets', 'Secrets', $('div', {}, rowList('secrets', [{ k: 'text', ph: 'the truth' }, { k: 'cover', ph: 'what they say instead' }, ...(chatMode ? [{ k: 'knownBy', kind: 'knownBy', title: 'Characters who know this secret in this chat (npc_reveal stamps)' }] : [])], { id: '', text: '', cover: '', ...(chatMode ? { knownBy: [] } : {}) }, 'Add secret'), warnEl('secrets.warn'))),
+            section('facts', 'Facts', 'Core facts are fed whenever they are engaged. The rest are fed when they are the focus, when a lore request names them ([lore] Hesk), or when the exchange names someone a fact names.'),
             labelled('facts', 'Facts', $('div', {}, rowList('facts', [{ k: 'text', ph: 'a fact with no end date' }, { k: 'core', kind: 'check', label: 'core', title: CORE_HELP }], { text: '', core: false }, 'Add fact'), warnEl('facts.warn'))),
             includeBox, effectsBox)); // includeBox and effectsBox are null outside Update
         const schedBox = $('div', { class: 'cf-schedule' });

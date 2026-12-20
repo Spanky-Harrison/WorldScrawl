@@ -4,7 +4,7 @@ import { WAIT_TAG, parseWaitTag, normalizeWsTags, unreadTags } from './words.mjs
 import { DECIDED_KEY, noticeIdOf, markDecided } from './notices.mjs';
 import { narratorNote } from './calllog.mjs';
 import { render as P } from './shared.mjs';
-import { NPC_KEY, NPC_WARN_KEY, FOUND_KEY, factHasEnd, presentAt, framesOf, takeNameFlags, takeFoundFlags, lastsMinutes, takeNpcTags, NPC_FLAG_KEY, takeNpcFlags, takeLoreFlags, LORE_KEY, alreadyShown, appearanceIntent, judgeAppearance, npcAt, claimWarnings, OUTFIT_DROPPED_KEY } from './npc.mjs';
+import { NPC_KEY, NPC_WARN_KEY, FOUND_KEY, secretKey, secretKnown, factHasEnd, presentAt, framesOf, takeNameFlags, takeFoundFlags, lastsMinutes, takeNpcTags, NPC_FLAG_KEY, takeNpcFlags, takeLoreFlags, LORE_KEY, alreadyShown, appearanceIntent, judgeAppearance, npcAt, claimWarnings, OUTFIT_DROPPED_KEY } from './npc.mjs';
 import { outfitData } from './outfitdata.mjs';
 import { readOutfitAction } from './outfitaction.mjs';
 import { USER_FLAG_NOTE, analyzeFlag, askModel, clip, loadPatchLib, parseJsonAnswer, replyAfter, storyText, suggestStart } from './carriers.mjs';
@@ -462,16 +462,17 @@ function dropNoopProposal(chat, identity, at, name) {
     return true;
 }
 function trackerPayloads(people) {
-    const stamps = [], found = [], names = [], unmasks = [], dropped = [];
+    const stamps = [], found = [], names = [], unmasks = [], reveals = [], dropped = [];
     for (const p of people ?? []) {
         if (p.action === 'found') { found.push(p.name || p.id); continue; } // name-ok: inbound (tracker answer)
         if (p.action === 'name') { names.push({ id: p.id, name: p.name || '' }); continue; } // name-ok: inbound (tracker answer)
         if (p.action === 'unmask') { unmasks.push({ id: p.id, who: p.who ?? 'here' }); continue; } // name-ok: inbound (tracker answer)
+        if (p.action === 'reveal') { reveals.push({ id: p.id, secret: p.secret, to: p.to ?? null }); continue; } // name-ok: inbound (tracker answer)
         const stamp = toolNpcStamp({ ...p, id: p.id || p.name }); // name-ok: inbound (tracker answer)
         if (stamp?.dropped) { dropped.push(stamp); continue; } // a fact with a duration: nothing stamped, and nothing made in its place
         if (stamp) stamps.push({ ...stamp, source: TRACKER_SOURCE });
     }
-    return { stamps, found, names, unmasks, dropped };
+    return { stamps, found, names, unmasks, reveals, dropped };
 }
 /** The Activity note for a model fact that came with a duration: "a fact has no end: dropped (drunk, 3h)". */
 const noteDroppedFacts = (id, kind, dropped) => { for (const d of dropped ?? []) noteCall(id, { kind, status: 'skipped', reason: `${d.dropped}: dropped (${[d.text, d.lasts].filter(Boolean).join(', ')})` }); };
@@ -516,6 +517,45 @@ async function applyUnmasks(id, unmasks, source, present = null) {
             const seer = folded.find(p => p.id === seerId);
             if (seer?.relations?.[target.id]?.sees?.value === true) continue;
             addNpcStamp(msg, { type: 'npc_unmask', id: target.id, who: seerId, source });
+            changed = true;
+        }
+    }
+    if (changed) { syncSwipeExtra(msg); await c.saveChat?.(); }
+}
+/** P5/M6a (§5.3): tracker reveal items — resolves secret owner, secret key, and recipient(s) ("here" = everyone present including V, default = V), and stamps npc_reveal. */
+async function applyReveals(id, reveals, source, present = null) {
+    const c = ctx(), msg = c.chat?.[id];
+    if (!msg || !reveals?.length) return;
+    const cast = castPack()?.npcs ?? [];
+    const env = npcEnv(c.chat, null);
+    const frame = framesOf(c.chat, id, cast).at(-1);
+    const folded = frame ? [...frame.values()] : [];
+    const hereNpcs = present ?? presentAt(c.chat, id, cast, env);
+    const v = viewpointAt(c.chat, id);
+    const vRec = v ? folded.find(p => p.id === v) ?? null : null;
+    const everyoneHere = [...(vRec ? [vRec] : []), ...hereNpcs].filter((p, i, a) => p?.id && a.findIndex(q => q?.id === p.id) === i);
+    let changed = false;
+    for (const row of reveals) {
+        if (!row?.id || !row?.secret) continue;
+        const target = resolveAt(c.chat, id, row.id, folded, { noteAt: id }).person;
+        if (!target) { noteCall(id, { kind: 'npc_reveal', status: 'skipped', reason: `${source}: no saved person matched "${row.id}"` }); continue; }
+        const key = String(row.secret).trim();
+        const x = (target.secrets ?? []).find(y => secretKey(y) === key);
+        if (!x) { noteCall(id, { kind: 'npc_reveal', status: 'skipped', reason: `${target.name || target.id}: no such secret "${key}"` }); continue; } // name-ok: call log
+        const rawList = row.to == null ? (v ? [v] : []) : Array.isArray(row.to) ? row.to : String(row.to).split(',').map(t => t.trim()).filter(Boolean);
+        const recipients = new Set();
+        for (const token of rawList) {
+            if (token.toLowerCase() === 'here') { for (const p of everyoneHere) if (p.id !== target.id) recipients.add(p.id); continue; }
+            const hit = resolveAt(c.chat, id, token, folded, { noteAt: id }).person;
+            if (hit && hit.id !== target.id) recipients.add(hit.id);
+        }
+        for (const knowerId of recipients) {
+            if (secretKnown(x, knowerId, target.id)) {
+                const knowerName = folded.find(p => p.id === knowerId)?.name || knowerId;
+                noteCall(id, { kind: 'npc_reveal', status: 'skipped', reason: `${target.name || target.id}: ${knowerName} already knows "${x.text}"` }); // name-ok: call log
+                continue;
+            }
+            addNpcStamp(msg, { type: 'npc_reveal', id: target.id, secret: secretKey(x), text: x.text, to: knowerId, source });
             changed = true;
         }
     }
@@ -625,12 +665,13 @@ export async function applyTrackerResult(id, parsed, { present = null, behind = 
     gated.people = gated.people.filter(p => p.action !== 'end');
     gated.people = guardLeftBehind(id, gated.people, behind ?? leftBehind(c.chat, id, null));
     gated.people = guardOwners(id, gated.people, present);
-    const { stamps, found, names, unmasks, dropped: noEnd } = trackerPayloads(gated.people);
+    const { stamps, found, names, unmasks, reveals, dropped: noEnd } = trackerPayloads(gated.people);
     noteDroppedFacts(id, 'tracker fact', noEnd);
     if (stamps.length) await applyPersonStamps(id, stamps);
     if (found.length) await applyFound(msg, found, TRACKER_SOURCE); // found first: someone found here can then learn their name
     if (names.length) await applyLearnedNames(id, names, TRACKER_SOURCE);
     if (unmasks.length) await applyUnmasks(id, unmasks, TRACKER_SOURCE, present);
+    if (reveals.length) await applyReveals(id, reveals, TRACKER_SOURCE, present);
     if (endItems.length) {
         const mark = msg.extra?.[TRACKED_KEY];
         await applyEndItems(id, endItems, refs ?? (mark && (mark.swipe ?? 0) === swipeOf(msg) ? mark.refs : null) ?? {});
