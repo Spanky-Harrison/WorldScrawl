@@ -889,7 +889,9 @@ export function chatStamps(playOrSeed, f, ctx = {}) {
 // M4b (Ast R1): a bond names its person as the chat editor shows them (nameOf: cast id -> name), "the player" for the player.
 const bondWho = (who, nameOf) => (!who || who === SELF ? 'you' : nameOf?.(who) || who);
 const relStampText = (x, nameOf) => (x.id && x.id === SELF && x.who !== SELF ? `you know ${bondWho(x.who, nameOf)}: ${REL_SHOWN[x.state] ?? x.state}` : x.who && x.who !== SELF ? `knows ${bondWho(x.who, nameOf)}: ${REL_SHOWN[x.state] ?? x.state}` : `knows you: ${REL_SHOWN[x.state] ?? x.state}`);
-const unmaskStampText = (x, nameOf) => (x.who === SELF ? `you ${x.value === false ? 'no longer see' : 'see'} through ${bondWho(x.id, nameOf)}'s disguise` : `${bondWho(x.who, nameOf)} ${x.value === false ? 'no longer sees' : 'sees'} through ${bondWho(x.id, nameOf)}'s disguise`);
+// Ast P3a R1 nit: the disguised person's possessive is "your" when that person is the player character ("Hesk sees through your disguise").
+const disguiseOf = (id, nameOf) => (!id || id === SELF ? 'your disguise' : `${bondWho(id, nameOf)}'s disguise`);
+const unmaskStampText = (x, nameOf) => (x.who === SELF ? `you ${x.value === false ? 'no longer see' : 'see'} through ${disguiseOf(x.id, nameOf)}` : `${bondWho(x.who, nameOf)} ${x.value === false ? 'no longer sees' : 'sees'} through ${disguiseOf(x.id, nameOf)}`);
 const stampText = (x, nameOf) => (x.type === 'npc_memory' ? `memory: ${x.note}` : x.type === 'npc_bond' ? `bond with ${bondWho(x.who, nameOf)}: ${x.text}` : x.type === 'npc_disposition' ? `toward ${bondWho(x.who, nameOf)}: ${x.value}${x.reason ? ` (${x.reason})` : ''}` : x.type === 'npc_rel' ? relStampText(x, nameOf) : x.type === 'npc_unmask' ? unmaskStampText(x, nameOf) : x.type === 'npc_schedule' ? `schedule: ${(x.schedule ?? []).map(e => `${Array.isArray(e.might) ? `might be at ${e.might.join(', ')}` : e.place || e.where || 'off the map'} — ${e.activity || ''}`).join('; ') || '(none)'}` : `${x.field === 'fact' ? 'fact' : x.field === 'secrets' ? 'secret' : x.field}: ${x.text}`);
 export const chatStampLines = (stamps, nameOf = null) => stamps.map(x => stampText(x, nameOf));
 

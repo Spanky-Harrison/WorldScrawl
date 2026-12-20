@@ -1889,6 +1889,10 @@ export function npcSlices(present, focus = {}, { tiers = null, pc = 'the player'
     // R5: every label is a prompt piece (D8); the person is named as the narrator may call them, with no handle (N4, D1).
     const withName = id => (id && id === viewer ? pc : (() => { const q = people.find(x => x?.id === id); return q ? shownName(q, viewer, everyone) : id; })()); // P1b-2 / P2a: V by their real name ({pc})
     const activityOf = p => (p.activityKind === 'with' ? P('narration.npc_with', { name: withName(p.activityWith) }) : p.activityKind === 'waiting' ? P('narration.npc_waiting') : p.activity);
+    // Ast P3a R1 #2: p's attitude / knowledge toward V, when V is disguised or concealed and p does not see through it, carries the same
+    // "(doesn't recognise them here)" tag as NPC-to-NPC relation rows toward a disguised target (relationText).
+    const vPerson = viewer ? everyone.find(x => x?.id === viewer) ?? null : null;
+    const towardV = p => (vPerson && p.id !== vPerson.id && isFigureMasked(vPerson, p.id, everyone) ? ` ${P('narration.npc_unrecognised')}` : '');
     const od = outfitData();
     const views = [];
     const lines = list.map(p => {
@@ -1936,8 +1940,8 @@ export function npcSlices(present, focus = {}, { tiers = null, pc = 'the player'
             if (p.speech) bits.push(P('narration.npc_speech', { speech: p.speech }));
             if (p.says) bits.push(P('narration.npc_says', { says: p.says }));
             const d = dispositionLine(p, pc, viewer).trim();
-            if (d) bits.push(d);
-            bits.push(relLine(p, pc, viewer));
+            if (d) bits.push(d + towardV(p));
+            bits.push(relLine(p, pc, viewer) + towardV(p));
             if (p.memory?.length && focus?.id !== p.id) bits.push(P('narration.npc_remembers', { memories: p.memory.slice(-3).join('; ') }));
         }
         // D6: [lore] <name> pulls their non-core facts (not when the focus slice below already lists every fact).
@@ -1953,7 +1957,7 @@ export function npcSlices(present, focus = {}, { tiers = null, pc = 'the player'
     const who = focus?.id ? list.find(p => p.id === focus.id) : null;
     let npc_focus = '';
     if (who && focus.depth && focus.depth !== 'present') {
-        const bits = [P('narration.npc_more', { shown: shownName(who, viewer, everyone) }), relLine(who, pc, viewer)]; // the secret-identity line is in the person's npcs_present entry only (Ast R2 nit)
+        const bits = [P('narration.npc_more', { shown: shownName(who, viewer, everyone) }), relLine(who, pc, viewer) + towardV(who)]; // the secret-identity line is in the person's npcs_present entry only (Ast R2 nit)
         if (who.facts?.length) bits.push(P('narration.npc_facts', { facts: who.facts.join('; ') }));
         if (who.memory?.length) bits.push(P('narration.npc_memory', { memories: who.memory.map(m => `- ${m}`).join('\n') }));
         if (focus.depth === 'deep') {
@@ -2061,12 +2065,12 @@ export function knowledgeBlock({ present = [], protagonist = null, viewer = self
             const vFig = capFirst(figureFor(v, false, null)?.label || '');
             const body = P('narration.knowledge_v_disguised', { pc: v.name, shown: vFig, people: unseeingV.map(labelOfV).join(', ') }); // name-ok: V's own real name ({pc})
             entries.push({ text: `- ${body}`, plain: `- ${body}`, gate: null, priority: 'never' });
-        } else {
-            const unknowingV = list.filter(q => !knows(v, q.id, everyone).known);
-            if (unknowingV.length) {
-                const body = P('narration.knowledge_v_unnamed', { pc: v.name, people: unknowingV.map(labelOfV).join(', ') }); // name-ok: V's own real name ({pc})
-                entries.push({ text: `- ${body}`, plain: `- ${body}`, gate: null, priority: 'never' });
-            }
+        }
+        // Ast P3a R1 #1: siblings, as in section 3: someone who sees through V's disguise but does not know V's name still gets the unknown-name note.
+        const unknowingV = list.filter(q => !isFigureMasked(v, q.id, everyone) && !knows(v, q.id, everyone).known);
+        if (unknowingV.length) {
+            const body = P('narration.knowledge_v_unnamed', { pc: v.name, people: unknowingV.map(labelOfV).join(', ') }); // name-ok: V's own real name ({pc})
+            entries.push({ text: `- ${body}`, plain: `- ${body}`, gate: null, priority: 'never' });
         }
     }
 
