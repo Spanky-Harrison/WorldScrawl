@@ -73,7 +73,9 @@ export function trackerPeopleLines(people, pc = 'You') {
         // R5.4: the labels are the npc.tracker_person piece; the game fills the shown name, the handle and the fields.
         const targets = bare(p.targets) ? ` ${P('npc.tracker_targets', { targets: bare(p.targets) })}` : '';
         return (p.you ? P('npc.tracker_you') : '') + P('npc.tracker_person', { name: p.name || p.id, handle: p.id || p.name, unnamed: unnamed ? ` ${P('npc.tracker_unnamed', { pc: pcName })}` : '', // name-ok: listedPeople gives the shown name and handle
-            pronouns: bare(p.pronouns) ? ` ${P('npc.tracker_pronouns', { pronouns: bare(p.pronouns) })}` : '', looks: textOf(p.looks), body: textOf(p.body), outfit: textOf(p.outfit), targets, facts: listOf(p.facts), memories: listOf(p.memory ?? p.memories), disposition: dispoLine, pc: pcName })
+            pronouns: bare(p.pronouns) ? ` ${P('npc.tracker_pronouns', { pronouns: bare(p.pronouns) })}` : '', looks: textOf(p.looks), body: textOf(p.body), outfit: textOf(p.outfit), targets, facts: listOf(p.facts),
+            // P5/M6a: each person's secrets with their ids ([kettle] …), for reveal items.
+            secrets_line: p.secrets?.length ? ` ${P('npc.tracker_secrets', { secrets: p.secrets.map(x => `[${x.key}] ${bare(x.text)}`).join('; ') })}` : '', memories: listOf(p.memory ?? p.memories), disposition: dispoLine, pc: pcName })
             // LD-20 item 9: their temporary changes in force, each with the ref an "end" item names ([e1] …).
             + (p.effects?.length ? `${P('npc.tracker_active_effects', { effects: p.effects.map(e => P('npc.tracker_active_effect', { ref: e.ref, text: bare(e.text), left: e.left ? P('npc.tracker_effect_left', { left: e.left }) : '' })).join('; ') })}` : '');
     }).filter(Boolean);
@@ -266,6 +268,13 @@ function readPerson(p) {
         if (!target) return null;
         const rawWho = Array.isArray(p.who) ? p.who.map(x => String(x ?? '').trim()).filter(Boolean) : String(p.who ?? '').trim();
         return { action, id: target, who: (Array.isArray(rawWho) ? rawWho.length ? rawWho : ['here'] : rawWho || 'here') };
+    }
+    if (action === 'reveal') {
+        const target = String(p.id ?? '').trim() || name;
+        const secret = String(p.secret ?? '').trim();
+        if (!target || !secret) return null;
+        const rawTo = Array.isArray(p.to) ? p.to.map(x => String(x ?? '').trim()).filter(Boolean) : String(p.to ?? '').trim();
+        return { action, id: target, secret, ...(rawTo && (!Array.isArray(rawTo) || rawTo.length) ? { to: rawTo } : {}) };
     }
     if (!id && !name) return null;
     if (action === 'disposition' && !DISPOSITIONS.includes(String(p.value ?? '').toLowerCase())) return null;

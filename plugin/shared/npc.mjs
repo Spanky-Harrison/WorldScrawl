@@ -832,8 +832,10 @@ export function readRecordFields(raw, { file = 'npc', fail = () => {}, warn = ()
         if (!isObj(x) || typeof x.text !== 'string' || !x.text.trim()) { fail(`${file}: secrets[${i}] must be {id, text, cover}`); return null; }
         const t = x.text.trim(), cover = typeof x.cover === 'string' ? x.cover.trim() : '';
         if (t.length > CAPS.secret || cover.length > CAPS.secret) { fail(`${file}: secrets[${i}] text and cover are at most ${CAPS.secret} characters`); return null; }
-        return { ...(typeof x.id === 'string' && x.id.trim() ? { id: x.id.trim() } : {}), text: t, ...(cover ? { cover } : {}) };
+        return { id: secretKey({ id: x.id, text: t }), text: t, ...(cover ? { cover } : {}) };
     }).filter(Boolean);
+    // P5/M6a: every secret has an id (made from its text when the file gives none); an npc_reveal stamp names it, so two may not share one.
+    secrets.forEach((x, i) => { if (secrets.findIndex(y => y.id === x.id) !== i) fail(`${file}: secrets[${i}] has the id "${x.id}" another secret already has — give one of them an id`); });
     const facts = [], core = [];
     list(raw.facts, 'facts', null).forEach((f, i) => {
         const x = readFact(f);
@@ -982,6 +984,12 @@ export function scheduleLine(schedule, { nameOf = a => a } = {}) {
     const where = work.kind === 'offmap' ? work.value : (nameOf(work.value) || work.value);
     return `works at ${where}${hours} (${count})`;
 }
+
+/**
+ * P5/M6a: a secret's key, what an npc_reveal stamp names: its id, else one made from its text (its words joined by "_", at most
+ * 40 characters), so a secret added in the chat without an id still has one.
+ */
+export const secretKey = x => (typeof x?.id === 'string' && x.id.trim() ? x.id.trim() : normName(x?.text).replace(/ /g, '_').slice(0, 40).replace(/_+$/, '') || 'secret');
 
 /** One `facts` entry of a file: {text, core}; null when it is not a fact. */
 export function readFact(f) {
