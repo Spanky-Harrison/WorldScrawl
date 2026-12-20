@@ -172,20 +172,19 @@ test('concealment: a veiled stranger shows the figure label, the secret identity
     const r = await H.scene.npcPreview({ chatId: h.c.chatId, id: 'hesk' });
     assert.match(r.concealment.shownAs, /^a [a-z ]*shrouded figure$/i);
     assert.match(r.concealment.secretIdentity.as, /shrouded figure/);
-    assert.equal(r.concealment.secretIdentity.who, 'the landlady', 'the alias, never the real name, while the name is unknown');
-    assert.match(r.concealment.line, /^Secret identity: A [a-z ]*shrouded figure is really the landlady\. You cannot tell who this is\. Do not reveal or hint at it/i);
-    for (const k of ['present', 'engaged', 'focus', 'deep']) assert.match(view(r, k).present, /Secret identity: .*really the landlady/, k + ': the line is in the entry');
-    assert.doesNotMatch(view(r, 'deep').focus, /Secret identity/, 'once: not repeated in the focus slice');
-    assert.doesNotMatch(r.views.map(v => v.present + v.focus).join('\n'), /Hesk[^]*Do not reveal/, 'the real name is not in it');
+    assert.equal(r.concealment.secretIdentity.who, 'Hesk', 'P3a (t639u): the narrator always gets the real name in the identity line');
+    assert.match(r.concealment.line, /^A [a-z ]*shrouded figure is really Hesk\.$/i);
+    for (const k of ['present', 'engaged', 'focus', 'deep']) assert.doesNotMatch(view(r, k).present, /is really Hesk/, k + ': P3a N5: identity line lives in Who knows what, not on the entry');
+    assert.doesNotMatch(view(r, 'deep').focus, /is really Hesk/, 'not in the focus slice either');
     // Known and the veil not seen going on: the line carries the real name.
     for (const s of h.c.chat[i].extra.worldscrawl_npc) if (s.committed) s.source = 'map';
     (h.c.chat[i].extra.worldscrawl_npc ??= []).push({ swipe: 0, type: 'npc_name', v: 2, id: 'hesk', who: 'pc', source: 'bracket' });
     const k = await H.scene.npcPreview({ chatId: h.c.chatId, id: 'hesk' });
     assert.equal(k.concealment.secretIdentity.who, 'Hesk');
     assert.match(k.concealment.line, /is really Hesk\./);
-    // As if unknown: back to the alias.
+    // As if unknown: still real name in secretIdentity (t639u).
     const u = await H.scene.npcPreview({ chatId: h.c.chatId, id: 'hesk', nameKnown: 'unknown' });
-    assert.equal(u.concealment.secretIdentity.who, 'the landlady');
+    assert.equal(u.concealment.secretIdentity.who, 'Hesk');
     // Not concealed: no secret line in any view.
     const plain = await preview(boot(HERE));
     assert.equal(plain.concealment.secretIdentity, null);

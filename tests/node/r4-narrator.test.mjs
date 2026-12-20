@@ -45,6 +45,7 @@ const SAMPLE = {
     marks: 'a thin white scar through her left eyebrow',
     // Protagonist rework P1b: the player's character block.
     entry: 'Looks: copper braids.', wants: 'to find her brother',
+    notes: 'Not recognised by: Your character.',
 };
 const fillFor = (def, party) => Object.fromEntries((def.placeholders ?? []).map(ph => {
     assert.ok(ph.name in SAMPLE, `${def.id}: add a sample value for {{${ph.name}}} to the R4 grammar table`);

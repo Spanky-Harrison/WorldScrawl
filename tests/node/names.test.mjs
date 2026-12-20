@@ -433,6 +433,7 @@ test('portal N1: judgeLearn saidOnly needs no presence and counts only the playe
 
 // ---- Narrator outbound (S2): the facts block is the prompt choke point.
 const GATE = new RegExp(`^.*If the landlady is introduced or called by name in spoken dialogue, their name is ${CANARY}\\..*$`, 'm');
+const ID_LINE = new RegExp(`^- The landlady is really ${CANARY}(?:, [^.]*)?\\..*$`, 'm');
 const leaks = text => [CANARY, CANARY_ALIAS, '[hesk]', '(hesk)'].filter(w => text.includes(w));
 const facts = async blocks => { await scene.applyFacts(); return blocks[ext.FACTS_KEY ?? 'worldscrawl_facts'] ?? Object.values(blocks).find(t => /People here/.test(t)) ?? ''; };
 
@@ -443,8 +444,9 @@ test('canary narrator: present and unknown, she is "the landlady [handle]", with
     assert.match(f, /^The landlady:/m);
     assert.doesNotMatch(f, new RegExp(`\\[${handle()}\\]`), 'R5 N4: no handle in the facts block');
     assert.match(f, GATE, 'the one gated line while she is here');
-    assert.equal(f.match(new RegExp(CANARY, 'g')).length, 1);
-    assert.deepEqual(leaks(f.replace(GATE, '')), [], 'demeanor, memory and everything else are masked; no cast id');
+    assert.match(f, ID_LINE, 'P3a N5: one identity line in Who knows what');
+    assert.equal(f.match(new RegExp(CANARY, 'g')).length, 2, 'only the gated name line and Who knows what identity line');
+    assert.deepEqual(leaks(f.replace(GATE, '').replace(ID_LINE, '')), [], 'demeanor, memory and everything else are masked; no cast id');
     assert.match(f, /The landlady's inn: stern/);
 });
 
@@ -525,7 +527,7 @@ test('canary side calls: first-meeting disposition and the appearance rebuild ne
 
 // ---- The guard (S4): the choke-point check on every injected block, and the .name scan hint.
 const peopleNow = () => scene.peopleNow();
-const blockLeaks = blocks => Object.entries(blocks).flatMap(([k, t]) => N.nameLeaks(t.replace(GATE, ''), peopleNow()).map(l => `${k}: ${l.name}`));
+const blockLeaks = blocks => Object.entries(blocks).flatMap(([k, t]) => N.nameLeaks(t.replace(GATE, '').replace(ID_LINE, ''), peopleNow()).map(l => `${k}: ${l.name}`));
 
 test('canary guard: no injected block names her before she is learned, in any of the narrator scenes', async () => {
     for (const card of [CANARY_CARD, ASLEEP_CARD]) {
@@ -656,8 +658,8 @@ test('D6: a lore request naming her feeds her non-core facts (masked); no lore r
         say(c, 'I look around.');
         const f = await facts(blocks);
         assert.match(f, /Also true: The landlady came to Riverton as a bargeman's daughter/);
-        assert.equal(f.match(new RegExp(CANARY, 'g')).length, 1, 'only the gated line names her');
-        assert.deepEqual(leaks(f.replace(`If the landlady is introduced or called by name in spoken dialogue, their name is ${CANARY}.`, '')), [], 'her name and alias are masked in the fed fact');
+        assert.equal(f.match(new RegExp(CANARY, 'g')).length, 2, 'only the gated line and Who knows what identity line name her');
+        assert.deepEqual(leaks(f.replace(`If the landlady is introduced or called by name in spoken dialogue, their name is ${CANARY}.`, '').replace(ID_LINE, '')), [], 'her name and alias are masked in the fed fact');
     }
     {
         const { c, blocks } = boot2();
