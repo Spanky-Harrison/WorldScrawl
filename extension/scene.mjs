@@ -12,7 +12,7 @@ import { attitudeOf, secretIdentityLine, NPC_KEY, NPC_STAMP_V, FOUND_KEY, SUGGES
 import { activeEffects, bumpEpoch, decideNpc, epochOf as ownerEpoch, fillCandidate, makeOwner, personOps, recompose, refreshSiblings, reviewTyped, askRewriteGist, askSplitFeatures } from './owners.mjs';
 import { EXPIRED_KIND, effectWhat, expiredNoticeText, isPersonExpiryNotice, noticePeople, noticePlaces, describeExpiries, expiryKey, expiryNarratorNote, expiryNoticeText, expiryWindow, noticedExpiries, personExpiriesBetween } from './npcexpiry.mjs';
 import { contentIdOf, isOwnerStamp, liveOps, messageKey } from './replay.mjs';
-import { capFirst, configureNames, handleOf, knows, placeLevel, resolvePerson, scopeLevel, judgeLearn, maskForModel, maskText, nameLeaks, saidNameOf, shownName } from './names.mjs';
+import { capFirst, configureNames, handleOf, knows, markDisguisedMemory, placeLevel, renderDisguisedMemory, resolvePerson, scopeLevel, judgeLearn, maskForModel, maskText, nameLeaks, saidNameOf, shownName, storeCheck } from './names.mjs';
 import { LOOK_AROUND_RE, arrival, arrivalReminder, attemptLines, factsText } from './brackets.mjs';
 import { parseJsonAnswer } from './carriers.mjs';
 import { calendarLib, chatElapsed, clockAt, defaultWorldId, gameDate, gameDateAt, loadCalendar, narratorWeather, placeWeatherNow, rememberWorlds, worldCasts, worldTimes, castGeneration } from './clock.mjs';
@@ -81,7 +81,7 @@ export function listedPeople(chat, id, loc) {
                 ...(p.you ? { you: true } : {}),
                 id: handleOf(p.id), name: shownName(p, v, people), pronouns: p.pronouns || '', looks: p.looks || '', body: p.body || '', outfit: p.outfit || '', // V's shown name is their real name (they know it: the portal's self)
                 unknownAs: p.unknownAs || '', nameKnown: p.known?.known !== false,
-                facts: [...(p.facts ?? [])], memory: [...(p.memory ?? [])],
+                facts: [...(p.facts ?? [])], memory: (p.memory ?? []).map(m => renderDisguisedMemory(m, p, people, { viewer: v })),
                 disposition: dispo.value === 'unknown' ? '' : dispo.value, dispositionReason: dispo.reason,
                 targets: targetIndex(p), appearance: p.appearance, worn: p.worn, carried: p.carried, npcId: p.id,
             };
@@ -849,7 +849,42 @@ async function keepRemember(id, edited = null) {
  * The Remember card's editor values over a parsed card: `changed` keys take the typed text, the rest stay. Made-up (⚠)
  * marks go only from the fields the player changed. {got} or {error}.
  */
-function rememberWith(got, values = {}, changed = []) {
+/**
+ * P3b (§2.6): run storeCheck over Remember's stored text fields (role, gist, facts, memory, wants, attitude reason).
+ * Resolves optional [h] handles when resolveHandles is true (model output); never rewrites bare labels or unknownAs.
+ * Flagged paths are added to got.unconfirmed (⚠), and warnings are returned for Activity logging.
+ */
+function checkRememberCard(got, people = [], { resolveHandles = true } = {}) {
+    if (!got) return { got, warnings: [] };
+    const warnings = [];
+    const flaggedPaths = [];
+    const run = (val, path) => {
+        if (!val || typeof val !== 'string') return val;
+        const r = storeCheck(val, people, { resolveHandles });
+        if (r.flagged) {
+            flaggedPaths.push(path);
+            for (const w of r.warnings) warnings.push({ path, message: w.message });
+        }
+        return resolveHandles ? r.text : val;
+    };
+    const out = {
+        ...got,
+        role: run(got.role, 'identity.role'),
+        gist: run(got.gist, 'identity.gist'),
+        wants: run(got.wants, 'personality.wants'),
+        facts: (got.facts ?? []).map((f, i) => run(f, `facts[${i}]`)),
+        memory: (got.memory ?? []).map((m, i) => run(m, `memory[${i}]`)),
+        ...(got.disposition ? { disposition: { ...got.disposition, reason: run(got.disposition.reason, 'attitude') } } : {}),
+    };
+    if (flaggedPaths.length) out.unconfirmed = [...new Set([...(out.unconfirmed ?? []), ...flaggedPaths])];
+    return { got: out, warnings };
+}
+function foldedCastNow(chat = ctx()?.chat ?? [], at = Math.max(0, (chat?.length ?? 1) - 1)) {
+    const pack = castPack();
+    if (!pack?.npcs?.length) return [];
+    try { return [...(framesOf(chat, Math.min(at, Math.max(0, chat.length - 1)), pack.npcs).at(-1)?.values() ?? [])]; } catch { return pack.npcs.filter(x => x?.ok); }
+}
+function rememberWith(got, values = {}, changed = [], { people = null } = {}) {
     const keys = changed.filter(k => k !== '_intent' && C.REMEMBER_FIELDS.some(([f]) => f === k));
     const v = { ...C.rememberValues(got), ...Object.fromEntries(keys.map(k => [k, String(values[k] ?? '')])) };
     let disposition = got.disposition ?? null;
@@ -866,7 +901,9 @@ function rememberWith(got, values = {}, changed = []) {
         facts: lines(v.facts), memory: lines(v.memory), unconfirmed: C.inventedAfter(got, keys), attitude: disposition });
     if (!out) return { error: 'A remembered person needs a name and a gist (Who).' };
     if (!disposition) delete out.disposition;
-    return { got: out };
+    // P3b (§2.6): Approve edited keeps user text exactly; backup check runs as ⚠ only (no handle rewrite, no label rewrite).
+    const checked = checkRememberCard(out, people ?? foldedCastNow(), { resolveHandles: false });
+    return { got: checked.got, ...(checked.warnings.length ? { storeWarnings: checked.warnings } : {}) };
 }
 /** Each Remember card box as the v2 path the model's JSON answer uses (Rewrite with this names what the player typed). */
 const REMEMBER_PATHS = { name: 'name', pronouns: 'pronouns', role: 'identity.role', gist: 'identity.gist', looks: 'appearance.gist', features: 'appearance.features', body: 'appearance.notes',
@@ -945,7 +982,13 @@ async function askRememberTry(id, name, { kind, hint, keep, noTimeout, out }) {
             out.reason = cause;
         }
     }
-    if (got) out.reason = '';
+    if (got) {
+        out.reason = '';
+        // P3b (§2.6): run storeCheck over Remember's parsed fields; flagged paths go into unconfirmed (⚠) and Activity log.
+        const checked = checkRememberCard(got, foldedCastNow(chat, id), { resolveHandles: true });
+        got = checked.got;
+        if (checked.warnings.length) noteCall(id, { kind: 'store check', status: 'warn', reason: `⚠ Remember ${got.name}: ${checked.warnings.map(w => w.message).join(' ')}` });
+    }
     if (got && keep) got = rememberWith(got, keep, Object.keys(keep)).got ?? got; // what the player typed stays exactly
     return got;
 }
@@ -1039,8 +1082,15 @@ async function keepRememberNow(c, msg, card, id, edited) {
     // No attitude in the answer: the first-meeting rule (unknown becomes indifferent, "just met"), so the next reply does
     // not ask a first-attitude question for someone the player has already met.
     else addNpcStamp(msg, { type: 'npc_disposition', id: newId, value: 'indifferent', reason: 'just met' });
+    if (edited?.storeWarnings?.length) noteCall(at, { kind: 'store check', status: 'warn', reason: `⚠ Remember ${got.name}: ${edited.storeWarnings.map(w => w.message).join(' ')}` });
     // What they already remember from the story: the same npc_memory note the tracker writes (editable and deletable as one).
-    for (const note of (got.memory ?? []).slice(0, Npc.MEMORY_CAP)) addNpcStamp(msg, { type: 'npc_memory', id: newId, note });
+    // P3b (§2.6): apply [id|disguised] marker deterministically from folded sees/inView state at this message.
+    const foldedAt = foldedCastNow(chat, at);
+    const holderStub = { id: newId, relations: {} };
+    for (const rawNote of (got.memory ?? []).slice(0, Npc.MEMORY_CAP)) {
+        const note = markDisguisedMemory(rawNote, holderStub, foldedAt);
+        addNpcStamp(msg, { type: 'npc_memory', id: newId, note });
+    }
     if (pick) {
         // The pick is a generation input only (t508u): the kept stamp holds the full entries and `met`, never the pick.
         addNpcStamp(msg, { type: 'npc_schedule', id: newId, schedule: Npc.expandPattern(pick, { room, minutes }), met: { room, minutes } });
@@ -1113,7 +1163,8 @@ function mapNpcs(chat, here) {
             const { record, ...rest } = n;
             // The temporary changes in force now, as an export would list them (the Update form's Include active effects).
             const effectsNow = activeEffects(chat ?? [], n.id, npcClock(chat ?? [], (chat ?? []).length - 1).elapsed);
-            return { ...rest, record, effectsNow: effectsNow.ok ? effectsNow.effects : [], inCast: !!castNpc, diff: castNpc ? fileDiff(castNpc, n) : null, appearanceJob: appearanceJobFor(chat ?? [], n.id) };
+            const fig = figureOf(n, { chat: chat ?? [], end: Math.max(0, (chat ?? []).length - 1), env: npcEnv(chat ?? [], here), cast: pack.npcs ?? [], view: false });
+            return { ...rest, record, figureLabel: fig?.label ?? '', effectsNow: effectsNow.ok ? effectsNow.effects : [], inCast: !!castNpc, diff: castNpc ? fileDiff(castNpc, n) : null, appearanceJob: appearanceJobFor(chat ?? [], n.id) };
         });
     } catch (e) { console.warn('[WorldScrawl] npc state for the map failed', e); return []; }
 }
@@ -1192,8 +1243,27 @@ async function npcChatEdit(d) {
     if (!stamps.length) return { ok: false, error: 'Nothing changed.' };
     if (stamps.some(s => s.type === 'npc_fact' && s.lasts != null && s.lasts !== '')) return { ok: false, error: FACT_LASTS_REFUSED };
     const person = npcAt(chat, i, castPack()?.npcs ?? [], id);
+    const foldedHere = foldedCastNow(chat, i);
     for (const s of stamps) {
-        if (s.type !== 'npc_baseline') { addNpcStamp(msg, s); continue; }
+        if (s.type !== 'npc_baseline') {
+            let st = s;
+            if (s.type === 'npc_fact' && s.text) {
+                const chk = storeCheck(s.text, foldedHere, { resolveHandles: false });
+                if (chk.flagged) {
+                    const storeWarn = chk.warnings.map(w => w.message);
+                    noteCall(i, { kind: 'store check', status: 'warn', reason: `⚠ ${person?.name || id} ${s.field || 'fact'}: ${storeWarn.join(' ')}` });
+                    st = { ...s, storeWarn };
+                }
+            } else if (s.type === 'npc_memory' && s.note) {
+                const chk = storeCheck(s.note, foldedHere, { resolveHandles: false });
+                const storeWarn = chk.flagged ? chk.warnings.map(w => w.message) : null;
+                if (storeWarn) noteCall(i, { kind: 'store check', status: 'warn', reason: `⚠ ${person?.name || id} memory: ${storeWarn.join(' ')}` });
+                const note = markDisguisedMemory(s.note, person ?? { id, relations: {} }, foldedHere);
+                st = { ...s, note, ...(storeWarn ? { storeWarn } : {}) };
+            }
+            addNpcStamp(msg, st);
+            continue;
+        }
         const owner = makeOwner({
             type: 'npc_baseline', kind: 'baseline', id, field: s.field === 'outfit' ? 'outfit' : 'body', text: s.text,
             lasts: null, start: npcClock(chat, i).elapsed ?? 0, chatId: d.chatId, message: msg.extra?.worldscrawl_mid || '', swipe: swipeOf(msg), source: 'map',
@@ -1829,4 +1899,4 @@ async function splitIntoFeatures({ name = '', notes = '', features = {}, timeout
     return { ok: true, features: asked.features, notes: asked.notes ?? '' };
 }
 
-export { npcPreview, postExpiryNotices, endEffectNow, undoEffectEnd, effectEndedAt, canEndEffect, endOwner, endsFor, cancelRemember, REMEMBER_KEY, APPEAR_KEY, runFind, alongScopeOf, personScope, resolveAt, whichOne, rememberStory, personExpiryTurn, rememberWith, editExpiryRevert, editKeptAppearance, npcBefore, freshPersonExpiries, personExpiriesIn, setRelOn, addNpcStamp, applyFacts, applyFound, castPack, discardRemember, exportNpc, keepRemember, learnName, learnNameOn, learnSaidNames, loreChain, mapActivity, mapInspect, mapNpcs, lorePersonFor, matchStubLore, maybeSuggest, npcChatEdit, npcClock, npcEnv, offerRemember, prefetchRemember, prepareNpcs, requestLore, retryRemember, toolNpcStamp, ensureAppearanceRebuilds, retryAppearance, appearJobs, decideNpc, fillCandidate, makeOwner, recompose, settleNpc, rewriteStaleGist, splitIntoFeatures };
+export { checkRememberCard, npcPreview, postExpiryNotices, endEffectNow, undoEffectEnd, effectEndedAt, canEndEffect, endOwner, endsFor, cancelRemember, REMEMBER_KEY, APPEAR_KEY, runFind, alongScopeOf, personScope, resolveAt, whichOne, rememberStory, personExpiryTurn, rememberWith, editExpiryRevert, editKeptAppearance, npcBefore, freshPersonExpiries, personExpiriesIn, setRelOn, addNpcStamp, applyFacts, applyFound, castPack, discardRemember, exportNpc, keepRemember, learnName, learnNameOn, learnSaidNames, loreChain, mapActivity, mapInspect, mapNpcs, lorePersonFor, matchStubLore, maybeSuggest, npcChatEdit, npcClock, npcEnv, offerRemember, prefetchRemember, prepareNpcs, requestLore, retryRemember, toolNpcStamp, ensureAppearanceRebuilds, retryAppearance, appearJobs, decideNpc, fillCandidate, makeOwner, recompose, settleNpc, rewriteStaleGist, splitIntoFeatures };

@@ -6,7 +6,7 @@ import { viewpointAt } from './control.mjs';
 import { positionOf } from './actors.mjs';
 import { npc, render as P, outfit as O, silhouette as SIL } from './shared.mjs';
 import { outfitData } from './outfitdata.mjs';
-import { capFirst, figureFor, handleOf, hasSeenThrough, isFigureMasked, knows, maskedAs, secretIdentity, selfId, shownName } from './names.mjs';
+import { capFirst, figureFor, handleOf, hasSeenThrough, isFigureMasked, knows, maskedAs, renderDisguisedMemory, secretIdentity, selfId, shownName } from './names.mjs';
 import { durationWords } from './words.mjs';
 import { APPEARANCE_FIELDS, alreadyShown, appearanceFieldsChanged, appearanceIntent, judgeAppearance, junkAppearanceIntent, noopAppearance, readAppearanceAnswer, sameAppearanceBase, classifyAppearanceReply, featureText, renderValue, firstClause, suggestGistFrom, fallbackLooks } from './npceffects.mjs';
 import { REVIEW_ROWS, composeRecords, endsOf, importedOwners, isOwnerStamp, pinBaseline, projectAppearance, readBaselineMap, redressCutOf, redressed, isSceneOutfit, REDRESS_TYPE, reviewFields, targetLabel } from './replay.mjs';
@@ -1470,7 +1470,7 @@ export function narratorView(chat, reply, cast, env, focusKey = 'worldscrawl_foc
     const slices = npcSlices(present, focus, { tiers, pc: env?.pc || 'the player', lines: { said: ui >= 0 ? chat[ui]?.mes ?? '' : '' }, people, viewer });
     const knowledge = knowledgeBlock({ present, protagonist, viewer, people, tiers, focus });
     const listed = present.map(p => ({ id: p.id, name: p.name, depth: focus?.id === p.id && focus.depth !== 'present' ? focus.depth : 'present', // name-ok: inspector
-        memories: focus?.id === p.id && focus.depth && focus.depth !== 'present' ? [...(p.memory ?? [])] : [],
+        memories: focus?.id === p.id && focus.depth && focus.depth !== 'present' ? (p.memory ?? []).map(m => renderDisguisedMemory(m, p, people, { viewer })) : [],
         tier: tiers[p.id].tier, why: tiers[p.id].why, topical: tiers[p.id].topical ? tiers[p.id].topicalWhy : '', relations: tiers[p.id].relations,
         secretIdentity: (() => { const s = secretIdentity(p, viewer, people); return s ? { as: s.as, who: s.who } : null; })(),
         known: p.known?.known !== false, nameWhy: p.known?.reason ?? '', shownAs: shownName(p, viewer, people) })); // name-ok: inspector
@@ -1942,7 +1942,7 @@ export function npcSlices(present, focus = {}, { tiers = null, pc = 'the player'
             const d = dispositionLine(p, pc, viewer).trim();
             if (d) bits.push(d + towardV(p));
             bits.push(relLine(p, pc, viewer) + towardV(p));
-            if (p.memory?.length && focus?.id !== p.id) bits.push(P('narration.npc_remembers', { memories: p.memory.slice(-3).join('; ') }));
+            if (p.memory?.length && focus?.id !== p.id) bits.push(P('narration.npc_remembers', { memories: p.memory.slice(-3).map(m => renderDisguisedMemory(m, p, everyone, { viewer })).join('; ') }));
         }
         // D6: [lore] <name> pulls their non-core facts (not when the focus slice below already lists every fact).
         const factsInFocus = focus?.id === p.id && focus.depth && focus.depth !== 'present';
@@ -1959,7 +1959,7 @@ export function npcSlices(present, focus = {}, { tiers = null, pc = 'the player'
     if (who && focus.depth && focus.depth !== 'present') {
         const bits = [P('narration.npc_more', { shown: shownName(who, viewer, everyone) }), relLine(who, pc, viewer) + towardV(who)]; // the secret-identity line is in the person's npcs_present entry only (Ast R2 nit)
         if (who.facts?.length) bits.push(P('narration.npc_facts', { facts: who.facts.join('; ') }));
-        if (who.memory?.length) bits.push(P('narration.npc_memory', { memories: who.memory.map(m => `- ${m}`).join('\n') }));
+        if (who.memory?.length) bits.push(P('narration.npc_memory', { memories: who.memory.map(m => `- ${renderDisguisedMemory(m, who, everyone, { viewer })}`).join('\n') }));
         if (focus.depth === 'deep') {
             // Interim (until M6): the secrets' truth feeds as today's deep secrets. M4: every relation (T3 by depth), each named through the portal.
             const secrets = (who.secrets ?? []).map(x => x?.text).filter(Boolean);
@@ -2414,8 +2414,8 @@ export function rememberRecord(got) {
 export function stampSummary(s, name = '', { nameOf = null, personName = null } = {}) {
     const who = name || s?.id || 'Someone';
     if (!s) return who;
-    if (s.type === 'npc_fact') return `${who}: ${s.text}`;
-    if (s.type === 'npc_memory') return `${who}: remembered — ${s.note}`;
+    if (s.type === 'npc_fact') return `${who}: ${s.text}${s.storeWarn?.length ? ' ⚠' : ''}`;
+    if (s.type === 'npc_memory') return `${who}: remembered — ${s.note}${s.storeWarn?.length ? ' ⚠' : ''}`;
     if (s.type === 'npc_disposition') {
         // A change the ladder cut short says what it did: "moved one step to unfriendly (asked for hostile: why)".
         const fold = dispositionFold(s);

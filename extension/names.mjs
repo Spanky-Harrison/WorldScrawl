@@ -6,7 +6,8 @@
 
 import { npc } from './shared.mjs';
 
-const { nameIn, normName } = npc;
+const { nameIn, normName, checkStoredText, isDistinctiveUnknownAs } = npc;
+export { isDistinctiveUnknownAs };
 
 // The wiring scene.mjs gives the portal: the chat's Reveal names switch, the handle salt (the chat), the map's
 // place names (left untouched by masking: "Hesk's Room" is a place, not a person), and the cast as it is now (people).
@@ -304,7 +305,7 @@ function inPlace(all, at, m) {
  * Unknown token ids render as the bare id ("someone" when empty) and go to `onUnknown`. `keepGate` leaves {{npc!:id}}
  * as is, for a block that is masked again at the prompt choke point (applyFacts).
  */
-export function maskText(text, people, { onUnknown = null, keepGate = false, viewer = null } = {}) {
+export function maskText(text, people, { onUnknown = null, keepGate = false, viewer = null, holder = null } = {}) {
     const list = [...(people ?? [])].filter(p => p?.id);
     const byId = new Map(list.map(p => [String(p.id).toLowerCase(), p]));
     const tokens = [];
@@ -315,6 +316,13 @@ export function maskText(text, people, { onUnknown = null, keepGate = false, vie
         let v;
         if (p) v = bang ? (p.name || id) : shownName(p, viewer, list);
         else { onUnknown?.(id); v = id || 'someone'; }
+        tokens.push(v);
+        return `\u0001${tokens.length - 1}\u0001`;
+    });
+    // P3b (§2.6): [id|disguised] is storage-only and never shown to a model.
+    out = out.replace(DISGUISED_TOKEN, (_all, id, at, all) => {
+        const p = byId.get(String(id).toLowerCase());
+        const v = resolveDisguisedToken(p, id, holder, viewer, list, all.slice(0, at));
         tokens.push(v);
         return `\u0001${tokens.length - 1}\u0001`;
     });
@@ -369,4 +377,80 @@ export function saidNameOf(p, said, story = [], { viewer = null, people = null, 
     if (!p?.unknownAs || isKnown(p, viewer, people)) return '';
     const chunks = quotedOnly ? spokenParts(said) : [String(said ?? '')];
     return namesOf(p).find(n => chunks.some(c => nameIn(c, n)) && (story === null || story.some(t => writesName(t, n)))) ?? '';
+}
+
+// ---- P3b (§2.6): storeCheck + [id|disguised] memory markers.
+export const DISGUISED_TOKEN = /\[([^\]|\s]+)\|disguised\]/g;
+
+/**
+ * P3b (§2.6): stored-text check wired to the name portal's cast, handles, live figures, and places.
+ * Resolves optional [h] handles when resolveHandles is true; flags known figure labels or distinctive unknownAs
+ * with warnings without rewriting them; leaves bare common noun phrases alone.
+ */
+export function storeCheck(text, people = null, { resolveHandles = true, figureOf = null } = {}) {
+    const list = Array.isArray(people) ? people : safe(wiring.people, []);
+    const figFn = typeof figureOf === 'function' ? figureOf : (p => figureFor(p, false));
+    return checkStoredText(text, list, { resolveHandles, handleOf, figureOf: figFn, places: safe(wiring.places, []) });
+}
+
+function resolveDisguisedToken(p, id, holder, viewer, list, before = '', figureOf = null) {
+    if (!p) return id || 'someone';
+    const hInfo = holder != null ? viewerRecord(holder, list) : null;
+    const hId = hInfo?.rec?.id ?? null;
+    const figFn = typeof figureOf === 'function' ? figureOf : ((x, view, v) => figureFor(x, view, v));
+    const seen = hId
+        ? (hasSeenThrough(p, hInfo.rec, list) || (isKnown(p, hInfo.rec, list) && !!figFn(p, true, hId)?.inView))
+        : hasSeenThrough(p, viewer ?? selfId(), list);
+    if (seen) {
+        if (viewer === false) return p.name || id;
+        const as = maskedAs(p, viewer, list);
+        if (!as) return p.name || id;
+        return !before.trim() || /[.!?:]\s*$|\n\s*$/.test(before) ? capFirst(as) : as;
+    }
+    const lbl = figFn(p, false, hId)?.label || p.figureLabel || p.disguise || p.appearance?.disguise || 'a disguised figure';
+    return !before.trim() || /[.!?:]\s*$|\n\s*$/.test(before) ? capFirst(lbl) : lbl;
+}
+
+/**
+ * P3b (§2.6): stamp [id|disguised] into a memory note on write whenever the memory's holder has not seen through
+ * person p's disguise (and has not witnessed the concealment in view). Deterministic, regardless of what the model wrote.
+ */
+export function markDisguisedMemory(note, holder, people = null, { figureOf = null } = {}) {
+    const raw = String(note ?? '');
+    if (!raw || !holder) return raw;
+    const list = [...(Array.isArray(people) ? people : safe(wiring.people, []))].filter(p => p?.id);
+    const hInfo = viewerRecord(holder, list);
+    const hId = hInfo?.rec?.id ?? null;
+    if (!hId) return raw;
+    const figFn = typeof figureOf === 'function' ? figureOf : ((x, view, v) => figureFor(x, view, v));
+    const saved = [];
+    let out = raw.replace(DISGUISED_TOKEN, all => { saved.push(all); return `\u0002${saved.length - 1}\u0002`; });
+    for (const p of list) {
+        if (p.id === hId) continue;
+        if (hasSeenThrough(p, hInfo.rec, list)) continue;
+        const k = isKnown(p, hInfo.rec, list);
+        const f = figFn(p, k, hId);
+        if (!(f?.label && !(k && f.inView))) continue;
+        const token = `[${p.id}|disguised]`;
+        const terms = namesOf(p).sort((a, b) => b.length - a.length);
+        for (const n of terms) {
+            out = out.replace(nameRe(n, 'g'), (m, at, all) => (inPlace(all, at, m) ? m : token));
+        }
+    }
+    return out.replace(/\u0002(\d+)\u0002/g, (_all, i) => saved[Number(i)] ?? '');
+}
+
+/**
+ * P3b (§2.6): render [id|disguised] markers in a memory owned by holder for viewer (default V).
+ * Shows p's figure label until holder sees through p, then shows viewer's label for p (or p's real name when viewer === false).
+ */
+export function renderDisguisedMemory(text, holder, people = null, { viewer = null, figureOf = null } = {}) {
+    const raw = String(text ?? '');
+    if (!raw.includes('|disguised]')) return raw;
+    const list = [...(Array.isArray(people) ? people : safe(wiring.people, []))].filter(p => p?.id);
+    const byId = new Map(list.map(p => [String(p.id).toLowerCase(), p]));
+    return raw.replace(DISGUISED_TOKEN, (_all, id, at, all) => {
+        const p = byId.get(String(id).toLowerCase());
+        return resolveDisguisedToken(p, id, holder, viewer, list, all.slice(0, at), figureOf);
+    });
 }

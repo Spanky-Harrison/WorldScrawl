@@ -1069,3 +1069,109 @@ export const NPC_TOKEN = /\{\{\s*npc\s*:\s*([^{}\s]*)\s*\}\}/gi;
 
 /** The cast ids in a text's {{npc:id}} tokens, in order, unique. */
 export const npcTokenIds = text => [...new Set([...String(text ?? '').matchAll(NPC_TOKEN)].map(m => m[1].toLowerCase()))];
+
+// ---- P3b (§2.6): stored-text backup check (real names by instruction, optional [h] handle resolution, ⚠ warning on
+// known figure labels or distinctive unknownAs, never rewriting labels, leaving bare common noun phrases alone).
+const STORE_ARTICLE_RE = /^(?:the|a|an)\s+/i;
+const storeEsc = s => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const storeInPlace = (all, at, m, places) => (places ?? []).some(pl => typeof pl === 'string' && pl.includes(m) && (() => { const i = all.lastIndexOf(pl, at); return i >= 0 && i <= at && i + pl.length >= at + m.length; })());
+
+/**
+ * Whether an unknownAs label is distinctive enough to flag in stored text (2+ content words after stripping a leading
+ * article, e.g. "the bald smith", "the tall woman in red"). Bare common noun phrases ("the guard", "the woman",
+ * "a merchant", "the landlady") return false and are left alone.
+ */
+export function isDistinctiveUnknownAs(label) {
+    const bare = String(label ?? '').trim().replace(STORE_ARTICLE_RE, '').replace(/[.,!?;:]+$/g, '').trim();
+    if (!bare) return false;
+    return bare.split(/\s+/).filter(Boolean).length >= 2;
+}
+
+/**
+ * P3b (§2.6) stored-text check, in order:
+ * 1. Optional [h] handles (only when resolveHandles && handleOf): resolves [h] (or "<label> [h]") to the person's real name.
+ * 2. Real names and aliases stay as written.
+ * 3. Backup check (NO rewrite): flags known figure labels (disguise / live figureLabel) and distinctive unknownAs
+ *    with warnings. Bare common noun phrases ("the guard", "the woman", "a merchant") are left alone with no flag.
+ * Returns { text, flagged, warnings: [{ id, name, label, kind, message }], resolved: [{ handle, id, name }] }.
+ */
+export function checkStoredText(text, people = [], { resolveHandles = false, handleOf = null, figureOf = null, places = [] } = {}) {
+    let out = String(text ?? '');
+    const list = (people ?? []).filter(p => p?.id);
+    const resolved = [];
+
+    // 1. Optional [h] handles -> real name.
+    if (resolveHandles && typeof handleOf === 'function' && out.includes('[')) {
+        const byHandle = new Map();
+        for (const p of list) {
+            const h = handleOf(p.id);
+            if (h && p.name) byHandle.set(String(h).toLowerCase(), p); // name-ok: storeCheck
+        }
+        if (byHandle.size) {
+            for (const [h, p] of byHandle) {
+                const real = p.name; // name-ok: storeCheck resolves [h] handles to real name for storage
+                const fig = (typeof figureOf === 'function' ? figureOf(p)?.label : null) || p.figureLabel || p.disguise || p.appearance?.disguise || '';
+                const hRe = new RegExp(`\\[${storeEsc(h)}\\]`, 'gi');
+                out = out.replace(hRe, (_m, at, all) => {
+                    resolved.push({ handle: h, id: p.id, name: real });
+                    const before = all.slice(0, at);
+                    // Already preceded by real name / alias: drop the handle only.
+                    for (const n of [real, ...(Array.isArray(p.aliases) ? p.aliases : [])].filter(x => typeof x === 'string' && x.trim())) {
+                        if (new RegExp(`(?:^|[^\\p{L}\\p{N}_])${storeEsc(n.trim())}\\s*$`, 'u').test(before)) return '';
+                    }
+                    return real;
+                });
+                // Clean up "<label> <realName>" if a prompt's "label [h]" was copied, or trailing double space from "Name [h]".
+                if (resolved.some(r => r.id === p.id)) {
+                    for (const lbl of [p.unknownAs, fig].filter(x => typeof x === 'string' && x.trim())) {
+                        const dupRe = new RegExp(`(?<![\\p{L}\\p{N}_])${storeEsc(lbl.trim())}\\s+${storeEsc(real)}\\b`, 'giu');
+                        out = out.replace(dupRe, () => real);
+                    }
+                    out = out.replace(/  +/g, ' ').replace(/\s+([.,!?;:])/g, '$1').trim();
+                }
+            }
+        }
+    }
+
+    // 3. Backup check (no rewrite): known figure labels and distinctive unknownAs.
+    const warnings = [];
+    const seen = new Set();
+    for (const p of list) {
+        const candidates = [];
+        const addCand = (raw, kind) => {
+            const v = String(raw ?? '').trim();
+            if (!v || v.length < 3) return;
+            const bare = v.replace(STORE_ARTICLE_RE, '').trim();
+            if (!bare) return;
+            if (kind === 'unknownAs' && !isDistinctiveUnknownAs(v)) return;
+            // Don't flag if the candidate is identical to the person's own real name or alias.
+            const realNames = [p.name, ...(Array.isArray(p.aliases) ? p.aliases : [])].filter(x => typeof x === 'string' && x.trim()).map(normName); // name-ok: storeCheck
+            if (realNames.includes(normName(v)) || realNames.includes(normName(bare))) return;
+            const key = `${p.id}|${normName(bare)}`;
+            if (candidates.some(c => c.key === key)) return;
+            candidates.push({ key, bare, kind });
+        };
+        const liveFig = typeof figureOf === 'function' ? figureOf(p)?.label : null;
+        if (liveFig) addCand(liveFig, 'figure');
+        if (p.figureLabel) addCand(p.figureLabel, 'figure');
+        if (p.disguise) addCand(p.disguise, 'figure');
+        if (p.appearance?.disguise) addCand(p.appearance.disguise, 'figure');
+        if (p.unknownAs) addCand(p.unknownAs, 'unknownAs');
+
+        for (const c of candidates) {
+            const re = new RegExp(`(?<![\\p{L}\\p{N}_])(?:(?:the|a|an)\\s+)?${storeEsc(c.bare)}(?![\\p{L}\\p{N}_])`, 'giu');
+            let m;
+            while ((m = re.exec(out)) !== null) {
+                if (storeInPlace(out, m.index, m[0], places)) continue;
+                const dedup = `${p.id}|${normName(m[0])}`;
+                if (seen.has(dedup)) continue;
+                seen.add(dedup);
+                const who = p.name || p.id; // name-ok: storeCheck warning message
+                const what = c.kind === 'figure' ? 'disguise/figure label' : 'unknown label';
+                warnings.push({ id: p.id, name: who, label: m[0], kind: c.kind, message: `"${m[0]}" looks like ${who}'s ${what}; store their real name (${who}) instead.` });
+            }
+        }
+    }
+
+    return { text: out, flagged: warnings.length > 0, warnings, resolved };
+}

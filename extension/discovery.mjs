@@ -23,7 +23,7 @@ import { decideNpc, epochOf, fillCandidate, findStamp, makeOwner, personOps } fr
 import { appearanceScope, fieldUnchanged, junkAppearanceIntent, normalizeAppearanceItem, opForTarget, resolveTarget } from './npceffects.mjs';
 import { liveOps, messageKey, pinBaseline, readBaselineMap, reviewFields } from './replay.mjs';
 import { effectWhat, trackerExpiryLines } from './npcexpiry.mjs';
-import { findPerson, handleOf, maskForModel, shownName } from './names.mjs';
+import { findPerson, handleOf, markDisguisedMemory, maskForModel, shownName, storeCheck } from './names.mjs';
 import { REWRITE_NOT_JUDGED, judgeRewrite } from './arearewrite.mjs';
 import { withWait } from './work.mjs';
 import { placeName } from './schedulepick.mjs';
@@ -405,7 +405,21 @@ async function applyPersonStamps(id, stamped) {
             if (!place) { noteCall(id, { kind: 'came_along', status: 'skipped', reason: 'came_along dropped: the player\'s place is unknown' }); continue; }
             stamp = { ...s, place, from: r.person.fromAddress || '', where: placeName(place) };
         }
-        if (s.type === 'npc_fact') stamp = { ...s, pending: true }; // every model fact is a review card (facts have no end, so never a lasts to skip it)
+        if (s.type === 'npc_fact') {
+            // P3b (§2.6): resolve optional [h] handles, flag known figure labels / distinctive unknownAs with ⚠ + Activity log, never rewrite labels.
+            const chk = storeCheck(s.text, folded);
+            const storeWarn = chk.flagged ? chk.warnings.map(w => w.message) : null;
+            if (storeWarn) noteCall(id, { kind: 'store check', status: 'warn', reason: `⚠ ${cur?.name || t} fact: ${storeWarn.join(' ')}` });
+            stamp = { ...s, text: chk.text, pending: true, ...(storeWarn ? { storeWarn } : {}) }; // every model fact is a review card (facts have no end, so never a lasts to skip it)
+        }
+        if (s.type === 'npc_memory') {
+            // P3b (§2.6): storeCheck (resolve [h], flag labels with ⚠ + Activity log, no label rewrite) + [id|disguised] marker from folded sees/inView.
+            const chk = storeCheck(s.note, folded);
+            const storeWarn = chk.flagged ? chk.warnings.map(w => w.message) : null;
+            if (storeWarn) noteCall(id, { kind: 'store check', status: 'warn', reason: `⚠ ${cur?.name || t} memory: ${storeWarn.join(' ')}` });
+            const note = markDisguisedMemory(chk.text, cur ?? { id: t, relations: {} }, folded);
+            stamp = { ...s, note, ...(storeWarn ? { storeWarn } : {}) };
+        }
         if (s.type === 'npc_staying') stamp = { ...s, elapsed: s.elapsed ?? clock.elapsed };
         else if (s.type === 'npc_stay' && !s.place) {
             const place = vPositionOf(c.chat, id)?.address || '';

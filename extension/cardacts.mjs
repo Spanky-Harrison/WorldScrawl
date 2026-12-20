@@ -247,7 +247,7 @@ const remember = {
         scheduleWarnings.delete(t.key);
         if (sched?.warnings?.length) { scheduleWarnings.set(t.key, sched.warnings.join('; ')); toastr.warning(`WorldScrawl: Schedule: ${sched.warnings.join('; ')}`); }
         E().closeCardEditor(t.key);
-        return keepRemember(t.id, { card: built.got, ...(sched ? { schedule: sched.pick } : {}) });
+        return keepRemember(t.id, { card: built.got, ...(built.storeWarnings?.length ? { storeWarnings: built.storeWarnings } : {}), ...(sched ? { schedule: sched.pick } : {}) });
     },
     discard: t => { E()?.closeCardEditor(t.key); return discardRemember(t.id); },
 };
