@@ -1,6 +1,5 @@
 // Moved out of index.js unchanged (see docs/CODEMAP.md).
 import { timeLabel } from './timelabels.mjs';
-import { positionOf } from './actors.mjs';
 import { presentAt } from './npc.mjs';
 import { applyChanges, calendarLib, chatChanges, clockAt, defaultWorldId, gameDate, loadCalendar, placeWeatherNow, rememberWorlds, worldTimes } from './clock.mjs';
 import { api, roomTokens } from './doors.mjs';
@@ -8,7 +7,7 @@ import { WORLD_KEY, activeWorld, broadcastMapState, ctx, goTarget, isOn, moveCha
 import { applyReveals, chatAddresses, exitLabels, placeLabel, syncDoors } from './movement.mjs';
 import { mapCtx, patchSig, relocateFrom } from './patches.mjs';
 import { applyFacts, castPack, hopTargetPlace, npcEnv } from './scene.mjs';
-import { canHop, canPick, castName, clearPendingHop, noPickReason, pendingHop, pickControl, pickable, queueHop, viewpointAt, viewpointNow, vPositionOf } from './control.mjs';
+import { DIRECTOR, canHop, canPick, castName, clearPendingHop, controlOn, noPickReason, pendingHop, pickControl, pickable, queueHop, scenePositionOf, viewpointNow } from './control.mjs';
 import { ensureStartStamp } from './expiry.mjs';
 import { renderPatchCards } from './waits.mjs';
 
@@ -72,7 +71,7 @@ function fetchRaw(address) {
 /** The player's location in effect at message `id`: latest stamp at or before it, else null (= start). */
 function locationAt(id) {
     const chat = ctx().chat ?? [];
-    const p = positionOf(chat, id, viewpointAt(chat, id)); // P1b-2: where the controlled character is
+    const p = scenePositionOf(chat, id);
     return p ? relocateFrom(p.address, p.index, chat.slice(0, id + 1)) : null;
 }
 
@@ -230,11 +229,13 @@ function renderPlayAs(el) {
     sel.className = 'worldscrawl_play_as_select text_pole';
     sel.style.cssText = 'width:auto;';
     const now = viewpointNow(chat);
-    const opt = (value, text, disabled = false) => { const o = document.createElement('option'); o.value = value; o.textContent = text; o.disabled = disabled; if (value === (now ?? '')) o.selected = true; sel.appendChild(o); };
+    const picked = controlOn(chat, 0);
+    const chosen = now || (picked ? DIRECTOR : '');
+    const opt = (value, text, disabled = false) => { const o = document.createElement('option'); o.value = value; o.textContent = text; o.disabled = disabled; if (value === chosen) o.selected = true; sel.appendChild(o); };
     opt('', 'Choose who to play…', true);
-    opt('', 'Director (coming later)', true);
+    opt(DIRECTOR, 'Director');
     for (const p of people) opt(p.id, p.name);
-    if (!now) sel.value = '';
+    sel.value = chosen;
     sel.addEventListener('change', () => { pickPlayAs(sel.value).catch(e => console.error('[WorldScrawl] play as', e)); });
     label.appendChild(sel);
     box.appendChild(label);
@@ -272,31 +273,31 @@ export function renderPlayAsBar() {
     sel.style.cssText = 'width:auto;margin:0;';
     const now = viewpointNow(chat);
     const pend = pendingHop(hopChatKey());
-    const shown = pend && people.some(p => p.id === pend) ? pend : now;
+    const shown = pend && (pend === DIRECTOR || people.some(p => p.id === pend)) ? pend : (now || DIRECTOR);
     const opt = (value, text, disabled = false) => {
         const o = document.createElement('option');
         o.value = value;
         o.textContent = text;
         o.disabled = disabled;
-        if (value === (shown ?? '')) o.selected = true;
+        if (value === shown) o.selected = true;
         sel.appendChild(o);
     };
+    opt(DIRECTOR, 'Director');
     for (const p of people) opt(p.id, p.name);
     const pn = personaNow().name || 'User';
     opt('__persona__', `Play as my persona (${pn})`);
-    opt('', 'Director (coming later)', true);
-    sel.value = shown ?? '';
+    sel.value = shown;
     sel.addEventListener('change', () => {
         const val = sel.value;
         (val === '__persona__' ? playAsPersona() : pickPlayAs(val)).catch(e => console.error('[WorldScrawl] hop', e));
     });
     label.appendChild(sel);
     bar.appendChild(label);
-    if (pend && pend !== now) {
+    if (pend && pend !== (now || DIRECTOR)) {
         const note = document.createElement('span');
         note.className = 'worldscrawl_hop_pending';
         note.style.cssText = 'opacity:0.85;font-style:italic;';
-        note.textContent = `Hop to ${castName(cast, pend)} on your next message`;
+        note.textContent = pend === DIRECTOR ? 'Switch to Director mode on your next message' : `Hop to ${castName(cast, pend)} on your next message`;
         const cancel = document.createElement('button');
         cancel.type = 'button';
         cancel.className = 'menu_button worldscrawl_hop_cancel';
@@ -330,9 +331,9 @@ export async function pickPlayAs(id) {
         const r = queueHop(chat, id || null, cast, hopChatKey());
         if (!r.ok) globalThis.toastr?.warning?.(r.error);
         renderPlayAsBar();
-        if (r.ok && r.pending) {
+        if (r.ok && r.pending && r.pending !== DIRECTOR) {
             const at = chat.length - 1;
-            const oldPlace = vPositionOf(chat, at)?.address || '';
+            const oldPlace = scenePositionOf(chat, at)?.address || '';
             const newPlace = hopTargetPlace(chat, at, r.pending, oldPlace);
             if (newPlace && newPlace !== oldPlace) sendLookAround();
         }
@@ -352,10 +353,11 @@ export async function pickPlayAs(id) {
  *  name) if the world has none, or uses the existing one untouched, picks it, then sends. Closing the popup sends nothing and leaves the button. */
 export async function startAdventure() {
     if ((ctx().chat?.length ?? 0) > 1) return renderStartButton();
-    if (!viewpointNow(ctx().chat ?? [])) {
+    const chat = ctx().chat ?? [];
+    if (!viewpointNow(chat) && !controlOn(chat, 0)) {
         const choice = await askWhoToPlay();
         if (!choice) return; // cancelled: nothing sent, the button stays
-        const r = choice.persona ? await playAsPersona() : await pickPlayAs(choice.id);
+        const r = choice.persona ? await playAsPersona() : choice.director ? await pickPlayAs(DIRECTOR) : await pickPlayAs(choice.id);
         if (!r?.ok) return;
     }
     const why = noPickReason(ctx().chat ?? [], castPack()?.npcs ?? []);
@@ -399,6 +401,7 @@ export function askWhoToPlay() {
         for (const p of pickable(castPack()?.npcs ?? [])) btn('worldscrawl_who_pick', p.name, { id: p.id }).dataset.id = p.id;
         const pn = personaNow().name || 'User'; // playAsPersona uses the same 'User' fallback
         btn('worldscrawl_who_persona', `Play as my persona (${pn})`, { persona: true });
+        btn('worldscrawl_who_director', 'Director (control no character)', { director: true });
         btn('worldscrawl_who_cancel', 'Cancel', null).style.opacity = '0.75';
         back.addEventListener('click', e => { if (e.target === back) finish(null); });
         document.addEventListener('keydown', onKey, true);

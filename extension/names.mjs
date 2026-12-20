@@ -13,12 +13,15 @@ export { isDistinctiveUnknownAs };
 // place names (left untouched by masking: "Hesk's Room" is a place, not a person), and the cast as it is now (people).
 // figure (M3d): the figure label for a person, from npc.mjs figureOf ({label, word, inView} or null); the second argument says whether the in-view walk is needed (only someone the player knows).
 // self (P1b): the cast id of the character the player controls (or null): they always know their own name.
-let wiring = { reveal: () => false, salt: () => '', places: () => [], people: () => [], figure: () => null, self: () => null };
+export const DIRECTOR = '__director__';
+let wiring = { reveal: () => false, salt: () => '', places: () => [], people: () => [], figure: () => null, self: () => null, director: () => false };
 export function configureNames(w = {}) { wiring = { ...wiring, ...w }; }
 const safe = (f, d) => { try { return f() ?? d; } catch { return d; } };
 export const revealNames = () => !!safe(wiring.reveal, false);
 /** P1b-2: the cast id of the character the player controls (V), or null. Knowledge and relations default to them. */
 export const selfId = () => safe(wiring.self, null);
+/** P4: true when viewing in Director mode (explicit false / DIRECTOR, or null when director wiring is active). */
+export const isDirectorViewer = (viewer = null) => viewer === false || viewer === DIRECTOR || (viewer == null && !!safe(wiring.director, false));
 
 /** P2a: resolve a viewer (person object or cast id; defaults to selfId()) against `people` or wired people. */
 function viewerRecord(viewer, people = null) {
@@ -44,6 +47,7 @@ function knowsRow(n, viewer = selfId(), people = null) {
  * [remember], or /ws-know), or when the card has no unknownAs (nothing else to call them).
  */
 export function knows(n, viewer = selfId(), people = null) {
+    if (isDirectorViewer(viewer)) return { known: true, reason: 'known: director mode' };
     if (revealNames()) return { known: true, reason: 'known: Reveal names is on' };
     const v = viewerRecord(viewer, people);
     if (n?.id && v?.rec?.id && n.id === v.rec.id) return { known: true, reason: 'known: their own name' };
@@ -52,7 +56,7 @@ export function knows(n, viewer = selfId(), people = null) {
     if (!n?.unknownAs) return { known: true, reason: 'known: no unknownAs on the card' };
     return { known: false, reason: `not known: shown as "${n.unknownAs}"` };
 }
-const isKnown = (p, viewer = null, people = null) => (revealNames() ? true : viewer == null && p?.known && typeof p.known === 'object' ? p.known.known !== false : knows(p, viewer ?? selfId(), people).known);
+const isKnown = (p, viewer = null, people = null) => (isDirectorViewer(viewer) || revealNames() ? true : viewer == null && p?.known && typeof p.known === 'object' ? p.known.known !== false : knows(p, viewer ?? selfId(), people).known);
 
 // P3a: directional sees-through state — for a carded viewer, viewer.relations[target.id].sees; for an uncarded id, target.seenBy[viewerId].
 function seesRow(n, viewer = selfId(), people = null) {
@@ -64,6 +68,7 @@ function seesRow(n, viewer = selfId(), people = null) {
 /** P3a: whether `viewer` has explicitly seen through p's disguise/concealment (via npc_unmask or editor), or is p themselves. */
 export function hasSeenThrough(p, viewer = selfId(), people = null) {
     if (!p?.id) return false;
+    if (isDirectorViewer(viewer)) return true;
     const v = viewerRecord(viewer, people);
     if (v?.rec?.id && p.id === v.rec.id) return true;
     return seesRow(p, viewer, people)?.value === true;
@@ -79,6 +84,7 @@ export const figureFor = (p, view = true, viewer = null) => (p ? safe(() => wiri
  */
 export function isFigureMasked(p, viewer = null, people = null) {
     if (!p) return false;
+    if (isDirectorViewer(viewer)) return false;
     const vId = viewer == null ? selfId() : typeof viewer === 'string' ? viewer : viewer?.id ?? null;
     if (vId && p.id === vId) return false;
     if (hasSeenThrough(p, viewer ?? selfId(), people)) return false;
@@ -94,6 +100,7 @@ export function isFigureMasked(p, viewer = null, people = null) {
  */
 export function maskedAs(p, viewer = null, people = null) {
     if (!p) return null;
+    if (isDirectorViewer(viewer)) return null;
     const vId = viewer == null ? selfId() : typeof viewer === 'string' ? viewer : viewer?.id ?? null;
     if (vId && p.id === vId) return null;
     const k = isKnown(p, viewer, people);
@@ -109,6 +116,7 @@ export function maskedAs(p, viewer = null, people = null) {
  */
 export function secretIdentity(p, viewer = null, people = null) {
     if (!p) return null;
+    if (isDirectorViewer(viewer)) return null;
     const vId = viewer == null ? selfId() : typeof viewer === 'string' ? viewer : viewer?.id ?? null;
     if (vId && p.id === vId) return null;
     if (hasSeenThrough(p, viewer ?? selfId(), people)) return null;
@@ -124,6 +132,7 @@ export function secretIdentity(p, viewer = null, people = null) {
  */
 export function shownName(p, viewer = null, people = null) {
     if (!p) return 'someone';
+    if (isDirectorViewer(viewer)) return p.name || 'someone';
     const vId = viewer == null ? selfId() : typeof viewer === 'string' ? viewer : viewer?.id ?? null;
     const k = isKnown(p, viewer, people);
     const base = k || !p.unknownAs ? (p.name || 'someone') : p.unknownAs;
@@ -276,7 +285,7 @@ export function judgeLearn({ person, learner = selfId(), v = selfId(), people = 
     const lId = lRec?.id ?? null;
     if (lId && person.id === lId) return { ok: false, reason: `${person.name} already knows their own name` };
     if (!saidOnly && !present.some(p => p.id === person.id)) return { ok: false, reason: `${person.name} is not here` };
-    const isV = !v || !lId || lId === v;
+    const isV = !lId || (!!v && lId === v);
     const whoLabel = isV ? 'the player' : (lRec?.name || lId);
     if (!isV && !present.some(p => p.id === lId)) return { ok: false, reason: `${whoLabel} is not here` };
     if (knowsRow(person, learner, people ?? present).state === 'named' || !person.unknownAs) return { ok: false, reason: `${whoLabel} already knows ${person.name}'s name` };
@@ -402,7 +411,7 @@ function resolveDisguisedToken(p, id, holder, viewer, list, before = '', figureO
         ? (hasSeenThrough(p, hInfo.rec, list) || (isKnown(p, hInfo.rec, list) && !!figFn(p, true, hId)?.inView))
         : hasSeenThrough(p, viewer ?? selfId(), list);
     if (seen) {
-        if (viewer === false) return p.name || id;
+        if (isDirectorViewer(viewer)) return p.name || id;
         const as = maskedAs(p, viewer, list);
         if (!as) return p.name || id;
         return !before.trim() || /[.!?:]\s*$|\n\s*$/.test(before) ? capFirst(as) : as;

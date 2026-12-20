@@ -229,7 +229,7 @@ export function castPanel(doc, io) {
         const body = $('div', { class: 'cast-preview-body' }, $('p', { class: 'muted' }, 'Loading…'));
         const sel = $('select', { class: 'pf-input cast-preview-known' }, ...[['chat', "the name as this chat has it"], ['known', 'as if the viewer knows their name'], ['unknown', 'as if the viewer does not know their name']].map(([v, t]) => $('option', { value: v }, t)));
         sel.value = previewKnown;
-        const vOpts = [['', 'Viewer: current protagonist'], ...rows.filter(x => x.play && x.id).map(x => [x.id, `Viewer: ${x.name || x.id}`])];
+        const vOpts = [['', 'Viewer: current viewpoint'], ['__director__', 'Viewer: Director'], ...rows.filter(x => x.play && x.id).map(x => [x.id, `Viewer: ${x.name || x.id}`])];
         const viewerSel = $('select', { class: 'pf-input cast-preview-viewer' }, ...vOpts.map(([v, t]) => $('option', { value: v }, t)));
         if (!vOpts.some(([v]) => v === previewViewer)) previewViewer = '';
         viewerSel.value = previewViewer;

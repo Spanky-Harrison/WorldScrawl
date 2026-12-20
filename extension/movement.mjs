@@ -1,25 +1,72 @@
 // Moved out of index.js unchanged (see docs/CODEMAP.md).
 import { LOC_KEY, addressOf, placeStamp } from './actors.mjs';
-import { followersAt } from './npc.mjs';
-import { revealsDestination } from './shared.mjs';
+import { NPC_KEY, NPC_STAMP_V, followersAt } from './npc.mjs';
+import { npc as npcShared, revealsDestination } from './shared.mjs';
 import { PLAIN_DIRECTIONS, addNotice, withArticle } from './brackets.mjs';
 import { worldSeed } from './clock.mjs';
 import { api, currentLocation, isStuck, stuckWhy } from './doors.mjs';
 import { exitsText, fetchLocationCached, fetchRaw, newRoom, primeCache, renderAllExits, warmRooms } from './footer.mjs';
 import { DEFAULTS, MOVE_KEY, ctx, engineBusy, goTarget, revealedAddresses, settings } from './index.js';
 import { mapCtx, relocateFrom } from './patches.mjs';
-import { castPack } from './scene.mjs';
-import { castRecName, viewpointAt, viewpointNow } from './control.mjs';
+import { castPack, peopleNow } from './scene.mjs';
+import { castName, castRecName, viewpointAt, viewpointNow } from './control.mjs';
 
 /** The player's latest line. A command WorldScrawl hid (/hide, flagged worldscrawl_cmd) still counts: it is the player's line
  *  and its stamps are this turn's; a line the player hid by hand does not. */
 const lastUserIndex = chat => { for (let i = chat.length - 1; i >= 0; i--) { const m = chat[i]; if (m?.is_user && (!m.is_system || m.extra?.worldscrawl_cmd)) return i; } return -1; };
 
-function stamp(msg, loc, move) {
+const escRe = s => String(s ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** P4 (§3): cast characters named in a director's move line (outside brackets and place names), in mention order. */
+export function moversInLine(text, people = [], { places = [] } = {}) {
+    let cleaned = String(text ?? '').replace(/\[[^\]]*\]/g, ' ');
+    for (const pl of [...(places ?? [])].filter(x => typeof x === 'string' && x.trim()).sort((a, b) => b.length - a.length)) {
+        cleaned = cleaned.replace(new RegExp(escRe(pl.trim()), 'gi'), ' ');
+    }
+    // Count first-name tokens across cast so a unique first name ("Mara" for "Mara Quill") matches cleanly.
+    const firstWord = s => String(s ?? '').trim().split(/\s+/)[0] || '';
+    const firstCounts = new Map();
+    for (const p of people ?? []) {
+        const fw = firstWord(p?.name).toLowerCase();
+        if (fw.length >= 3) firstCounts.set(fw, (firstCounts.get(fw) ?? 0) + 1);
+    }
+    const hits = [];
+    for (const p of people ?? []) {
+        if (!p?.id) continue;
+        const fw = firstWord(p.name);
+        const uniqueFirst = fw.length >= 3 && firstCounts.get(fw.toLowerCase()) === 1 && fw !== String(p.name ?? '').trim() ? [fw] : [];
+        const terms = [p.name, ...uniqueFirst, ...(Array.isArray(p.aliases) ? p.aliases : [])].filter(x => typeof x === 'string' && x.trim());
+        let first = Infinity;
+        for (const t of terms) {
+            if (!npcShared.nameIn(cleaned, t)) continue;
+            const m = new RegExp('(?<![\\p{L}\\p{N}_])' + escRe(t.trim()) + '(?![\\p{L}\\p{N}_])', 'iu').exec(cleaned);
+            if (m && m.index < first) first = m.index;
+        }
+        if (first < Infinity) hits.push({ p, at: first });
+    }
+    hits.sort((a, b) => a.at - b.at);
+    return hits.map(h => h.p);
+}
+
+function stamp(msg, loc, move, movers = null) {
     msg.extra = msg.extra ?? {};
-    // P1b-2: the controlled character's position, by cast id. An actor already placed on this message is kept.
-    msg.extra[LOC_KEY] = placeStamp(msg.extra[LOC_KEY], viewpointNow(ctx().chat ?? []), loc.address);
-    if (move) msg.extra[MOVE_KEY] = move;
+    const v = viewpointNow(ctx().chat ?? []);
+    if (v) {
+        // P1b-2: the controlled character's position, by cast id. An actor already placed on this message is kept.
+        msg.extra[LOC_KEY] = placeStamp(msg.extra[LOC_KEY], v, loc.address);
+        if (move) msg.extra[MOVE_KEY] = move;
+        return;
+    }
+    // P4 (§3): in director mode, stamp each named mover's position + npc_stay and record mover ids on MOVE_KEY.
+    const list = (movers ?? []).filter(m => m?.id);
+    if (list.length) {
+        msg.extra[NPC_KEY] = Array.isArray(msg.extra[NPC_KEY]) ? msg.extra[NPC_KEY] : [];
+        for (const m of list) {
+            msg.extra[LOC_KEY] = placeStamp(msg.extra[LOC_KEY], m.id, loc.address);
+            msg.extra[NPC_KEY] = msg.extra[NPC_KEY].filter(s => !(s?.type === 'npc_stay' && s.id === m.id));
+            msg.extra[NPC_KEY].push({ v: NPC_STAMP_V, type: 'npc_stay', id: m.id, place: loc.address, swipe: null });
+        }
+    }
+    if (move) msg.extra[MOVE_KEY] = list.length ? { ...move, movers: list.map(m => m.id) } : move;
 }
 
 /** A move into a stuck door (engineMove's `stuck`): no move, no time; the attempt is narrated (narration.door_stuck_move). */
@@ -423,13 +470,34 @@ export function whoMoves() {
 }
 /** The party is not stored. It is the player, then whoever is following them. */
 export function partyMembers() {
+    const chat = ctx().chat ?? [];
+    const cast = castPack()?.npcs ?? [];
+    const v = viewpointNow(chat);
+    if (!v) {
+        // P4 (§6.4): in director mode, {{party}} = the movers named in the director's line (+ anyone following them).
+        const ui = lastUserIndex(chat);
+        const msg = ui >= 0 ? chat[ui] : null;
+        const stamped = Array.isArray(msg?.extra?.[MOVE_KEY]?.movers) ? msg.extra[MOVE_KEY].movers : [];
+        let ids = stamped.filter(Boolean);
+        if (!ids.length && msg?.mes) {
+            try { ids = moversInLine(msg.mes, peopleNow(), { places: castPack()?.names ?? [] }).map(p => p.id); } catch { ids = []; }
+        }
+        const out = ids.map(id => ({ id, name: castName(cast, id) }));
+        if (out.length && chat.length) {
+            try {
+                const seen = new Set(ids);
+                for (const f of followersAt(chat, chat.length - 1, cast)) {
+                    if (seen.has(f.who) && !seen.has(f.id)) { seen.add(f.id); out.push({ id: f.id, name: f.name }); }
+                }
+            } catch { /* ignore */ }
+        }
+        return out;
+    }
     let extra = [];
-    const v = viewpointNow(ctx().chat ?? []); // P1b-2: V, then whoever follows V (nobody in director mode)
     try {
-        const chat = ctx().chat ?? [];
-        if (chat.length && v) extra = followersAt(chat, chat.length - 1, castPack()?.npcs ?? []).filter(f => f.who === v);
+        if (chat.length) extra = followersAt(chat, chat.length - 1, cast).filter(f => f.who === v);
     } catch { extra = []; }
-    return [{ id: v, name: whoMoves() }, ...extra.map(f => ({ id: f.id, name: f.name }))]; // no pick yet: the persona alone (no turn runs then)
+    return [{ id: v, name: whoMoves() }, ...extra.map(f => ({ id: f.id, name: f.name }))];
 }
 /**
  * {{party}}: the names of the party. Today the group is only the player, so this is whoMoves()
@@ -448,6 +516,7 @@ async function goAction(arg) {
     if (engineBusy) return 'WorldScrawl: already moving.';
     if (!arg) { toastr.warning('Usage: /ws-go <direction or known place>'); return ''; }
     if (c.characterId === undefined && !c.groupId) { toastr.warning('Open a chat first.'); return ''; }
+    if (!viewpointNow(c.chat ?? [])) { toastr.warning('In director mode, name who is moving in your message (e.g. "Mara goes [move] north").'); return ''; }
     const here = await currentLocation();
     const exit = here.exits.find(e => e.direction.toLowerCase() === arg.toLowerCase());
     if (exit) return goTarget({ direction: exit.direction });

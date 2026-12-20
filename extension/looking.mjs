@@ -6,7 +6,9 @@ import { askValid, baseReply, gen, narrativeDig, nearbyRooms } from './dig.mjs';
 import { barrierOf, barrierWord, changesOf, currentLocation, doorCandidates, doorChange, doorOverrides, ensurePrompts, isStuck, openChanges, sightOf, soundOf, stuckWhy, viewOf } from './doors.mjs';
 import { fetchLocationCached } from './footer.mjs';
 import { CHANGE_KEY, ctx } from './index.js';
-import { BREAK_RE, ELSEWHERE, OPEN, STAY, UNCLEAR, cleanAnswer, destLabel, discoveredTargets, displayName, engineMove, engineTravel, exitLabel, exitLabels, hereAreas, keyFor, keyWords, matchCandidates, matchKey, namedInText, nearestWaysOut, normKey, optionLines, parseIntentAnswer, parseYesNo, partyText, pickKey, previousAddress, sameName, stamp, stuckAttempt, travelCandidates, trimAnswer, words } from './movement.mjs';
+import { BREAK_RE, ELSEWHERE, OPEN, STAY, UNCLEAR, cleanAnswer, destLabel, discoveredTargets, displayName, engineMove, engineTravel, exitLabel, exitLabels, hereAreas, keyFor, keyWords, matchCandidates, matchKey, moversInLine, namedInText, nearestWaysOut, normKey, optionLines, parseIntentAnswer, parseYesNo, partyText, pickKey, previousAddress, sameName, stamp, stuckAttempt, travelCandidates, trimAnswer, words } from './movement.mjs';
+import { viewpointNow } from './control.mjs';
+import { castPack, peopleNow } from './scene.mjs';
 import { revealsDestination } from './shared.mjs';
 
 // ---- Looking and doors (the party never moves).
@@ -191,9 +193,12 @@ async function parseIntent(msg) {
                 else { // no way out from this room: nearest way out through visited rooms (normal route rules)
                     const best = await nearestWaysOut(loc, isRegion);
                     if (best.length === 1) {
+                        const v = viewpointNow(ctx().chat ?? []);
+                        const movers = v ? null : moversInLine(msg.mes, peopleNow(), { places: castPack()?.names ?? [] });
+                        if (!v && !movers.length) return { kind: 'bracket_failed', loc, note: 'In director mode, name who is moving (e.g. "Mara leaves the tavern").', verb: 'move', command: true };
                         const res = await engineTravel(best[0].address);
                         if (!res.ok) return { kind: ELSEWHERE, loc };
-                        stamp(msg, res.to, res.move);
+                        stamp(msg, res.to, res.move, movers);
                         return { kind: 'move', loc: res.to };
                     }
                     if (best.length > 1) return { kind: 'which', loc, prefix: WAY_OUT_PREFIX, candidates: best };
@@ -224,10 +229,13 @@ async function parseIntent(msg) {
     }
     const nearArea = !dirs.includes(choice) && cands.find(x => x.label === choice && x.area);
     if (nearArea && hereAreas(loc).some(a => sameName(a.name, nearArea.name))) return { kind: 'already', loc, name: nearArea.name };
+    const v = viewpointNow(ctx().chat ?? []);
+    const movers = v ? null : moversInLine(msg.mes, peopleNow(), { places: castPack()?.names ?? [] });
+    if (!v && !movers.length) return { kind: 'bracket_failed', loc, note: 'In director mode, name who is moving (e.g. "Mara goes north").', verb: 'move', command: true };
     const res = place ? await engineTravel(place.address, place.prefix ?? null) : await engineMove(choice);
     if (!res.ok && res.stuck) { stuckAttempt(msg, res.stuck); return { kind: 'door', loc }; } // a stuck door: the attempt is narrated
     if (!res.ok) return { kind: ELSEWHERE, loc, noRoute: place?.label ?? null };
-    stamp(msg, res.to, res.move);
+    stamp(msg, res.to, res.move, movers);
     return { kind: 'move', loc: res.to };
 }
 

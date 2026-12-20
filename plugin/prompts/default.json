@@ -2029,6 +2029,28 @@
       "text": "Who knows what:\n{{lines}}\nDo not reveal or hint at anything through a character who does not know it: they neither say it nor act on it. Keep calling each person by the label your character knows. Other characters use the labels they know."
     },
     {
+      "id": "narration.knowledge_director",
+      "title": "Narration: who knows what (director mode)",
+      "description": "Alongside (director mode, right after the people-here block): per-character knowledge notes using real names, with no player character.",
+      "group": "narration",
+      "locked": "The game fills these from the cast and the stamps.",
+      "placeholders": [
+        {
+          "name": "lines"
+        }
+      ],
+      "text": "Who knows what:\n{{lines}}\nDo not reveal or hint at anything through a character who does not know it: they neither say it nor act on it. Use each person's real name in narration; characters themselves use only the names or labels they know."
+    },
+    {
+      "id": "narration.director",
+      "title": "Narration: director mode",
+      "description": "Alongside (director mode, when the player controls no character): tells the narrator to write the scene as a whole from outside any one character.",
+      "group": "narration",
+      "locked": "Added automatically in director mode.",
+      "placeholders": [],
+      "text": "Director mode: the player controls no character. Narrate the scene as a whole, from outside any one character. You know everything; the notes below say what each character knows."
+    },
+    {
       "id": "narration.knowledge_self",
       "title": "Narration: knowledge block, player character label",
       "description": "Piece: how the Who knows what block refers to the player's own character.",
@@ -2254,6 +2276,20 @@
       "locked": "A label inside a Relationships line.",
       "placeholders": [],
       "text": "(doesn't recognise them here)"
+    },
+    {
+      "id": "narration.npc_disguised_as",
+      "title": "Narration: disguised person header (director mode)",
+      "description": "Piece: appended in parentheses to a disguised person's real name in director mode, e.g. 'Hesk (disguised as a bulky shrouded figure)'.",
+      "group": "narration",
+      "piece": true,
+      "locked": "A label inside a person's header in director mode.",
+      "placeholders": [
+        {
+          "name": "shown"
+        }
+      ],
+      "text": "disguised as {{shown}}"
     },
     {
       "id": "narration.name_gate",
@@ -3747,12 +3783,12 @@
     {
       "id": "npc.tracker_who_none",
       "title": "People: after-reply tracker, the player's line with no character",
-      "description": "Piece: the label of the player's line in the after-reply tracker ({{speaker}}) when no character is picked.",
+      "description": "Piece: the label of the player's line in the after-reply tracker ({{speaker}}) in director mode (no controlled character).",
       "group": "npc",
       "piece": true,
       "locked": "A label; the game puts it in front of the player's line.",
       "placeholders": [],
-      "text": "Player"
+      "text": "Director"
     },
     {
       "id": "npc.tracker_controls",
@@ -3771,12 +3807,12 @@
     {
       "id": "npc.tracker_no_pc",
       "title": "People: after-reply tracker, no character picked",
-      "description": "Piece: the after-reply tracker's {{controls}} when no character is picked: the player's own character is not listed.",
+      "description": "Piece: the after-reply tracker's {{controls}} in director mode (no controlled character): every character is listed.",
       "group": "npc",
       "piece": true,
       "locked": "A rule the game adds when no character is picked.",
       "placeholders": [],
-      "text": "The player's own character is not listed and gets no item."
+      "text": "The player directs the scene; every character is listed."
     },
     {
       "id": "npc.tracker_targets",
@@ -4306,6 +4342,26 @@
       ]
     },
     {
+      "id": "npc.who_director",
+      "title": "People: who the message is about (director mode)",
+      "description": "Step 1 of 1 (director mode, only when the message does not already name one person here): who the director's message is about.",
+      "group": "npc",
+      "locked": "The game reads the answer as one person's id, or nobody.",
+      "text": "The scene is in {{place}}.\n{{said}}\n\nWho is the message about?\n{{options}}\n\nReply with just the key.",
+      "placeholders": [
+        {
+          "name": "place"
+        },
+        {
+          "name": "said"
+        },
+        {
+          "name": "options",
+          "generated": true
+        }
+      ]
+    },
+    {
       "id": "npc.who_nobody",
       "title": "People: who is being addressed, option nobody",
       "description": "Piece: the meaning of the nobody answer in People: who is being addressed (the other keys are the people here, by handle).",
@@ -4427,6 +4483,32 @@
         },
         {
           "name": "pc"
+        }
+      ]
+    },
+    {
+      "id": "npc.remember_system_director",
+      "title": "People: remembering, system prompt (director mode)",
+      "description": "Step 1 of 1 (director mode): the system prompt for the remember question with no controlled protagonist (leaves starting attitude unknown).",
+      "group": "npc",
+      "locked": "The game reads the JSON answer with these keys.",
+      "text": "You write the record card for a person the story has met. The card becomes canon for the rest of the game, so fill every field. First record everything the story established about them. Then fill every remaining gap with plausible details that fit what the story said and the setting (memory is never filled in); never contradict the story. Always write people by their real name. Names kept hidden in the story are still written here by their real name. {{reply}}: {\"name\": \"...\", \"unknownAs\": \"what a stranger would call them before learning the name, e.g. 'the landlady' (empty if the name is all anyone would use)\", \"pronouns\": \"e.g. she, he, they\", \"kind\": \"what they are: human, unless the story says otherwise\", \"identity\": {\"role\": \"their role or job in a few words, e.g. 'landlady of the Drowned Rat'\", \"gist\": \"who they are in one line, e.g. 'a stern, watchful widow who runs the inn alone'\"}, \"appearance\": {\"gist\": \"a very short first impression, e.g. 'big woman with copper braids, in plain work clothes'\", \"features\": {\"hair\": \"...\", \"eyes\": \"...\", \"face\": \"...\"}, \"notes\": \"2-3 sentences, physical only: build, age, face, hair, distinguishing marks\"}, \"outfit\": {\"note\": \"one or two sentences: what they usually wear and carry\", \"dress_as\": \"who they dress as, in a few plain words, e.g. 'a working widow'\", \"wearing\": [\"what they wear now, at most 4, each one of these garments with a colour or material in front when the story gives one: {{garments}}\"]}, \"personality\": {\"manner\": \"how they behave, one or two sentences\", \"speech\": \"how they speak, one sentence\", \"says\": \"a phrase they tend to say (empty if none fits)\", \"wants\": \"what they want, one short sentence\"}, \"facts\": [\"short facts about who they are, with no end date\"], \"memory\": [\"one short line for each memory this person already has from the story so far, at most 8\"], \"unconfirmed\": [\"the path of each field you made up rather than took from the story, e.g. 'appearance.features.eyes', 'personality.says', 'identity.gist'\"]}.\n\nfacts: {{fact_rules}} Their role and who they are in one line go in identity, not in facts. Clothes and scent go in appearance or outfit, or in speech. A detail of a place or an object (for example \"works at an anvil scarred by decades\") is left out unless it says who they are. An empty list is fine.\n\nmemory lists only what the story shows this person witnessed, did or was told before now. {{memory_rules}} A memory is never made up: it is not part of filling the gaps, and nothing in memory goes in unconfirmed. If the story shows none, leave memory empty. At most 8; keep the most important.\n\nList in unconfirmed only the fields you made up; leave it empty if the story gave you everything.",
+      "placeholders": [
+        {
+          "name": "reply",
+          "generated": true
+        },
+        {
+          "name": "fact_rules",
+          "generated": true
+        },
+        {
+          "name": "memory_rules",
+          "generated": true
+        },
+        {
+          "name": "garments",
+          "generated": true
         }
       ]
     },

@@ -8,9 +8,10 @@ import { barHere, barrierOf, changesOf, currentLocation, doorCandidates, doorCha
 import { exitsText } from './footer.mjs';
 import { CHANGE_KEY, ctx, toolsOn } from './index.js';
 import { doorOptions, exitTargetLabel, lookOptions, narrativeDoor, narrativeLook, whichDoorText } from './looking.mjs';
-import { ELSEWHERE, STAY, alreadyText, displayName, engineMove, engineTravel, keyFor, namedInText, optionLines, partyText, pickKey, sameName, sameWord, stamp, stuckAttempt, travelCandidates, words } from './movement.mjs';
+import { ELSEWHERE, STAY, alreadyText, displayName, engineMove, engineTravel, keyFor, moversInLine, namedInText, optionLines, partyText, pickKey, sameName, sameWord, stamp, stuckAttempt, travelCandidates, words } from './movement.mjs';
 import { revealsDestination } from './shared.mjs';
-import { castPack, learnNameOn, loreChain, lorePersonFor, offerRemember, renderTokens, requestLore, runFind } from './scene.mjs';
+import { castPack, learnNameOn, loreChain, lorePersonFor, offerRemember, peopleNow, renderTokens, requestLore, runFind } from './scene.mjs';
+import { viewpointNow } from './control.mjs';
 import { planWait, stampWait } from './waits.mjs';
 
 // ---- Bracket commands: "I [move] north", "I [look] out the window". One verb table for bracket verbs and slash
@@ -145,10 +146,13 @@ export async function bracketIntent(msg, b) {
             ...cands.filter(x => !x.direction).map(x => ({ key: keyFor(x.name ?? x.label, taken), label: x.label, match: x.name ?? x.label, place: x }))];
         const hit = await bracketTarget(loc, b, opts);
         if (!hit) return failed(loc, `[${b.word}] ${b.target}: there is no exit or known place called "${b.target}" here.`);
+        const v = viewpointNow(ctx().chat ?? []);
+        const movers = v ? null : moversInLine(msg.mes, peopleNow(), { places: castPack()?.names ?? [] });
+        if (!v && !movers.length) return failed(loc, `In director mode, name who is moving (e.g. "Mara goes [${b.word}] ${b.target}").`);
         const res = hit.exit ? await engineMove(hit.exit.direction) : await engineTravel(hit.place.address, hit.place.prefix ?? null);
         if (!res.ok && res.stuck) { stuckAttempt(msg, res.stuck); return { kind: 'door', loc }; } // a stuck door: the attempt is narrated
         if (!res.ok) return failed(loc, `[${b.word}] ${b.target}: ${res.error ?? 'there is no way there from here.'}`);
-        stamp(msg, res.to, res.move);
+        stamp(msg, res.to, res.move, movers);
         return { kind: 'move', loc: res.to };
     }
     if (b.verb === 'look') {
@@ -362,6 +366,7 @@ export function factsText(loc, move, toolsOn, extra = {}) {
     const place = displayName(loc);
     const lines = [
         P('narration.header'),
+        extra.director || '', // P4: director mode instruction (no controlled character)
         P('narration.location', { place: `${loc.name}${loc.subregion?.name && loc.subregion.name !== loc.name ? `, ${loc.subregion.name}` : ''}${loc.region?.name ? ` (${loc.region.name})` : ''}`, description: loc.description ?? '' }),
         extra.lore_index || '',
         extra.lore_fed || '',

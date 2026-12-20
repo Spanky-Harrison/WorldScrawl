@@ -2,7 +2,7 @@
 import { toldExpiry } from './generations.mjs';
 import { setPrompts, hasPrompts } from './shared.mjs';
 import { LOC_KEY, partyAddresses, positionOf, actorHistory } from './actors.mjs';
-import { viewpointAt, viewpointNow } from './control.mjs';
+import { directorPositionAt, viewpointAt, viewpointNow } from './control.mjs';
 import { defaultWorldId, worldMissing } from './clock.mjs';
 import { applyNudge, chatKey } from './expiry.mjs';
 import { exitsCache, fetchLocationCached } from './footer.mjs';
@@ -155,8 +155,8 @@ function stampHistory(before, actor = viewpointNow(ctx().chat ?? [])) {
 }
 /** The raw player position (before merge redirects) and the message it was stamped on. */
 function storedStamp() {
-    const chat = ctx().chat ?? [], actor = viewpointNow(chat); // P1b-2: the controlled character's position
-    const p = positionOf(chat, chat.length - 1, actor);
+    const chat = ctx().chat ?? [], actor = viewpointNow(chat); // P1b-2: the controlled character's position; P4: last story move in director mode
+    const p = actor ? positionOf(chat, chat.length - 1, actor) : directorPositionAt(chat, chat.length - 1);
     return p ? { address: p.address, index: p.index } : null;
 }
 
