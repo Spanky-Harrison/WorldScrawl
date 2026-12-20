@@ -44,15 +44,15 @@ const DUMP = !!process.env.R5_DUMP;
 // ---- the world: Riverton, the common room's back door locked, the courtyard's kitchen door a plain door to open and close.
 const HESK = person({
     id: 'hesk', name: 'Zqxhesk', unknownAs: 'the landlady', pronouns: 'she', role: 'landlady',
-    gist: 'Stern, watchful, sharp-tongued.', manner: 'Watches the room.', speech: 'Low and quick.', says: '"Two coppers."',
+    gist: 'Stern, watchful, sharp-tongued.', manner: 'Watches the room.', speech: 'Low and quick.', says: '"Two coppers."', wants: 'keep the inn out of debt',
     features: { hair: 'copper braids' },
     // LD-7 M3a: a mark anyone can see and a catalog garment (the served Riverton names the core pack), so the narrator
     // block has its Marks line and its clothing words.
     marks: [{ id: 'brow-scar', at: ['eye_l'], text: 'a thin white scar through her left eyebrow' }],
     worn: [{ id: 'shift', garment: 'chemise', color: 'white' }, { id: 'dress', garment: 'peasant_dress', color: 'black', bare: ['shoulder_l', 'shoulder_r'] }],
     looks: 'a big woman with copper braids', notes: 'Tall and raw-boned.', outfit: 'Widow\'s black and an apron.',
-    secrets: ['owes the brewer money'], relations: { Bryn: { bond: 'an old friend' } },
-    facts: ['keeps the keys', 'Came to Riverton as a bargeman\'s daughter.'], historical: ['Threw a drunk out last week.'],
+    secrets: [{ id: 'brewer', text: 'owes the brewer money', cover: 'says she owes nobody' }], relations: { Bryn: { bond: 'an old friend' } },
+    facts: [{ text: 'keeps the keys', core: true }, 'Came to Riverton as a bargeman\'s daughter.'], historical: ['Threw a drunk out last week.'],
     schedule: [{ place: TAVERN, activity: 'pouring drinks', from: '06:00', to: '20:00', importance: 'high' }, { place: SQUARE, activity: 'walking the square', from: '20:00', to: '22:00' }, { activity: 'asleep', where: 'her own room', near: 'riverton:drowned_rat', from: '22:00', to: '06:00' }],
 });
 const LANE = 'riverton:streets/market_lane', BOOTH = 'riverton:streets/stall';
@@ -459,6 +459,7 @@ const ALLOW = {
     'narration.knowledge_other_disguised': 'a disguised person seen through by V but not by bystanders; covered in p3a-disguises',
     'narration.knowledge_other_unnamed': 'a person known by name to V whose name is unknown to bystanders; covered in p3a-disguises',
     'narration.npc_unrecognised': 'a relation toward a disguised person fed at deep focus or when named; covered in p3a-disguises',
+    'narration.knowledge_secret_known': 'a secret known to at least one bystander present; covered in p5-m6a-secrets',
     'npc.outfit_glossary': 'an unusual catalog material (star cloth) worn; covered in outfit-visibility',
 };
 // (a) sees only text outside every entry. Text inside placeholder values is R8 (c), below: since R8 the map-edit op list
