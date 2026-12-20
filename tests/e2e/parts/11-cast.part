@@ -731,3 +731,32 @@
     }));
     check('P3a: Cast file-edit form omits play-time sees-through checkboxes', p3aFileEdit.seesSelf === 0 && p3aFileEdit.selfSees === 0 && p3aFileEdit.relSees === 0 && p3aFileEdit.fileMode, JSON.stringify(p3aFileEdit));
     await cw.locator('.castform .cast-cancel').click(); await cw.waitForTimeout(300);
+
+    // ---- P3b: Cast editor inline ⚠ storeCheck warnings on figure labels / distinctive unknownAs (warning-only, never blocks Save, never rewrites, ignores bare common nouns).
+    const p3bDisg = await p3aPinDisguise('a grey pilgrim');
+    await p3aReopenCast();
+    await cw.evaluate(() => wsCast.selectId('hesk', 'resolved')); await cw.waitForTimeout(300);
+    await cw.locator('button.cast-edit:not([disabled])').click(); await cw.waitForTimeout(300);
+    const p3bMemBox = cw.locator('.cf-row[data-field="memory"] textarea');
+    const p3bMemOrig = await p3bMemBox.inputValue();
+    await p3bMemBox.fill((p3bMemOrig ? p3bMemOrig + '\n' : '') + 'Met a grey pilgrim at dawn.');
+    const p3bWantsBox = cw.locator('.cf-row[data-field="wants"] input');
+    await p3bWantsBox.fill('Speak with the guard');
+    await cw.locator('.castform .cf-addfacts').click(); await cw.waitForTimeout(100);
+    await cw.locator('.castform .cf-factsrow input[type="text"]').last().fill('Knows the grey pilgrim');
+    await cw.waitForTimeout(200);
+    const p3bWarn = await cw.evaluate(() => ({
+        memWarn: document.querySelector('.castform .cf-warn[data-for="memory.warn"]')?.textContent ?? '',
+        factsWarn: document.querySelector('.castform .cf-warn[data-for="facts.warn"]')?.textContent ?? '',
+        wantsWarn: document.querySelector('.castform .cf-warn[data-for="wants.warn"]')?.textContent ?? '',
+        saveDisabled: !!document.querySelector('.castform .cast-save')?.disabled,
+        memVal: document.querySelector('.castform .cf-row[data-field="memory"] textarea')?.value ?? '',
+        factVal: [...document.querySelectorAll('.castform .cf-factsrow input[type="text"]')].at(-1)?.value ?? '',
+    }));
+    check('P3b: Cast editor shows inline ⚠ warnings for figure labels in memory & facts without rewriting text or blocking Save, and leaves bare nouns unflagged',
+        p3bDisg && /⚠.*grey pilgrim/i.test(p3bWarn.memWarn) && /⚠.*grey pilgrim/i.test(p3bWarn.factsWarn) && !p3bWarn.wantsWarn
+        && !p3bWarn.saveDisabled && p3bWarn.memVal.includes('Met a grey pilgrim at dawn.') && p3bWarn.factVal === 'Knows the grey pilgrim',
+        JSON.stringify(p3bWarn));
+    await cw.locator('.castform .cast-cancel').click(); await cw.waitForTimeout(300);
+    await p3aPinDisguise('');
+    await p3aReopenCast();
