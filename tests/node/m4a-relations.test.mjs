@@ -53,7 +53,7 @@ async function narrate(h, said, reply = null) {
     await scene.applyFacts();
     return h.text();
 }
-const relLine = text => (text.match(/^.*Relationships: .*$/m) ?? [''])[0];
+const relLine = text => (text.match(/Relationships: .*$/m) ?? [''])[0];
 const herLine = text => (text.split('\n').find(l => /^(The landlady|Hesk)\b.*:/.test(l)) ?? '');
 
 test('T2: Hesk engaged with Old Tom present gets her relation to him, named as the player knows him; never his name or cast id', async () => {
