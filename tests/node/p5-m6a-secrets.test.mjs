@@ -479,3 +479,84 @@ test('P5 knowledgeBlock soft cap: protagonist secret notes are never dropped, NP
     assert.ok(dropped.length >= 2, 'soft cap dropped excess engaged NPC secret notes');
     assert.match(block, /Your character's secret \(Carries a forged seal from the magistrate\)/, 'protagonist secret note is never dropped');
 });
+
+
+const callNotes = m => { const r = m.extra?.worldscrawl_calls; return Array.isArray(r) ? r : Object.values(r ?? {}).flat(); };
+
+test('P5 Ast R1 #1: a fact naming disguised V is tagged (doesn\'t recognise them here) for an unseeing NPC across core, [lore], named, focused and deep; untagged once they see through V', async () => {
+    const heskFacts = [
+        { text: 'Owes Mara three silver for a delivery', core: true },
+        'Mara sleeps in the loft on market nights',
+        'Keeps a spare key under the loose brick',
+    ];
+    const TAG = " (doesn't recognise them here)";
+    const unmask = async c => {
+        reply(c, 'Hesk pulls back the hood and sees who it is.', { [NPC.NPC_KEY]: [{ v: 2, type: 'npc_unmask', id: 'mara', who: 'hesk', value: true }] });
+        await scene.refreshLivePlaces();
+    };
+    for (const sees of [false, true]) {
+        await withCast({
+            maraOpts: { appearance: { gist: 'wiry woman', disguise: 'a hooded courier' } },
+            heskOpts: { facts: heskFacts },
+        }, async ({ c, narrate }) => {
+            if (sees) await unmask(c);
+            const check = (label, text, fact, where) => {
+                const line = text.split('\n').find((l, i, L) => where(l, i, L) && l.includes(fact));
+                assert.ok(line, label + ' (sees=' + sees + '): fact "' + fact + '" is fed:\n' + text);
+                if (sees) assert.ok(!line.includes(fact + TAG), label + ': untagged once Hesk sees through Mara:\n' + line);
+                else assert.ok(line.includes(fact + TAG), label + ': tagged while Hesk does not see through disguised Mara:\n' + line);
+                assert.ok(!text.includes(TAG.trim() + ' ' + TAG.trim()), label + ': tag never doubled');
+            };
+            check('core facts (T2)', await narrate('I ask Hesk about her debts.'), 'Owes Mara three silver for a delivery', l => l.startsWith('Hesk') && l.includes('Core facts:'));
+            check('[lore] topical facts', await narrate('I ask Bryn about the weather.', { worldscrawl_lore: [{ swipe: 0, place: 'Hesk', level: '', source: 'bracket' }] }), 'Mara sleeps in the loft on market nights', l => l.startsWith('Hesk') && l.includes('Also true:'));
+            check('focused depth', await narrate('I ask Hesk how her day is going.'), 'Mara sleeps in the loft on market nights', (l, i, L) => l.startsWith('Known facts:') && L.slice(0, i).some(x => x.startsWith('More about Hesk')));
+            check('deep depth', await narrate("Tell me about Hesk's past."), 'Mara sleeps in the loft on market nights', (l, i, L) => l.startsWith('Known facts:') && L.slice(0, i).some(x => x.startsWith('More about Hesk')) && L.some(x => x.startsWith('Secrets:')));
+        });
+    }
+    // Named facts (Q3): no lore request, Hesk not in focus, the player's line names Mara.
+    for (const sees of [false, true]) {
+        await withCast({
+            maraOpts: { appearance: { gist: 'wiry woman', disguise: 'a hooded courier' } },
+            heskOpts: { facts: heskFacts },
+        }, async ({ c, narrate }) => {
+            if (sees) await unmask(c);
+            const text = await narrate('I ask Bryn whether Mara paid her tab.');
+            const line = text.split('\n').find(l => l.startsWith('Hesk') && l.includes('Also true'));
+            assert.ok(line, 'named facts (sees=' + sees + "): Hesk's named fact is fed:\n" + text);
+            assert.ok(line.includes('Mara sleeps in the loft on market nights'), line);
+            if (sees) assert.doesNotMatch(line, /doesn't recognise them here/, 'named facts untagged once Hesk sees through Mara: ' + line);
+            else assert.match(line, /Mara sleeps in the loft on market nights \(doesn't recognise them here\)/, 'named facts tagged: ' + line);
+        });
+    }
+});
+
+test('P5 Ast R1 #2: same-turn reveals "here" + explicit handle stamp one npc_reveal per (target, secret, knower); an unresolved "to" logs a skipped Activity note', async () => {
+    await withCast({}, async ({ c }) => {
+        const idx = reply(c, 'Hesk confesses the guild chest theft to everyone, and Bryn hears it too.');
+        const listed = scene.listedPeople(c.chat, idx, TAVERN);
+        const heskRow = listed.find(p => p.npcId === 'hesk');
+        const parsed = readTrackerAnswer(JSON.stringify({ place: null, people: [
+            { id: heskRow.id, action: 'reveal', secret: 'debt', to: 'here' },
+            { id: heskRow.id, action: 'reveal', secret: 'debt', to: 'bryn' },
+            { id: heskRow.id, action: 'reveal', secret: 'debt', to: 'mara' },
+        ] }));
+        await applyTrackerResult(idx, parsed);
+        const stamps = (c.chat[idx].extra.worldscrawl_npc ?? []).filter(s => s.type === 'npc_reveal');
+        const keys = stamps.map(s => [s.id, s.secret, s.to].join('|'));
+        assert.deepEqual([...keys].sort(), ['hesk|debt|bryn', 'hesk|debt|mara'], 'one stamp per (target, secret, knower): ' + JSON.stringify(keys));
+    });
+    await withCast({}, async ({ c }) => {
+        const idx = reply(c, 'Hesk tells someone about the cellar.');
+        const listed = scene.listedPeople(c.chat, idx, TAVERN);
+        const heskRow = listed.find(p => p.npcId === 'hesk');
+        const parsed = readTrackerAnswer(JSON.stringify({ place: null, people: [
+            { id: heskRow.id, action: 'reveal', secret: 'cellar', to: 'you' },
+        ] }));
+        await applyTrackerResult(idx, parsed);
+        const stamps = (c.chat[idx].extra.worldscrawl_npc ?? []).filter(s => s.type === 'npc_reveal');
+        const notes = callNotes(c.chat[idx]);
+        const unresolved = notes.filter(n => n.kind === 'npc_reveal' && n.status === 'skipped' && /no saved person matched "you" \(to\)/.test(n.reason));
+        assert.equal(stamps.length, 0, 'unresolved "you" stamps nothing');
+        assert.equal(unresolved.length, 1, 'unresolved "you" is logged as skipped: ' + JSON.stringify(notes));
+    });
+});
