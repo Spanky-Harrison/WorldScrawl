@@ -262,6 +262,7 @@ test('P5 Q3 namedFacts: exact portal trigger, never own name, unknown real name 
     }, async ({ narrate }) => {
         const text = await narrate('Have you seen Bryn around?');
         assert.match(text, /owes her six copper for cider \(doesn't recognise them here\)/);
+        assert.doesNotMatch(text, /\(doesn't recognise them here\) \(doesn't recognise them here\)/, 'a named fact tagged in namedFacts is not tagged a second time in npcSlices');
     });
 });
 
