@@ -448,15 +448,16 @@ function dropNoopProposal(chat, identity, at, name) {
     return true;
 }
 function trackerPayloads(people) {
-    const stamps = [], found = [], names = [], dropped = [];
+    const stamps = [], found = [], names = [], unmasks = [], dropped = [];
     for (const p of people ?? []) {
         if (p.action === 'found') { found.push(p.name || p.id); continue; } // name-ok: inbound (tracker answer)
         if (p.action === 'name') { names.push({ id: p.id, name: p.name || '' }); continue; } // name-ok: inbound (tracker answer)
+        if (p.action === 'unmask') { unmasks.push({ id: p.id, who: p.who ?? 'here' }); continue; } // name-ok: inbound (tracker answer)
         const stamp = toolNpcStamp({ ...p, id: p.id || p.name }); // name-ok: inbound (tracker answer)
         if (stamp?.dropped) { dropped.push(stamp); continue; } // a fact with a duration: nothing stamped, and nothing made in its place
         if (stamp) stamps.push({ ...stamp, source: TRACKER_SOURCE });
     }
-    return { stamps, found, names, dropped };
+    return { stamps, found, names, unmasks, dropped };
 }
 /** The Activity note for a model fact that came with a duration: "a fact has no end: dropped (drunk, 3h)". */
 const noteDroppedFacts = (id, kind, dropped) => { for (const d of dropped ?? []) noteCall(id, { kind, status: 'skipped', reason: `${d.dropped}: dropped (${[d.text, d.lasts].filter(Boolean).join(', ')})` }); };
@@ -472,6 +473,39 @@ async function applyLearnedNames(id, learned, source) {
         await learnName(msg, { target: row.id, heard: row.name, source }); // name-ok: inbound (what was heard)
     }
     await c.saveChat?.();
+}
+/** P3a (§5.3): tracker unmask items — resolves the disguised person and who saw through them ("here" = everyone present including V, else handle/name list), and stamps npc_unmask. */
+async function applyUnmasks(id, unmasks, source, present = null) {
+    const c = ctx(), msg = c.chat?.[id];
+    if (!msg || !unmasks?.length) return;
+    const cast = castPack()?.npcs ?? [];
+    const env = npcEnv(c.chat, null);
+    const frame = framesOf(c.chat, id, cast).at(-1);
+    const folded = frame ? [...frame.values()] : [];
+    const hereNpcs = present ?? presentAt(c.chat, id, cast, env);
+    const v = viewpointAt(c.chat, id);
+    const vRec = v ? folded.find(p => p.id === v) ?? null : null;
+    const everyoneHere = [...(vRec ? [vRec] : []), ...hereNpcs].filter((p, i, a) => p?.id && a.findIndex(q => q?.id === p.id) === i);
+    let changed = false;
+    for (const row of unmasks) {
+        if (!row?.id) continue;
+        const target = resolveAt(c.chat, id, row.id, folded, { noteAt: id }).person;
+        if (!target) { noteCall(id, { kind: 'npc_unmask', status: 'skipped', reason: `${source}: no saved person matched "${row.id}"` }); continue; }
+        const rawList = Array.isArray(row.who) ? row.who : String(row.who ?? 'here').split(',').map(x => x.trim()).filter(Boolean);
+        const seers = new Set();
+        for (const token of rawList.length ? rawList : ['here']) {
+            if (token.toLowerCase() === 'here') { for (const p of everyoneHere) if (p.id !== target.id) seers.add(p.id); continue; }
+            const hit = resolveAt(c.chat, id, token, folded, { noteAt: id }).person;
+            if (hit && hit.id !== target.id) seers.add(hit.id);
+        }
+        for (const seerId of seers) {
+            const seer = folded.find(p => p.id === seerId);
+            if (seer?.relations?.[target.id]?.sees?.value === true) continue;
+            addNpcStamp(msg, { type: 'npc_unmask', id: target.id, who: seerId, source });
+            changed = true;
+        }
+    }
+    if (changed) { syncSwipeExtra(msg); await c.saveChat?.(); }
 }
 /**
  * T2b, the ownership guard: an appearance or fact item about someone the exchange never names is checked against the
@@ -577,11 +611,12 @@ export async function applyTrackerResult(id, parsed, { present = null, behind = 
     gated.people = gated.people.filter(p => p.action !== 'end');
     gated.people = guardLeftBehind(id, gated.people, behind ?? leftBehind(c.chat, id, null));
     gated.people = guardOwners(id, gated.people, present);
-    const { stamps, found, names, dropped: noEnd } = trackerPayloads(gated.people);
+    const { stamps, found, names, unmasks, dropped: noEnd } = trackerPayloads(gated.people);
     noteDroppedFacts(id, 'tracker fact', noEnd);
     if (stamps.length) await applyPersonStamps(id, stamps);
     if (found.length) await applyFound(msg, found, TRACKER_SOURCE); // found first: someone found here can then learn their name
     if (names.length) await applyLearnedNames(id, names, TRACKER_SOURCE);
+    if (unmasks.length) await applyUnmasks(id, unmasks, TRACKER_SOURCE, present);
     if (endItems.length) {
         const mark = msg.extra?.[TRACKED_KEY];
         await applyEndItems(id, endItems, refs ?? (mark && (mark.swipe ?? 0) === swipeOf(msg) ? mark.refs : null) ?? {});

@@ -3,9 +3,10 @@
 // Schedules resolve through the same kind of redirect a player position uses. A bad entry is marked, never thrown.
 
 import { viewpointAt } from './control.mjs';
+import { positionOf } from './actors.mjs';
 import { npc, render as P, outfit as O, silhouette as SIL } from './shared.mjs';
 import { outfitData } from './outfitdata.mjs';
-import { capFirst, handleOf, knows, secretIdentity, selfId, shownName } from './names.mjs';
+import { capFirst, figureFor, handleOf, hasSeenThrough, isFigureMasked, knows, maskedAs, secretIdentity, selfId, shownName } from './names.mjs';
 import { durationWords } from './words.mjs';
 import { APPEARANCE_FIELDS, alreadyShown, appearanceFieldsChanged, appearanceIntent, judgeAppearance, junkAppearanceIntent, noopAppearance, readAppearanceAnswer, sameAppearanceBase, classifyAppearanceReply, featureText, renderValue, firstClause, suggestGistFrom, fallbackLooks } from './npceffects.mjs';
 import { REVIEW_ROWS, composeRecords, endsOf, importedOwners, isOwnerStamp, pinBaseline, projectAppearance, readBaselineMap, redressCutOf, redressed, isSceneOutfit, REDRESS_TYPE, reviewFields, targetLabel } from './replay.mjs';
@@ -384,7 +385,7 @@ function blankFrom(rec) {
         schedule: (rec.schedule ?? []).map(e => ({ ...e })),
         ...(rec.stats !== undefined ? { stats: clone(rec.stats) } : {}), ...(rec.image !== undefined ? { image: rec.image } : {}),
         ...(rec.playable === true ? { playable: true } : {}), // P1b R1: carried on the runtime person, so Save as new NPC / Update keep it
-        ok: rec.ok !== false, from: rec.from ?? 'cast', following: null, held: null, appearances: [], stays: [], found: {}, knownBy: clone(rec.knownBy ?? {}),
+        ok: rec.ok !== false, from: rec.from ?? 'cast', following: null, held: null, appearances: [], stays: [], found: {}, knownBy: clone(rec.knownBy ?? {}), seenBy: clone(rec.seenBy ?? {}),
     };
 }
 
@@ -398,7 +399,7 @@ function snapshot(state) {
         effects: (n.effects ?? []).map(e => ({ ...e, fields: (e.fields ?? []).slice(), text: e.text ? { ...e.text } : undefined })),
         caches: clone(n.caches ?? {}),
         following: n.following ? { ...n.following } : null, held: n.held ? { ...n.held } : null, schedule: n.schedule,
-        found: Object.fromEntries(Object.entries(n.found ?? {}).map(([k, v]) => [k, { ...v }])), knownBy: clone(n.knownBy ?? {}),
+        found: Object.fromEntries(Object.entries(n.found ?? {}).map(([k, v]) => [k, { ...v }])), knownBy: clone(n.knownBy ?? {}), seenBy: clone(n.seenBy ?? {}),
     });
     return out;
 }
@@ -667,6 +668,16 @@ function applyStamp(state, s, index, elapsed = null) {
     if (s.type === 'npc_rel') { // P2a: id's knowledge of who (the player's edit: the only way back)
         const who = str(s.who, 40);
         if (who && who !== id && REL_STATES.includes(s.state)) relRow(n, who).knows = { state: s.state, at: index, by: 'player edit' };
+        return;
+    }
+    if (s.type === 'npc_unmask') { // P3a: who saw through id's disguise or concealment (or false to undo via editor)
+        const who = str(s.who, 40);
+        if (!who || who === id) return;
+        const value = s.value !== false;
+        const by = s.source === 'tracker' ? 'unmasked in story' : s.source === 'edit' || s.by === 'map' ? 'player edit' : (s.source || 'unmasked');
+        const seer = state.get(who);
+        if (seer) relRow(seer, id).sees = { value, at: index, by };
+        else { n.seenBy = n.seenBy ?? {}; n.seenBy[who] = { value, at: index, by }; }
         return;
     }
     if (s.type === 'npc_found') {
@@ -1106,7 +1117,7 @@ function publicNpc(n) {
         pinned: n.pinned ? { ...n.pinned } : null,
         sources: clone(n.sources ?? {}),
         importedEffects: (n.liveOps ?? []).filter(o => o.imported).map(o => ({ owner: o.owner, op: o.committed?.op, target: o.committed?.target, text: o.committed?.text, intent: o.committed?.intent || '', lasts: o.lasts, start: o.start })),
-        lasting: n.lasting ? { ...n.lasting } : null, knownBy: clone(n.knownBy ?? {}),
+        lasting: n.lasting ? { ...n.lasting } : null, knownBy: clone(n.knownBy ?? {}), seenBy: clone(n.seenBy ?? {}),
         base: { ...(n.base ?? { looks: n.looks ?? '', body: n.body ?? '', outfit: n.outfit ?? '' }) },
         effects: (n.effects ?? []).map(e => ({ ...e, fields: (e.fields ?? []).slice(), text: e.text ? { ...e.text } : undefined })),
         caches: clone(n.caches ?? {}),
@@ -1167,8 +1178,10 @@ const fullAt = n => dressView(n)?.silhouette?.level === 'full';
  * change, a redress) or while the player was away was not seen, whatever was added later while she stayed at full. Scene
  * changes do not end it.
  */
-function witnessed(p, last, { chat, env, frames }) {
+function witnessed(p, last, { chat, env, frames, viewer = null }) {
     const id = p.id;
+    const vId = viewer || viewpointAt(chat, last);
+    if (vId && vId === id) return true;
     const cur = k => frames[k]?.get(id);
     for (let k = last; k >= 0; k--) {
         const now = cur(k);
@@ -1176,11 +1189,21 @@ function witnessed(p, last, { chat, env, frames }) {
         // before message 0 the worn list is the baseline the cast file pinned (what she walked in wearing)
         const before = k > 0 ? cur(k - 1) : { npcKind: now.npcKind, worn: readBaselineMap(chat)[id]?.worn ?? [] };
         if (before && fullAt(before)) continue;
-        // k is where this run began: was it a clothing change the player saw?
+        // k is where this run began: was it a clothing change that viewer saw?
         const stamped = stampsOn(chat[k], chat[k]?.swipe_id ?? 0).some(s => s.id === id && s.committed && s.committed.op !== 'end' && isSceneOutfit(s));
         if (!stamped) return false;
+        const vAtK = viewpointAt(chat, k);
         const from = sceneStart(k, i => env.playerAt(Math.min(i, k)));
-        try { return !!sceneWalk(chat, frames, from, k, id, env).at(-1); } catch { return false; } // no clock or place: not known to be with the player
+        try {
+            if (!vId || vId === vAtK) return !!sceneWalk(chat, frames, from, k, id, env).at(-1);
+            if (id === vAtK) return !!sceneWalk(chat, frames, from, k, vId, env).at(-1);
+            // P3a: neither p nor viewer was V at message k — check whether both were in the same place at k.
+            const vRec = frames[k]?.get(vId);
+            if (!vRec) return false;
+            const pPlace = npcWhy(now, k, env)?.place || positionOf(chat, k, id)?.address || '';
+            const vPlace = npcWhy(vRec, k, env)?.place || positionOf(chat, k, vId)?.address || '';
+            return !!pPlace && pPlace === vPlace;
+        } catch { return false; } // no clock or place: not known to be in the same room
     }
     return false;
 }
@@ -1216,7 +1239,7 @@ function figureFrames(chat, last, cast, env, chatId, gen) {
     figureFrameCache = { chat, key, last, frames };
     return frames;
 }
-export function figureOf(p, { chat = [], end = (chat?.length ?? 1) - 1, env = null, cast = [], frames = null, view = true, chatId = null, gen = null } = {}) {
+export function figureOf(p, { chat = [], end = (chat?.length ?? 1) - 1, env = null, cast = [], frames = null, view = true, viewer = null, chatId = null, gen = null } = {}) {
     if (!p) return null;
     const disguise = String(p.appearance?.disguise ?? '').trim();
     const sil = disguise ? null : dressView(p)?.silhouette;
@@ -1228,7 +1251,7 @@ export function figureOf(p, { chat = [], end = (chat?.length ?? 1) - 1, env = nu
         const last = Math.max(0, Math.min(end, chat.length - 1));
         if (typeof env === 'function') env = figureEnv(chat, env, chatId, gen); // the scene's npcEnv, built only when a walk needs it
         const fs = frames ?? figureFrames(chat, last, cast, env, chatId, gen);
-        inView = witnessed(p, last, { chat, env, frames: fs });
+        inView = witnessed(p, last, { chat, env, frames: fs, viewer });
     }
     return { label, word, inView, disguise: !!disguise };
 }
@@ -1441,16 +1464,19 @@ export function narratorView(chat, reply, cast, env, focusKey = 'worldscrawl_foc
     try { asked = askedLoreNames(chat, before, i => env.playerAt(i)); } catch { asked = []; }
     let people = [];
     try { people = [...(framesOf(chat, before, cast, env?.clock).at(-1)?.values() ?? [])]; } catch { people = []; }
-    const tiers = npcTiers(present, focus, { chat, index: before, said: ui >= 0 ? chat[ui]?.mes ?? '' : '', asked, people });
-    const slices = npcSlices(present, focus, { tiers, pc: env?.pc || 'the player', lines: { said: ui >= 0 ? chat[ui]?.mes ?? '' : '' }, people });
+    const viewer = viewpointAt(chat, before);
+    const protagonist = viewer ? people.find(p => p.id === viewer) ?? null : null;
+    const tiers = npcTiers(present, focus, { chat, index: before, said: ui >= 0 ? chat[ui]?.mes ?? '' : '', asked, people, viewer });
+    const slices = npcSlices(present, focus, { tiers, pc: env?.pc || 'the player', lines: { said: ui >= 0 ? chat[ui]?.mes ?? '' : '' }, people, viewer });
+    const knowledge = knowledgeBlock({ present, protagonist, viewer, people, tiers, focus });
     const listed = present.map(p => ({ id: p.id, name: p.name, depth: focus?.id === p.id && focus.depth !== 'present' ? focus.depth : 'present', // name-ok: inspector
         memories: focus?.id === p.id && focus.depth && focus.depth !== 'present' ? [...(p.memory ?? [])] : [],
         tier: tiers[p.id].tier, why: tiers[p.id].why, topical: tiers[p.id].topical ? tiers[p.id].topicalWhy : '', relations: tiers[p.id].relations,
-        secretIdentity: (() => { const s = secretIdentity(p); return s ? { as: s.as, who: s.who } : null; })(),
-        known: p.known?.known !== false, nameWhy: p.known?.reason ?? '', shownAs: p.known?.known === false ? p.unknownAs : p.name })); // name-ok: inspector
+        secretIdentity: (() => { const s = secretIdentity(p, viewer, people); return s ? { as: s.as, who: s.who } : null; })(),
+        known: p.known?.known !== false, nameWhy: p.known?.reason ?? '', shownAs: shownName(p, viewer, people) })); // name-ok: inspector
     let comings = [];
     try { comings = comingsAndGoings(chat, before, cast, env); } catch { comings = []; }
-    return { reply, user: ui, focus: focus ? { id: focus.id ?? null, depth: focus.depth ?? 'present', stored: !!(stored && stored.depth) } : null, listed, comings, ...slices };
+    return { reply, user: ui, focus: focus ? { id: focus.id ?? null, depth: focus.depth ?? 'present', stored: !!(stored && stored.depth) } : null, listed, comings, ...slices, knowledge };
 }
 
 const hhmm = m => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
@@ -1760,10 +1786,10 @@ const wearingText = (p, view) => {
  * M4: the line that tells the narrator who a concealed person really is (narration.npc_secret_identity), or ''. `name` overrides the
  * name shown (the portal's gated token {{npc!:id}} in the facts block); the default is the real name or alias the narrator would use.
  */
-export function secretIdentityLine(p, pc = 'the player', name = null, { viewer = null, people = null } = {}) {
+export function secretIdentityLine(p, pc = 'the player', name = null, { viewer = null, people = null, notes = '' } = {}) {
     const s = secretIdentity(p, viewer, people);
     if (!s) return '';
-    return P('narration.npc_secret_identity', { shown: s.as, identity: (name && s.real ? name : s.who) + (p.role ? ', ' + p.role : ''), pc });
+    return P('narration.npc_secret_identity', { shown: capFirst(s.as), identity: (name && s.real ? name : s.who) + (p.role ? ', ' + p.role : ''), notes }).trim();
 }
 /** M4: the person a relation key means: a cast id (exact, in `people`), else null (a plain-text name, never looked up). */
 const relPerson = (key, people) => (people ?? []).find(q => q?.id === key) ?? null;
@@ -1789,11 +1815,13 @@ export function relationNamed(key, people, texts, viewer = selfId()) {
     const words = q ? portalWords(q, viewer, people) : [key];
     return (texts ?? []).some(t => words.some(w => nameIn(t, w)));
 }
-/** M4: one relation as the narrator reads it: "the old farmer: unfriendly (he cheated her), owes him money". */
-const relationText = (key, r, people, viewer = selfId()) => {
+/** M4 / P3a (§4.5): one relation as the narrator reads it: "the old farmer: unfriendly (he cheated her), owes him money".
+ *  When holder does not see through a disguised/concealed target who is present here, tags "(doesn't recognise them here)". */
+const relationText = (key, r, people, viewer = selfId(), { holder = null, present = null } = {}) => {
     const q = relPerson(key, people);
     const att = r.attitude ? r.attitude + (r.reason ? ' (' + r.reason + ')' : '') : '';
-    return (q ? shownName(q, viewer, people) : key) + ': ' + [att, r.bond].filter(Boolean).join(', ');
+    const unrecognised = holder && q && present?.some(x => x?.id === q.id) && isFigureMasked(q, holder.id, people) ? ` ${P('narration.npc_unrecognised')}` : '';
+    return (q ? shownName(q, viewer, people) : key) + ': ' + [att, r.bond].filter(Boolean).join(', ') + unrecognised;
 };
 /** The latest narrator reply at or before `index` (its text), or ''. */
 function lastReplyText(chat, index) {
@@ -1831,7 +1859,8 @@ export function npcTiers(present, focus, { chat = [], index = -1, said = '', ask
         else if (hits(flagged, p)) why = 'the narrator flagged them in a recent reply';
         const topical = topicalFacts(p).length > 0 && hits(asked, p);
         const keys = Object.keys(relationsOf(p, viewer));
-        const here = keys.filter(k => k !== p.id && relPerson(k, present));
+        // P3a (§4.5, Ast R1 #2): when p does not see through a disguised/concealed person q, q does not count as "present" for T2.
+        const here = keys.filter(k => { const q = relPerson(k, present); return k !== p.id && q && !isFigureMasked(q, p.id, everyone); });
         const named = keys.filter(k => k !== p.id && !here.includes(k) && relationNamed(k, everyone, texts, viewer));
         out[p.id] = { tier: why ? 'engaged' : 'present', why: why || 'in the background', topical, topicalWhy: topical ? 'a lore request named them' : '', relations: { present: here, named } };
     }
@@ -1852,19 +1881,18 @@ export function relLine(p, pc = 'the player', viewer = selfId()) {
     if (st === 'met') return P('narration.npc_met', { pc });
     return P('narration.npc_not_met', { pc });
 }
-/** Above the memories when the name is unknown to them: memories use real names, but they must not say one they don't know. */
-const nameGuard = (p, pc, viewer = selfId(), people = null) => (relOf(p, viewer).state === 'named' ? [] : [P('narration.npc_name_guard', { shown: shownName(p, viewer, people), pc })]);
-
 export function npcSlices(present, focus = {}, { tiers = null, pc = 'the player', gate = null, secretGate = null, lines: say = {}, people = [], viewer = selfId() } = {}) {
     const list = present ?? [];
     const everyone = [...list, ...(people ?? [])];
-    // M4: a concealed person's identity line; in the facts block the real name goes in as the portal's gated token (secretGate), in the inspector as is.
-    const secretLine = p => (secretGate ? secretGate(p) : secretIdentityLine(p, pc, null, { viewer, people: everyone }));
     if (!list.length) return { npcs_present: '', npc_focus: '' };
     const tierOf = p => tiers?.[p.id] ?? { tier: focus?.id === p.id ? 'engaged' : 'present' };
     // R5: every label is a prompt piece (D8); the person is named as the narrator may call them, with no handle (N4, D1).
     const withName = id => (id && id === viewer ? pc : (() => { const q = people.find(x => x?.id === id); return q ? shownName(q, viewer, everyone) : id; })()); // P1b-2 / P2a: V by their real name ({pc})
     const activityOf = p => (p.activityKind === 'with' ? P('narration.npc_with', { name: withName(p.activityWith) }) : p.activityKind === 'waiting' ? P('narration.npc_waiting') : p.activity);
+    // Ast P3a R1 #2: p's attitude / knowledge toward V, when V is disguised or concealed and p does not see through it, carries the same
+    // "(doesn't recognise them here)" tag as NPC-to-NPC relation rows toward a disguised target (relationText).
+    const vPerson = viewer ? everyone.find(x => x?.id === viewer) ?? null : null;
+    const towardV = p => (vPerson && p.id !== vPerson.id && isFigureMasked(vPerson, p.id, everyone) ? ` ${P('narration.npc_unrecognised')}` : '');
     const od = outfitData();
     const views = [];
     const lines = list.map(p => {
@@ -1875,7 +1903,6 @@ export function npcSlices(present, focus = {}, { tiers = null, pc = 'the player'
         const bits = [`${capFirst(shownName(p, viewer, everyone))}:`];
         if (gate && p.unknownAs && !knows(p, viewer, everyone).known && shownName(p, viewer, everyone) !== p.name) bits.push(gate(p)); // name-ok: portal compare (a known name that is concealed is told by the secret line)
         bits.push(...identityBits(p));
-        { const sl = secretLine(p); if (sl) bits.push(sl); }
         if (p.gist) bits.push(P('narration.npc_gist', { gist: p.gist }));
         // M3a T1: the Looks gist (a hidden feature drops out of it), then the outermost clothing by name.
         // M3d: under heavy concealment the silhouette leads; under full it is all the Looks line says (§7.4b).
@@ -1913,9 +1940,9 @@ export function npcSlices(present, focus = {}, { tiers = null, pc = 'the player'
             if (p.speech) bits.push(P('narration.npc_speech', { speech: p.speech }));
             if (p.says) bits.push(P('narration.npc_says', { says: p.says }));
             const d = dispositionLine(p, pc, viewer).trim();
-            if (d) bits.push(d);
-            bits.push(relLine(p, pc, viewer));
-            if (p.memory?.length && focus?.id !== p.id) bits.push(...nameGuard(p, pc, viewer, everyone), P('narration.npc_remembers', { memories: p.memory.slice(-3).join('; ') }));
+            if (d) bits.push(d + towardV(p));
+            bits.push(relLine(p, pc, viewer) + towardV(p));
+            if (p.memory?.length && focus?.id !== p.id) bits.push(P('narration.npc_remembers', { memories: p.memory.slice(-3).join('; ') }));
         }
         // D6: [lore] <name> pulls their non-core facts (not when the focus slice below already lists every fact).
         const factsInFocus = focus?.id === p.id && focus.depth && focus.depth !== 'present';
@@ -1924,21 +1951,21 @@ export function npcSlices(present, focus = {}, { tiers = null, pc = 'the player'
         const deepHere = focus?.id === p.id && focus.depth === 'deep';
         const rels = relationsOf(p, viewer);
         const relKeys = deepHere ? [] : [...(t.tier === 'engaged' ? t.relations?.present ?? [] : []), ...(t.relations?.named ?? [])].filter(k => rels[k]);
-        if (relKeys.length) bits.push(P('narration.npc_relationships', { relationships: relKeys.map(k => relationText(k, rels[k], everyone, viewer)).join('; ') }));
+        if (relKeys.length) bits.push(P('narration.npc_relationships', { relationships: relKeys.map(k => relationText(k, rels[k], everyone, viewer, { holder: p, present: list })).join('; ') }));
         return bits.join(' ').replace(/\.\./g, '.');
     });
     const who = focus?.id ? list.find(p => p.id === focus.id) : null;
     let npc_focus = '';
     if (who && focus.depth && focus.depth !== 'present') {
-        const bits = [P('narration.npc_more', { shown: shownName(who, viewer, everyone) }), relLine(who, pc, viewer)]; // the secret-identity line is in the person's npcs_present entry only (Ast R2 nit)
+        const bits = [P('narration.npc_more', { shown: shownName(who, viewer, everyone) }), relLine(who, pc, viewer) + towardV(who)]; // the secret-identity line is in the person's npcs_present entry only (Ast R2 nit)
         if (who.facts?.length) bits.push(P('narration.npc_facts', { facts: who.facts.join('; ') }));
-        if (who.memory?.length) bits.push(...nameGuard(who, pc, viewer, everyone), P('narration.npc_memory', { memories: who.memory.map(m => `- ${m}`).join('\n') }));
+        if (who.memory?.length) bits.push(P('narration.npc_memory', { memories: who.memory.map(m => `- ${m}`).join('\n') }));
         if (focus.depth === 'deep') {
             // Interim (until M6): the secrets' truth feeds as today's deep secrets. M4: every relation (T3 by depth), each named through the portal.
             const secrets = (who.secrets ?? []).map(x => x?.text).filter(Boolean);
             const rels = Object.entries(relationsOf(who, viewer));
             if (secrets.length) bits.push(P('narration.npc_secrets', { secrets: secrets.join('; ') }));
-            if (rels.length) bits.push(P('narration.npc_relationships', { relationships: rels.map(([k, r]) => relationText(k, r, everyone, viewer)).join('; ') }));
+            if (rels.length) bits.push(P('narration.npc_relationships', { relationships: rels.map(([k, r]) => relationText(k, r, everyone, viewer, { holder: who, present: list })).join('; ') }));
         }
         npc_focus = bits.join('\n');
     }
@@ -1979,9 +2006,107 @@ export function protagonistEntry(p, { present = [], people = [] } = {}) {
     // R1 (Ast): a row toward someone present whom V has not seen through (disguised or fully concealed, shown by their figure label) is left
     // out: naming that figure beside V's feeling would tie V's feeling to the figure. Seen through (known and in view) it stays.
     const everyone = [...(present ?? []), ...(people ?? [])];
-    const rels = Object.entries(relationsOf(p, p.id)).filter(([k]) => here.has(k) && !secretIdentity(personOf(k, present, people), p.id, everyone));
+    const rels = Object.entries(relationsOf(p, p.id)).filter(([k]) => here.has(k) && !isFigureMasked(personOf(k, present, people), p.id, everyone));
     if (rels.length) bits.push(P('narration.npc_relationships', { relationships: rels.map(([k, r]) => relationText(k, r, everyone, p.id)).join('; ') }));
     return P('narration.protagonist', { pc: p.name, entry: bits.join(' ').replace(/\.\./g, '.') }); // name-ok: the player's own character, by their real name ({pc})
+}
+
+/** Soft cap on lines inside the Who knows what block (Ast R1 #10). Identity, V, and disguise lines are never dropped. */
+export const KNOWLEDGE_CAP = 8;
+
+/**
+ * P3a (§4.2, §4.3, §4.5, §5.2, N5): the Who knows what block (narration.knowledge), placed right after the NPC and
+ * protagonist blocks. Emits:
+ * 1. One identity line per person present who is masked to V (by figure label/disguise or unknownAs), carrying their
+ *    role and who among V and the others present knows / does not know. When `gateLines` is given (applyFacts), uses
+ *    the gated token {{npc!:id}} so maskText leaves the real name intact and pushes the plain line to gateLines for nameLeaks.
+ * 2. Symmetric disguise / unknown-name line for V when V is disguised or unknown to anyone present.
+ * 3. Per-character knowledge notes for people visible to V whom others present do not recognise or do not know by name.
+ * Soft cap of 8 lines: drops background then engaged non-disguise, non-V, non-identity lines first, calling onDrop(line).
+ */
+export function knowledgeBlock({ present = [], protagonist = null, viewer = selfId(), people = [], tiers = null, focus = null, onDrop = null, gateLines = null } = {}) {
+    const list = (present ?? []).filter(p => p?.id && p.id !== viewer);
+    const v = protagonist?.id ? protagonist : (viewer ? (people ?? []).find(p => p?.id === viewer) ?? null : null);
+    if (!list.length && !v) return '';
+    const everyone = [...(v ? [v] : []), ...list, ...(people ?? [])].filter((p, i, a) => p?.id && a.findIndex(q => q?.id === p.id) === i);
+    const labelOfV = p => capFirst(shownName(p, viewer, everyone));
+    const selfLabel = () => P('narration.knowledge_self');
+    const entries = []; // { text, plain, gate, priority: 'never' | 'engaged' | 'background' }
+
+    // 1. Identity lines: one per person present who is masked to V (figure-masked or unknownAs-masked).
+    for (const p of list) {
+        const as = maskedAs(p, viewer, everyone);
+        if (!as) continue;
+        const figMasked = isFigureMasked(p, viewer, everyone);
+        const others = list.filter(q => q.id !== p.id);
+        const noteParts = [];
+        if (figMasked) {
+            const unseeing = others.filter(q => isFigureMasked(p, q.id, everyone)).map(labelOfV);
+            const seeing = others.filter(q => !isFigureMasked(p, q.id, everyone)).map(labelOfV);
+            noteParts.push(P('narration.knowledge_unseen', { people: [selfLabel(), ...unseeing].join(', ') }));
+            if (seeing.length) noteParts.push(P('narration.knowledge_seen', { people: seeing.join(', ') }));
+        } else {
+            const unknowing = others.filter(q => !knows(p, q.id, everyone).known).map(labelOfV);
+            const knowing = others.filter(q => knows(p, q.id, everyone).known).map(labelOfV);
+            noteParts.push(P('narration.knowledge_unnamed', { people: [selfLabel(), ...unknowing].join(', ') }));
+            if (knowing.length) noteParts.push(P('narration.knowledge_named', { people: knowing.join(', ') }));
+        }
+        const notes = noteParts.join(' ');
+        const rolePart = p.role ? `, ${p.role}` : '';
+        const plainBody = P('narration.npc_secret_identity', { shown: capFirst(as), identity: `${p.name}${rolePart}`, notes }).trim(); // name-ok: identity line (N5)
+        const emitBody = gateLines ? P('narration.npc_secret_identity', { shown: capFirst(as), identity: `{{npc!:${p.id}}}${rolePart}`, notes }).trim() : plainBody;
+        entries.push({ text: `- ${emitBody}`, plain: `- ${plainBody}`, gate: plainBody, priority: 'never' });
+    }
+
+    // 2. Symmetric disguise / unknown-name for V (never dropped).
+    if (v && list.length) {
+        const unseeingV = list.filter(q => isFigureMasked(v, q.id, everyone));
+        if (unseeingV.length) {
+            const vFig = capFirst(figureFor(v, false, null)?.label || '');
+            const body = P('narration.knowledge_v_disguised', { pc: v.name, shown: vFig, people: unseeingV.map(labelOfV).join(', ') }); // name-ok: V's own real name ({pc})
+            entries.push({ text: `- ${body}`, plain: `- ${body}`, gate: null, priority: 'never' });
+        }
+        // Ast P3a R1 #1: siblings, as in section 3: someone who sees through V's disguise but does not know V's name still gets the unknown-name note.
+        const unknowingV = list.filter(q => !isFigureMasked(v, q.id, everyone) && !knows(v, q.id, everyone).known);
+        if (unknowingV.length) {
+            const body = P('narration.knowledge_v_unnamed', { pc: v.name, people: unknowingV.map(labelOfV).join(', ') }); // name-ok: V's own real name ({pc})
+            entries.push({ text: `- ${body}`, plain: `- ${body}`, gate: null, priority: 'never' });
+        }
+    }
+
+    // 3. Other characters' knowledge of people who are visible to V (grouped by shared state).
+    for (const p of list) {
+        if (maskedAs(p, viewer, everyone)) continue; // already covered in p's identity line above
+        const others = list.filter(q => q.id !== p.id);
+        if (!others.length) continue;
+        const pLabel = shownName(p, viewer, everyone);
+        const unseeing = others.filter(q => isFigureMasked(p, q.id, everyone));
+        if (unseeing.length) {
+            const fig = capFirst(figureFor(p, false, null)?.label || '');
+            const body = P('narration.knowledge_other_disguised', { shown: fig, name: pLabel, people: unseeing.map(labelOfV).join(', ') });
+            entries.push({ text: `- ${body}`, plain: `- ${body}`, gate: null, priority: 'never' }); // disguise lines are never dropped (§4.3)
+        }
+        const unknowing = others.filter(q => !isFigureMasked(p, q.id, everyone) && !knows(p, q.id, everyone).known);
+        if (unknowing.length) {
+            const isEngaged = tiers?.[p.id]?.tier === 'engaged' || focus?.id === p.id || unknowing.some(q => tiers?.[q.id]?.tier === 'engaged' || focus?.id === q.id);
+            const body = P('narration.knowledge_other_unnamed', { name: pLabel, people: unknowing.map(labelOfV).join(', ') });
+            entries.push({ text: `- ${body}`, plain: `- ${body}`, gate: null, priority: isEngaged ? 'engaged' : 'background' });
+        }
+    }
+
+    // Soft cap (Ast R1 #10): drop background lines first, then engaged, never identity / V / disguise lines.
+    while (entries.length > KNOWLEDGE_CAP) {
+        let dropIdx = -1;
+        for (let i = entries.length - 1; i >= 0; i--) if (entries[i].priority === 'background') { dropIdx = i; break; }
+        if (dropIdx < 0) for (let i = entries.length - 1; i >= 0; i--) if (entries[i].priority === 'engaged') { dropIdx = i; break; }
+        if (dropIdx < 0) break;
+        const [dropped] = entries.splice(dropIdx, 1);
+        onDrop?.(dropped.plain);
+    }
+
+    if (!entries.length) return '';
+    if (gateLines) for (const e of entries) if (e.gate) gateLines.push(e.gate);
+    return P('narration.knowledge', { lines: entries.map(e => e.text).join('\n') });
 }
 
 /** M4d: a rough token count (characters / 4, rounded up), shown for information only. Nothing is capped, trimmed or chosen by it. */
@@ -2309,6 +2434,7 @@ export function stampSummary(s, name = '', { nameOf = null, personName = null } 
     if (s.type === 'npc_name') return `${personName?.(s.who) || s.who || 'Someone'} learned ${who}'s name${s.override ? ` (player override: ${s.override})` : ''}`;
     if (s.type === 'npc_bond') return `${who}: bond with ${personName?.(s.who) || s.who || 'someone'}: ${s.text}`;
     if (s.type === 'npc_rel') return `${who} → ${personName?.(s.who) || s.who || 'someone'}: ${REL_TEXT[s.state] ?? s.state}`;
+    if (s.type === 'npc_unmask') return s.value === false ? `${personName?.(s.who) || s.who || 'Someone'} no longer sees through ${who}'s disguise` : `${personName?.(s.who) || s.who || 'Someone'} saw through ${who}'s disguise`;
     if (s.type === 'npc_found') return `${who} found${s.where ? ` (${s.where})` : ''} at ${s.place}`;
     if (s.type === 'npc_appear') return `${who} is here`;
     if (s.type === REDRESS_TYPE) return `${who} dressed again off-screen (${s.why === 'shift' ? 'a new part of the day' : 'a new day'})`;

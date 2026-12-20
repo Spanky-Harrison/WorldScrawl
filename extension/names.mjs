@@ -53,42 +53,84 @@ export function knows(n, viewer = selfId(), people = null) {
 }
 const isKnown = (p, viewer = null, people = null) => (revealNames() ? true : viewer == null && p?.known && typeof p.known === 'object' ? p.known.known !== false : knows(p, viewer ?? selfId(), people).known);
 
-/** M3d: the figure label the portal has for p (an explicit disguise, or full concealment): {label, word, inView}, or null. */
-export const figureFor = (p, view = true) => (p ? safe(() => wiring.figure(p, { view }), null) : null);
+// P3a: directional sees-through state — for a carded viewer, viewer.relations[target.id].sees; for an uncarded id, target.seenBy[viewerId].
+function seesRow(n, viewer = selfId(), people = null) {
+    const v = viewerRecord(viewer, people);
+    if (!v || !n?.id) return { value: false, at: null, by: '' };
+    if (v.carded) return v.rec.relations?.[n.id]?.sees ?? { value: false, at: null, by: '' };
+    return n.seenBy?.[v.rec.id] ?? { value: false, at: null, by: '' };
+}
+/** P3a: whether `viewer` has explicitly seen through p's disguise/concealment (via npc_unmask or editor), or is p themselves. */
+export function hasSeenThrough(p, viewer = selfId(), people = null) {
+    if (!p?.id) return false;
+    const v = viewerRecord(viewer, people);
+    if (v?.rec?.id && p.id === v.rec.id) return true;
+    return seesRow(p, viewer, people)?.value === true;
+}
+
+/** M3d / P3a: the figure label the portal has for p from `viewer`'s point of view (an explicit disguise, or full concealment): {label, word, inView, disguise}, or null. */
+export const figureFor = (p, view = true, viewer = null) => (p ? safe(() => wiring.figure(p, { view, viewer: typeof viewer === 'string' ? viewer : viewer?.id ?? null }), null) : null);
+
 /**
- * M3d: the words p's real names are masked behind for `viewer` (default V), or null when they are not: the figure label
- * while concealed (unless viewer knows them and witnessed the concealment begin and it has not ended: the in-view rule),
- * else unknownAs while the name is unknown. Reveal names makes every name known; it does not lift the figure label of
- * someone not seen concealing.
+ * P3a (§4.1): whether p is masked behind a figure label (disguised or fully concealed) to `viewer`:
+ * true when p has a figure label AND viewer has neither explicitly seen through it (sees) nor (for non-disguise full
+ * concealment) witnessed it begin in view while knowing them.
+ */
+export function isFigureMasked(p, viewer = null, people = null) {
+    if (!p) return false;
+    const vId = viewer == null ? selfId() : typeof viewer === 'string' ? viewer : viewer?.id ?? null;
+    if (vId && p.id === vId) return false;
+    if (hasSeenThrough(p, viewer ?? selfId(), people)) return false;
+    const k = isKnown(p, viewer, people);
+    const f = figureFor(p, k, vId);
+    return !!(f?.label && !(k && f.inView));
+}
+
+/**
+ * M3d / P3a: the words p's real names are masked behind for `viewer` (default V), or null when they are not: the figure
+ * label while disguised or concealed and not seen through (via sees or in-view), else unknownAs while the name is unknown.
+ * Reveal names makes every name known; it does not lift the figure label of someone not seen through.
  */
 export function maskedAs(p, viewer = null, people = null) {
+    if (!p) return null;
+    const vId = viewer == null ? selfId() : typeof viewer === 'string' ? viewer : viewer?.id ?? null;
+    if (vId && p.id === vId) return null;
     const k = isKnown(p, viewer, people);
-    const f = figureFor(p, k);
-    if (f?.label && !(k && f.inView)) return f.label;
+    const sees = hasSeenThrough(p, viewer ?? selfId(), people);
+    const f = figureFor(p, k || sees, vId);
+    if (f?.label && !sees && !(k && f.inView)) return f.label;
     return p?.unknownAs && !k ? p.unknownAs : null;
 }
 /**
- * M4: who a concealed person really is, for the narrator (never for the player): null unless p's name is masked behind a figure
- * label or a disguise (viewer has not seen through it). {as, who, real}.
+ * M4 / P3a (t639u, N5): who a disguised or concealed person really is, for the narrator (never for the player): null unless
+ * p is masked behind a figure label to `viewer` (not seen through). Always carries p's real name (the narrator knows who it is).
+ * {as, who, real}.
  */
 export function secretIdentity(p, viewer = null, people = null) {
     if (!p) return null;
+    const vId = viewer == null ? selfId() : typeof viewer === 'string' ? viewer : viewer?.id ?? null;
+    if (vId && p.id === vId) return null;
+    if (hasSeenThrough(p, viewer ?? selfId(), people)) return null;
     const known = isKnown(p, viewer, people);
-    const f = figureFor(p, known);
+    const f = figureFor(p, known, vId);
     if (!f?.label || (known && f.inView)) return null;
-    return { as: f.label, who: known ? p.name || 'someone' : p.unknownAs || p.name || 'someone', real: known || !p.unknownAs }; // name-ok: the secret identity line
+    return { as: f.label, who: p.name || 'someone', real: true }; // name-ok: the narrator's identity line (t639u)
 }
 /**
  * The name the model may use for p from `viewer`'s point of view (default V): the real name once viewer knows it, else
- * unknownAs. M3d: concealed (or disguised), the figure label replaces it, or, known and covered in view, the name with
- * the figure word ("Hesk, cloaked").
+ * unknownAs. M3d / P3a: disguised or concealed and not seen through, the figure label replaces it; seen through (sees or
+ * known-and-in-view), the base name (real name or unknownAs) with the figure word ("Hesk, cloaked" / "Hesk, disguised").
  */
 export function shownName(p, viewer = null, people = null) {
     if (!p) return 'someone';
+    const vId = viewer == null ? selfId() : typeof viewer === 'string' ? viewer : viewer?.id ?? null;
     const k = isKnown(p, viewer, people);
-    const f = figureFor(p, k);
-    if (f?.label) return k && f.inView ? [p.name || 'someone', f.word].filter(Boolean).join(', ') : f.label;
-    return k || !p.unknownAs ? (p.name || 'someone') : p.unknownAs;
+    const base = k || !p.unknownAs ? (p.name || 'someone') : p.unknownAs;
+    if (vId && p.id === vId) return base;
+    const sees = hasSeenThrough(p, viewer ?? selfId(), people);
+    const f = figureFor(p, k || sees, vId);
+    if (f?.label) return (sees || (k && f.inView)) ? [base, f.word].filter(Boolean).join(', ') : f.label;
+    return base;
 }
 
 // ---- Opaque handles: stable per chat (salted with the chat), never the cast id.
@@ -279,8 +321,11 @@ export function maskText(text, people, { onUnknown = null, keepGate = false, vie
     for (const p of list) {
         const as = maskedAs(p, viewer, list);
         if (!as) continue;
-        for (const n of namesOf(p)) {
-            out = out.replace(nameRe(n, 'g'), (m, at, all) => {
+        // P3a (§4.4): a disguised/figure-masked person's unknownAs is masked behind their figure label too (never leaks "the bald smith" onto a shrouded figure).
+        const figUnknown = isFigureMasked(p, viewer, list) && p.unknownAs && normName(p.unknownAs) !== normName(as) ? p.unknownAs : null;
+        const terms = [...namesOf(p).map(n => ({ n, ci: false })), ...(figUnknown ? [{ n: figUnknown, ci: true }] : [])].sort((a, b) => b.n.length - a.n.length);
+        for (const { n, ci } of terms) {
+            out = out.replace(nameRe(n, ci ? 'gi' : 'g'), (m, at, all) => {
                 if (inPlace(all, at, m)) return m;
                 const before = all.slice(0, at);
                 return !before.trim() || /[.!?:]\s*$|\n\s*$/.test(before) ? capFirst(as) : as;
@@ -302,9 +347,13 @@ export function nameLeaks(text, people, { viewer = null } = {}) {
     const list = [...(people ?? [])];
     const out = [];
     for (const p of list) {
-        if (!maskedAs(p, viewer, list)) continue;
-        const hit = namesOf(p).find(n => [...t.matchAll(nameRe(n, 'g'))].some(m => !inPlace(t, m.index, m[0])));
-        if (hit) out.push({ id: p.id, name: hit });
+        const as = maskedAs(p, viewer, list);
+        if (!as) continue;
+        // P3a (§4.4): also catch a disguised/figure-masked person's unknownAs outside identity/gate lines.
+        const figUnknown = isFigureMasked(p, viewer, list) && p.unknownAs && normName(p.unknownAs) !== normName(as) ? p.unknownAs : null;
+        const terms = [...namesOf(p).map(n => ({ n, ci: false })), ...(figUnknown ? [{ n: figUnknown, ci: true }] : [])];
+        const hit = terms.find(({ n, ci }) => [...t.matchAll(nameRe(n, ci ? 'gi' : 'g'))].some(m => !inPlace(t, m.index, m[0])));
+        if (hit) out.push({ id: p.id, name: hit.n });
     }
     return out;
 }
