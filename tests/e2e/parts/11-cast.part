@@ -774,7 +774,9 @@
     await cw.locator('.castform .cast-save').click(); await cw.waitForTimeout(250);
     const p5ReviewText = await cw.locator('.castform .cast-review').textContent() ?? '';
     check('P5: chat Edit review line shows secret text (not key) for npc_reveal', /knows the secret "|you know the secret "/.test(p5ReviewText), p5ReviewText);
-    await cw.locator('.castform .cast-confirm').click(); await cw.waitForTimeout(400);
+    const p5ConfirmOn = await cw.locator('.castform .cast-confirm').count();
+    check('P5: the review offers Confirm after ticking Known to', p5ConfirmOn === 1, `confirm=${p5ConfirmOn} review=${p5ReviewText}`);
+    if (p5ConfirmOn) { await cw.locator('.castform .cast-confirm').click(); await cw.waitForTimeout(400); }
     const p5StampOn = await page.evaluate(() => {
         const last = SillyTavern.getContext().chat.at(-1);
         return (last?.extra?.worldscrawl_npc ?? []).filter(s => s.type === 'npc_reveal');
@@ -783,10 +785,14 @@
     // Reopen Edit: checkbox reflects chat state; unchecking stamps known: false
     await cw.locator('button.cast-edit:not([disabled])').click(); await cw.waitForTimeout(300);
     const p5Reopen = cw.locator(`.castform .cf-secretsrow input.cf-secret-knower[data-who="${p5Who}"]`).first();
-    const p5WasChecked = await p5Reopen.isChecked();
-    await p5Reopen.uncheck(); await cw.waitForTimeout(150);
+    const p5ReopenCount = await p5Reopen.count();
+    const p5WasChecked = p5ReopenCount ? await p5Reopen.isChecked() : false;
+    check('P5: reopening chat Edit shows the Known to box still ticked from the chat state', p5WasChecked, `who=${p5Who} boxes=${p5ReopenCount} checked=${p5WasChecked}`);
+    if (p5WasChecked) { await p5Reopen.uncheck(); await cw.waitForTimeout(150); }
     await cw.locator('.castform .cast-save').click(); await cw.waitForTimeout(250);
-    await cw.locator('.castform .cast-confirm').click(); await cw.waitForTimeout(400);
+    const p5ConfirmOff = await cw.locator('.castform .cast-confirm').count();
+    check('P5: the review offers Confirm after unticking Known to', p5ConfirmOff === 1, `confirm=${p5ConfirmOff} review=${await cw.locator('.castform .cast-review').textContent() ?? ''}`);
+    if (p5ConfirmOff) { await cw.locator('.castform .cast-confirm').click(); await cw.waitForTimeout(400); }
     const p5StampOff = await page.evaluate(() => {
         const last = SillyTavern.getContext().chat.at(-1);
         return (last?.extra?.worldscrawl_npc ?? []).filter(s => s.type === 'npc_reveal');
