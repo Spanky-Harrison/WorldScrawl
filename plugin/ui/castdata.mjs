@@ -397,9 +397,11 @@ export function formWarnings(f, { resolve = null, baseMode = false, catalog = nu
     if (people.length) {
         const addStore = (key, texts) => {
             const msgs = [];
+            // P3b R1: a character's own role/gist may use their own unknownAs; only other people's labels warn there.
+            const own = (key === 'role' || key === 'gist') && s(f.id) ? people.filter(p => p?.id !== s(f.id)) : people;
             for (const t of texts) {
                 if (!s(t)) continue;
-                const r = checkStoredText(t, people, { resolveHandles: false });
+                const r = checkStoredText(t, own, { resolveHandles: false });
                 for (const x of r.warnings) msgs.push(`⚠ ${x.message}`);
             }
             if (msgs.length) w[`${key}.warn`] = [...new Set(msgs)].join(' ');

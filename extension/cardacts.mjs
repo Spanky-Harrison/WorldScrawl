@@ -18,7 +18,7 @@ import { TRACKED_KEY, trackFailure, trackMark, trackerKey } from './tracker.mjs'
 import { retryPlaceRebuild } from './placerevert.mjs';
 import { isPlaceExpiryNotice, keepExpiryEdit, keptForGood, openEditor, openForms, saveKeptEdit, toggleFromCard } from './patches.mjs';
 import { getStoredLocation } from './doors.mjs';
-import { REMEMBER_KEY, appearJobs, applyFacts, castPack, npcClock, npcEnv, refreshLivePlaces, discardRemember, editExpiryRevert, editKeptAppearance, endEffectNow, undoEffectEnd, keepRemember, rememberWith, retryAppearance, retryRemember, cancelRemember, settleNpc } from './scene.mjs';
+import { REMEMBER_KEY, appearJobs, applyFacts, castPack, npcClock, npcEnv, refreshLivePlaces, discardRemember, editExpiryRevert, editKeptAppearance, endEffectNow, undoEffectEnd, keepRemember, recheckStoredNote, rememberWith, retryAppearance, retryRemember, cancelRemember, settleNpc } from './scene.mjs';
 import { isPersonExpiryNotice } from './npcexpiry.mjs';
 import { npc as Npc } from './shared.mjs';
 import { retrySchedule, scheduleErrors, scheduleWarnings, scheduleWith } from './schedulepick.mjs';
@@ -315,7 +315,7 @@ const personNote = {
         if (ed.error) { toastr.warning(`WorldScrawl: ${ed.error}`); return { ok: false, error: ed.error }; }
         if (t.s.type === 'npc_fact') delete t.s.lasts; // a fact has no end: an edit never keeps a duration
         const res = t.s.identity ? decideNpc(chat(), t.s.identity, t.rev, 'edit', ed.payload) : applyNote(t.s, ed.payload);
-        if (res?.ok) E()?.closeCardEditor(t.key);
+        if (res?.ok) { E()?.closeCardEditor(t.key); recheckStoredNote(t.msg, t.s); } // P3b R1: refresh storeWarn / [id|disguised] after the edit
         await noteDone(t.msg);
         return res;
     }),
@@ -329,6 +329,7 @@ const personNote = {
             E().closeCardEditor(t.key);
         }
         delete s.pending;
+        recheckStoredNote(t.msg, s); // P3b R1: refresh storeWarn / [id|disguised] after an edited approval
         s.decisionRev = (s.decisionRev ?? 1) + 1;
         await noteDone(t.msg);
         return { ok: true };

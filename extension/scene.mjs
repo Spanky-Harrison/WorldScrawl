@@ -879,6 +879,25 @@ function checkRememberCard(got, people = [], { resolveHandles = true } = {}) {
     if (flaggedPaths.length) out.unconfirmed = [...new Set([...(out.unconfirmed ?? []), ...flaggedPaths])];
     return { got: out, warnings };
 }
+/**
+ * P3b R1 (§2.6): a fact or memory edited on its card (personNote save / approve) is checked again like a newly written one:
+ * storeCheck refreshes storeWarn (cleared when the text is clean, updated when still flagged, logged only when the warning
+ * changes), and an npc_memory is re-marked with [id|disguised] from the folded sees/inView state at its message.
+ */
+export function recheckStoredNote(msg, s) {
+    const chat = ctx()?.chat ?? [], at = chat.indexOf(msg);
+    if (at < 0 || !s) return;
+    const key = s.type === 'npc_fact' ? 'text' : s.type === 'npc_memory' ? 'note' : null;
+    if (!key) return;
+    const folded = foldedCastNow(chat, at);
+    const person = npcAt(chat, at, castPack()?.npcs ?? [], s.id);
+    const chk = storeCheck(s[key], folded, { resolveHandles: false });
+    const storeWarn = chk.flagged ? chk.warnings.map(w => w.message) : null;
+    const before = s.storeWarn ?? null;
+    if (storeWarn && JSON.stringify(storeWarn) !== JSON.stringify(before)) noteCall(at, { kind: 'store check', status: 'warn', reason: `⚠ ${person?.name || s.id} ${s.type === 'npc_memory' ? 'memory' : (s.field || 'fact')}: ${storeWarn.join(' ')}` });
+    if (s.type === 'npc_memory' && s.note) s.note = markDisguisedMemory(s.note, person ?? { id: s.id, relations: {} }, folded);
+    if (storeWarn) s.storeWarn = storeWarn; else delete s.storeWarn;
+}
 function foldedCastNow(chat = ctx()?.chat ?? [], at = Math.max(0, (chat?.length ?? 1) - 1)) {
     const pack = castPack();
     if (!pack?.npcs?.length) return [];
