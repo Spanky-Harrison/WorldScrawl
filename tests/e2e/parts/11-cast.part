@@ -654,6 +654,38 @@
     const p2aPrev1 = await cw.evaluate(() => ({ val: document.querySelector('.cast-preview-viewer')?.value, txt: document.querySelector('.cast-preview-body')?.innerText ?? '' }));
     check('P2a: switching preview viewer reloads preview for that viewer', p2aPrev1.val === 'maren' && /Maren/.test(p2aPrev1.txt), JSON.stringify(p2aPrev1).slice(0, 400));
 
+    // ---- P3a: Narrator preview knowledge/identity section (Shown as / Secret identity / Secret-identity line) follows the chosen viewer.
+    const p3aPrevRows = async () => { await cw.evaluate(() => wsCast.selectId('hesk', 'preview')); await cw.waitForSelector('.cast-preview-conceal', { timeout: 8000 }).catch(() => {}); await cw.waitForTimeout(600); return cw.evaluate(() => Object.fromEntries([...document.querySelectorAll('.cast-preview-conceal tr[data-row]')].map(tr => [tr.getAttribute('data-row'), tr.querySelector('td')?.textContent ?? '']))); };
+    await cw.locator('.cast-preview-viewer').selectOption(''); await cw.waitForTimeout(600);
+    const p3aPrevPc = await p3aPrevRows();
+    check('P3a: Narrator preview shows the knowledge/identity section (Shown as, Secret identity, Secret-identity line) for the current protagonist', 'Shown as' in p3aPrevPc && 'Secret identity' in p3aPrevPc && 'Secret-identity line' in p3aPrevPc && !!p3aPrevPc['Shown as'], JSON.stringify(p3aPrevPc));
+    // E6: the rows above were read on a person who is not disguised (Secret identity: none), so a preview that always says "none" went unseen.
+    // A person already in the chat keeps the appearance pinned on the chat's first message, so disguise Hesk there for a moment,
+    // read the same rows again, then take the disguise off the pinned appearance again.
+    const p3aPinDisguise = async d => page.evaluate(async d => {
+        const c = SillyTavern.getContext(); const app = c.chat[0]?.extra?.worldscrawl_npc_baseline?.hesk?.appearance;
+        if (!app) return false;
+        if (d) app.disguise = d; else delete app.disguise;
+        await c.saveChat();
+        return d ? app.disguise === d : !('disguise' in app);
+    }, d);
+    const p3aReopenCast = async () => {
+        await cw.reload(); await cw.waitForSelector('#castToggle', { timeout: 15000 }).catch(() => {});
+        await page.evaluate(async () => (await import('/scripts/extensions/third-party/WorldScrawl/index.js')).broadcastMapState()); await cw.waitForTimeout(1500);
+        if (!(await cw.locator('.castpanel .cast-row[data-id="hesk"]').isVisible().catch(() => false))) await cw.locator('#castToggle').click();
+        await cw.waitForSelector('.castpanel .cast-row[data-id="hesk"]', { state: 'visible', timeout: 10000 }).catch(() => {});
+    };
+    const p3aDisg = await p3aPinDisguise('a grey pilgrim');
+    await p3aReopenCast();
+    const p3aPrevDis = await p3aPrevRows();
+    const p3aUndisg = await p3aPinDisguise('');
+    await p3aReopenCast();
+    const p3aPrevBack = await p3aPrevRows();
+    check('P3a: Narrator preview of a disguised character names the Secret identity (not "none") and shows its Secret-identity line (not "(none)")',
+        p3aDisg && p3aPrevDis['Secret identity'] !== 'none' && / is really /.test(p3aPrevDis['Secret identity'] ?? '') && /grey pilgrim/.test(p3aPrevDis['Secret identity'] ?? '') && !!p3aPrevDis['Secret-identity line'] && p3aPrevDis['Secret-identity line'] !== '(none)',
+        JSON.stringify({ pinned: p3aDisg, rows: p3aPrevDis }));
+    check('P3a: Hesk is undisguised again after the disguised preview check', p3aUndisg && p3aPrevBack['Secret identity'] === 'none', JSON.stringify({ unpinned: p3aUndisg, rows: p3aPrevBack }));
+
     // ---- P3a: Cast chat-edit sees-through checkboxes (relation row + seesSelf + selfSees), npc_unmask stamp persistence, and absence in file-edit mode.
     await cw.evaluate(() => wsCast.selectId('hesk', 'resolved')); await cw.waitForTimeout(300);
     await cw.locator('button.cast-edit:not([disabled])').click(); await cw.waitForTimeout(300);
@@ -689,11 +721,13 @@
     });
     check('P3a: unchecking selfSees + seesSelf and saving stamps npc_unmask value: false', p3aStampOff.some(s => s.id === 'hesk' && s.value === false) && p3aStampOff.some(s => s.who === 'hesk' && s.value === false), JSON.stringify(p3aStampOff));
     await cw.locator('button.cast-saveas').click(); await cw.waitForTimeout(300);
+    await cw.waitForFunction(() => /^Writes cast\//.test(document.querySelector('.castform .cf-modenote')?.textContent ?? ''), null, { timeout: 8000 }).catch(() => {});
     if (!(await cw.locator('.castform .cf-relationsrow').count())) await cw.locator('.castform .cf-addrelations').click();
     const p3aFileEdit = await cw.evaluate(() => ({
         seesSelf: document.querySelectorAll('.castform .cf-sees-self').length,
         selfSees: document.querySelectorAll('.castform .cf-self-sees').length,
         relSees: document.querySelectorAll('.castform .cf-relationsrow input[type="checkbox"]').length,
+        fileMode: /^Writes cast\//.test(document.querySelector('.castform .cf-modenote')?.textContent ?? ''),
     }));
-    check('P3a: Cast file-edit form omits play-time sees-through checkboxes', p3aFileEdit.seesSelf === 0 && p3aFileEdit.selfSees === 0 && p3aFileEdit.relSees === 0, JSON.stringify(p3aFileEdit));
+    check('P3a: Cast file-edit form omits play-time sees-through checkboxes', p3aFileEdit.seesSelf === 0 && p3aFileEdit.selfSees === 0 && p3aFileEdit.relSees === 0 && p3aFileEdit.fileMode, JSON.stringify(p3aFileEdit));
     await cw.locator('.castform .cast-cancel').click(); await cw.waitForTimeout(300);

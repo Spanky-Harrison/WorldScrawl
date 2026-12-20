@@ -322,3 +322,133 @@ test('Cast chat-edit sees toggle (castdata + npcChatEdit): emits npc_unmask stam
         }
     });
 });
+
+// ---- P3a mutant follow-ups (survivors of the first unit-mutant run), all through real handlers / exported engine entry points.
+
+test('P3a mutants: secretIdentity is null for a viewer who saw through the disguise; figure-masked unknownAs is masked case-insensitively', async () => {
+    await withCast({ heskDisguise: 'a grey pilgrim' }, async ({ c }) => {
+        const i = reply(c, 'Bryn recognises the pilgrim.');
+        const p0 = scene.peopleNow();
+        assert.equal(N.maskText('The Bald Smith waits. THE BALD SMITH nods.', p0, { viewer: 'mara' }), 'A grey pilgrim waits. A grey pilgrim nods.', 'unknownAs in any letter case is masked behind the figure label');
+        (c.chat[i].extra[NPC.NPC_KEY] ??= []).push({ swipe: 0, type: 'npc_unmask', v: 2, id: 'hesk', who: 'bryn', source: 'tracker' });
+        const p1 = scene.peopleNow();
+        const hesk = p1.find(p => p.id === 'hesk');
+        assert.equal(N.secretIdentity(hesk, 'bryn', p1), null, 'Bryn saw through it: no secret identity for Bryn');
+        assert.deepEqual(N.secretIdentity(hesk, 'mara', p1), { as: 'a grey pilgrim', who: 'Hesk', real: true }, 'Mara has not: still secret for Mara');
+    });
+});
+
+test('P3a mutants: an uncarded viewer reads sees from the target seenBy; a self npc_unmask (who === id) is ignored', async () => {
+    await withCast({ heskDisguise: 'a grey pilgrim', viewer: 'ghost' }, async ({ c }) => {
+        const i = reply(c, 'The pilgrim nods.');
+        (c.chat[i].extra[NPC.NPC_KEY] ??= []).push({ swipe: 0, type: 'npc_unmask', v: 2, id: 'hesk', who: 'ghost', source: 'tracker' });
+        const people = scene.peopleNow();
+        const hesk = people.find(p => p.id === 'hesk');
+        assert.equal(people.some(p => p.id === 'ghost'), false, 'ghost is not a carded person');
+        assert.equal(hesk.seenBy?.ghost?.value, true);
+        assert.equal(N.hasSeenThrough(hesk, 'ghost', people), true, 'uncarded viewer ghost saw through Hesk');
+        assert.equal(N.isFigureMasked(hesk, 'ghost', people), false);
+    });
+    await withCast({ heskDisguise: 'a grey pilgrim' }, async ({ c }) => {
+        const i = reply(c, 'x');
+        (c.chat[i].extra[NPC.NPC_KEY] ??= []).push({ swipe: 0, type: 'npc_unmask', v: 2, id: 'hesk', who: 'hesk', source: 'edit' });
+        const people = scene.peopleNow();
+        const hesk = people.find(p => p.id === 'hesk');
+        assert.equal(hesk.relations?.hesk?.sees, undefined, 'no self sees row is folded');
+        setSelf('mara');
+        try {
+            assert.equal(formFromPlay(hesk, { selfPlay: people.find(p => p.id === 'mara') }).relations.some(r => r.who === 'hesk'), false, 'no self relation row in the Cast chat editor');
+        } finally { setSelf(''); }
+    });
+});
+
+test('P3a mutants: a non-protagonist viewer in the same room witnesses full concealment begin (inView for that viewer)', async () => {
+    await withCast({ viewer: 'mara' }, async ({ c }) => {
+        const i = reply(c, 'Hesk pulls on a black full veil robe and blindfold.');
+        for (const item of ['black full veil robe', 'blindfold']) {
+            const parsed = readTrackerAnswer(JSON.stringify({ place: null, people: [{ id: N.handleOf('hesk'), action: 'outfit', op: 'add', item }], wait: null }));
+            await applyTrackerResult(i, parsed);
+            const s = (c.chat[i].extra[NPC.NPC_KEY] ?? []).find(x => x.type === 'npc_appearance' && x.candidate && !x.committed);
+            assert.ok(s, 'review proposal created for ' + item);
+            assert.equal(scene.decideNpc(c.chat, s.identity, s.decisionRev, 'approve', { token: s.candidate.token, elapsed: scene.npcClock(c.chat, i).elapsed }).ok, true);
+        }
+        const people = scene.peopleNow();
+        const hesk = people.find(p => p.id === 'hesk');
+        assert.equal(N.isFigureMasked(hesk, 'mara', people), false, 'Mara (V) witnessed it');
+        assert.equal(N.isFigureMasked(hesk, 'bryn', people), false, 'Bryn, in the same room as Hesk while Mara is V, witnessed it too');
+        assert.equal(N.shownName(hesk, 'bryn', people), 'Hesk, shrouded');
+    });
+});
+
+test('P3a mutants: identity line of an unknownAs-masked person lists who present knows the name', async () => {
+    await withCast({}, async ({ c }) => {
+        reply(c, 'x');
+        const people = scene.peopleNow();
+        const [mara, hesk, bryn] = ['mara', 'hesk', 'bryn'].map(id => people.find(p => p.id === id));
+        assert.equal(N.knows(bryn, 'mara', people).known, false);
+        assert.equal(N.knows(bryn, 'hesk', people).known, true);
+        const kb = NPC.knowledgeBlock({ present: [hesk, bryn], protagonist: mara, viewer: 'mara', people });
+        assert.match(kb, /- The watchman is really Bryn, watchman\. Name unknown to: Your character\. Name known to: Hesk\./);
+    });
+});
+
+test('P3a mutants: soft cap never drops identity lines, and drops background lines before engaged ones', () => {
+    const v = { id: 'v', name: 'Mara', unknownAs: 'the courier', relations: {} };
+    const dis = Array.from({ length: 10 }, (_, k) => ({ id: 'd' + k, name: 'Dis' + k, unknownAs: 'stranger ' + k, appearance: { disguise: 'a hooded figure ' + k }, relations: {} }));
+    const dropped = [];
+    const kb = NPC.knowledgeBlock({ present: dis, protagonist: v, viewer: 'v', people: [v, ...dis], onDrop: l => dropped.push(l) });
+    assert.equal(kb.split('\n').filter(l => l.startsWith('- ')).length, 11, 'over the cap: nothing droppable, so every never-drop line stays');
+    assert.equal(dropped.length, 0);
+
+    const v2 = { id: 'v', name: 'Mara', relations: {} };
+    const eng = Array.from({ length: 3 }, (_, k) => ({ id: 'e' + k, name: 'Eng' + k, unknownAs: 'guard ' + k, relations: {} }));
+    const bg = Array.from({ length: 8 }, (_, k) => ({ id: 'b' + k, name: 'Bg' + k, unknownAs: 'patron ' + k, relations: {} }));
+    for (const p of eng) for (const q of [...eng, ...bg]) if (q !== p) p.relations[q.id] = { knows: { state: 'named', at: 0, by: 'cast' } };
+    for (const p of [...eng, ...bg]) { p.relations.v = { knows: { state: 'named', at: 0, by: 'cast' } }; v2.relations[p.id] = { knows: { state: 'named', at: 0, by: 'cast' } }; }
+    const all = [...eng, ...bg];
+    const tiers = Object.fromEntries(all.map(p => [p.id, { tier: p.id[0] === 'e' ? 'engaged' : 'present' }]));
+    const d2 = [];
+    const kb2 = NPC.knowledgeBlock({ present: all, protagonist: v2, viewer: 'v', people: [v2, ...all], tiers, onDrop: l => d2.push(l) });
+    for (const e of eng) assert.match(kb2, new RegExp(`- ${e.name}'s name is not known to:`), e.name + ' (engaged) line kept');
+    assert.equal(d2.length, 3);
+    assert.ok(d2.every(d => /Bg\d/.test(d)), 'only background lines dropped: ' + d2.join(' | '));
+});
+
+test('P3a mutants: tracker unmask "here" again on a later reply adds no duplicate npc_unmask for those who already see through', async () => {
+    await withCast({ heskDisguise: 'a grey pilgrim' }, async ({ c }) => {
+        const i = reply(c, 'a');
+        const one = () => readTrackerAnswer(JSON.stringify({ place: null, people: [{ id: N.handleOf('hesk'), action: 'unmask', who: N.handleOf('bryn') }], wait: null }));
+        await applyTrackerResult(i, one());
+        const i2 = reply(c, 'b');
+        await applyTrackerResult(i2, one());
+        const st = c.chat.flatMap(m => (m.extra[NPC.NPC_KEY] ?? [])).filter(s => s.type === 'npc_unmask');
+        assert.equal(st.length, 1, 'the repeated unmask for Bryn is not stamped again');
+    });
+});
+
+test('P3a mutants: Cast chat-edit form reads persisted seesSelf/selfSees, and saving a change stamps each direction', async () => {
+    await withCast({ heskDisguise: 'a grey pilgrim' }, async ({ c }) => {
+        const i = reply(c, 'x');
+        (c.chat[i].extra[NPC.NPC_KEY] ??= []).push(
+            { swipe: 0, type: 'npc_unmask', v: 2, id: 'mara', who: 'hesk', source: 'edit' },
+            { swipe: 0, type: 'npc_unmask', v: 2, id: 'hesk', who: 'mara', source: 'edit' },
+        );
+        const people = scene.peopleNow();
+        const hesk = people.find(p => p.id === 'hesk');
+        const mara = people.find(p => p.id === 'mara');
+        setSelf('mara');
+        try {
+            const seed = formFromPlay(hesk, { selfPlay: mara });
+            assert.equal(seed.seesSelf, true, 'Hesk sees through Mara (seesSelf read from Hesk relations[SELF].sees)');
+            assert.equal(seed.selfSees, true, 'Mara sees through Hesk (selfSees read from Mara relations[hesk].sees)');
+            const off = structuredClone(seed);
+            off.seesSelf = false;
+            const s1 = chatStamps(seed, off, {}).stamps.filter(s => s.type === 'npc_unmask');
+            assert.deepEqual(s1.map(s => [s.id, s.who, s.value]), [['mara', 'hesk', false]], 'clearing seesSelf stamps Hesk no longer sees through Mara');
+            const off2 = structuredClone(seed);
+            off2.selfSees = false;
+            const s2 = chatStamps(seed, off2, {}).stamps.filter(s => s.type === 'npc_unmask');
+            assert.deepEqual(s2.map(s => [s.id, s.who, s.value]), [['hesk', 'mara', false]], 'clearing selfSees stamps Mara no longer sees through Hesk');
+        } finally { setSelf(''); }
+    });
+});
