@@ -348,3 +348,264 @@ test('Director mode helpers: moversInLine edge cases, goAction refusal, listedPe
     assert.equal(ctl.viewpointNow(fresh), null);
     assert.equal(ctl.controlOn(fresh, 0)?.control, null);
 });
+
+// ---- P4 mutant hardening: targeted checks for Director-mode branches the first test pass left unexercised ----
+const look = await import('../../extension/looking.mjs');
+const doorsMod = await import('../../extension/doors.mjs');
+const TAVERN_ADDR = 'riverton:drowned_rat/common_room';
+const SQUARE_ADDR = 'riverton:streets/square';
+const FLAG_KEY = 'worldscrawl_npc_flags';
+
+function dirCast({ disguised = true } = {}) {
+    const cast = worldCasts.get('riverton');
+    const hesk = { ...HESK({ disguised }), relations: { mara: { attitude: 'friendly', reason: 'helped at the forge', bond: '', knows: 'named' } } };
+    const mara = { ...MARA({ knowsHesk: 'unmet' }), relations: { hesk: { attitude: 'wary', reason: 'an old debt', bond: '', knows: 'unmet' } } };
+    cast.npcs = [hesk, mara];
+    return cast.npcs;
+}
+function hopTo(c, id) {
+    const m = { is_user: true, mes: 'I sit.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { worldscrawl_intent_checked: true } };
+    c.chat.push(m);
+    const r = ctl.applyHop(c.chat, c.chat.length - 1, id, worldCasts.get('riverton').npcs);
+    if (!r.ok) throw new Error(r.error);
+    return m;
+}
+function freshDirector(opts) {
+    const h = H.inn();
+    const cast = dirCast(opts);
+    h.c.chat = [{ is_user: false, mes: 'Welcome.', swipe_id: 0, swipe_info: [{ extra: {} }], extra: {} }];
+    return { h, cast };
+}
+const listed = async (chat, i) => H.scene.listedPeople(chat, i, await doorsMod.currentLocation());
+
+test('P4 mutants C03/C04: directorPositionAt honours the message index and trims the stored destination', async () => {
+    freshDirector();
+    const chat = [
+        { is_user: false, mes: 'Welcome.', extra: {} },
+        { is_user: true, mes: 'Look.', extra: {} },
+        { is_user: false, mes: 'Ok.', extra: {} },
+        { is_user: true, mes: 'Mara goes out.', extra: { worldscrawl_move: { to: `  ${SQUARE_ADDR}  ` } } },
+    ];
+    assert.equal(ctl.directorPositionAt(chat, 1), null, 'before the move there is no story move yet');
+    assert.equal(ctl.directorPositionAt(chat, 2), null, 'before the move there is no story move yet');
+    assert.deepEqual(ctl.directorPositionAt(chat, 3), { address: SQUARE_ADDR, index: 3 }, 'destination is trimmed');
+    assert.deepEqual(ctl.directorPositionAt(chat), { address: SQUARE_ADDR, index: 3 });
+    assert.deepEqual(ctl.scenePositionOf(chat, 0), null);
+});
+
+test('P4 mutants C10-C13: greeting picks after the story starts, Director re-pick drops the old start place, re-picking Director cancels a pending hop, Director-to-Director hop refused', async () => {
+    const cast = dirCast();
+    // C10: a started Director story refuses a greeting pick
+    const started = [{ is_user: false, mes: 'Welcome.', extra: {} }, { is_user: true, mes: 'Hi.', extra: {} }];
+    const c10 = ctl.pickControl(started, 'mara', cast);
+    assert.equal(c10.ok, false, 'pickControl refused once the story has started, even in Director mode');
+    assert.match(c10.error, /mid-chat hop/);
+    assert.equal(ctl.controlOn(started, 0), undefined, 'nothing stamped on the greeting');
+
+    // C11: greeting pick Mara (start place keyed by Mara), then Director: Mara's start place is dropped
+    const g = [{ is_user: false, mes: 'Welcome.', swipe_id: 0, swipe_info: [{ extra: { [LOC_KEY]: { mara: TAVERN_ADDR, hesk: SQUARE_ADDR } } }], extra: { [LOC_KEY]: { mara: TAVERN_ADDR, hesk: SQUARE_ADDR } } }];
+    assert.equal(ctl.pickControl(g, 'mara', cast).ok, true);
+    assert.equal(ctl.pickControl(g, ctl.DIRECTOR, cast).ok, true);
+    assert.equal(ctl.viewpointNow(g), null);
+    assert.deepEqual(g[0].extra[LOC_KEY], { hesk: SQUARE_ADDR }, 'switching the greeting pick to Director drops the old character start place');
+    assert.deepEqual(g[0].swipe_info[0].extra[LOC_KEY], { hesk: SQUARE_ADDR }, 'same on the greeting swipe');
+    const g2 = [{ is_user: false, mes: 'Welcome.', extra: { [LOC_KEY]: { mara: TAVERN_ADDR } } }];
+    ctl.pickControl(g2, 'mara', cast);
+    ctl.pickControl(g2, ctl.DIRECTOR, cast);
+    assert.equal(g2[0].extra[LOC_KEY], undefined, 'a start stamp holding only the old character is removed');
+
+    // C12: in Director mode, queue a hop to Mara, then pick Director again: the pending hop is cancelled
+    ctl.clearPendingHop(null);
+    const mid = [{ is_user: false, mes: 'Welcome.', extra: {} }, { is_user: true, mes: 'Hi.', extra: {} }];
+    assert.equal(ctl.viewpointNow(mid), null);
+    assert.equal(ctl.queueHop(mid, 'mara', cast, 'k12').pending, 'mara');
+    const again = ctl.queueHop(mid, ctl.DIRECTOR, cast, 'k12');
+    assert.equal(again.ok, true);
+    assert.equal(again.cancelled, true, 'picking Director while already in Director mode cancels the pending hop');
+    assert.equal(ctl.pendingHop('k12'), null);
+    assert.equal(ctl.queueHop(mid, null, cast, 'k12').cancelled, true, 'null target is Director too');
+    ctl.clearPendingHop(null);
+
+    // C13: stamping a hop to Director on a user message that is already in Director mode is refused
+    const u = { is_user: true, mes: 'x', extra: {} };
+    mid.push(u);
+    const c13 = ctl.applyHop(mid, mid.length - 1, null, cast);
+    assert.equal(c13.ok, false);
+    assert.equal(c13.error, 'Already in director mode.');
+    assert.equal(u.extra[NPC_KEY], undefined, 'no ws_control stamped');
+    const c13b = ctl.applyHop(mid, mid.length - 1, ctl.DIRECTOR, cast);
+    assert.equal(c13b.ok, false);
+    assert.equal(c13b.error, 'Already in director mode.');
+});
+
+test('P4 mutants L01-L03: typed director moves (incl. leaving a building from an inner room) need a named mover and stamp the movers', async () => {
+    const { h } = freshDirector();
+    h.c.generateRaw = async (a) => { h.calls.push({ prompt: String(a.prompt), sys: String(a.systemPrompt) }); return 'elsewhere'; };
+    // Upstairs (only exit: down to the Common Room); "leaves the Drowned Rat" routes out through visited rooms
+    const up = user(h.c, 'Mara goes [move] up');
+    delete up.extra.worldscrawl_intent_checked;
+    assert.equal((await brk.bracketIntent(up, brk.parseBracket(up.mes))).kind, 'move');
+    assert.equal((await doorsMod.currentLocation()).address, 'riverton:drowned_rat/upstairs');
+    reply(h.c, 'Upstairs is quiet.');
+
+    const bad = user(h.c, 'Someone leaves the Drowned Rat.');
+    delete bad.extra.worldscrawl_intent_checked;
+    const rBad = await look.parseIntent(bad);
+    assert.equal(rBad.kind, 'bracket_failed', 'L01: unnamed leaver refused');
+    assert.match(rBad.note, /In director mode, name who is moving/);
+    assert.equal(bad.extra[MOVE_KEY], undefined);
+    assert.equal((await doorsMod.currentLocation()).address, 'riverton:drowned_rat/upstairs');
+
+    const ok = user(h.c, 'Mara leaves the Drowned Rat.');
+    delete ok.extra.worldscrawl_intent_checked;
+    const rOk = await look.parseIntent(ok);
+    assert.equal(rOk.kind, 'move', rOk.note);
+    assert.equal(rOk.loc.address, SQUARE_ADDR);
+    assert.deepEqual(ok.extra[MOVE_KEY].movers, ['mara'], 'L01 path records the mover');
+    assert.equal(ok.extra[LOC_KEY].mara, SQUARE_ADDR);
+    reply(h.c, 'The square is busy.');
+
+    // L02/L03: plain typed move ("Mara leaves" back into... use typed exit "out")
+    h.c.generateRaw = async () => 'in';
+    const t0 = user(h.c, 'Mara goes in.');
+    delete t0.extra.worldscrawl_intent_checked;
+    assert.equal((await look.parseIntent(t0)).kind, 'move');
+    reply(h.c, 'Back inside.');
+    h.c.generateRaw = async () => 'out';
+    const tBad = user(h.c, 'Someone goes out.');
+    delete tBad.extra.worldscrawl_intent_checked;
+    const rt = await look.parseIntent(tBad);
+    assert.equal(rt.kind, 'bracket_failed', 'L02: typed move naming nobody refused');
+    assert.match(rt.note, /In director mode, name who is moving/);
+    assert.equal(tBad.extra[MOVE_KEY], undefined);
+
+    const tOk = user(h.c, 'Mara goes out.');
+    delete tOk.extra.worldscrawl_intent_checked;
+    const rt2 = await look.parseIntent(tOk);
+    assert.equal(rt2.kind, 'move', rt2.note);
+    assert.deepEqual(tOk.extra[MOVE_KEY].movers, ['mara'], 'L03: typed move records the movers');
+    assert.equal(tOk.extra[LOC_KEY].mara, SQUARE_ADDR);
+    assert.ok((tOk.extra[NPC_KEY] ?? []).some(s => s.type === 'npc_stay' && s.id === 'mara' && s.place === SQUARE_ADDR));
+});
+
+test('P4 mutants M09-M11: {{party}} in Director mode = stamped movers, else movers named in the line, plus whoever follows a mover', async () => {
+    const { h } = freshDirector();
+    h.c.chat[0].extra[NPC_KEY] = [{ v: 2, type: 'npc_follow', id: 'hesk', who: 'mara', swipe: 0 }];
+    const u = user(h.c, 'Mara goes [move] out');
+    delete u.extra.worldscrawl_intent_checked;
+    assert.equal((await brk.bracketIntent(u, brk.parseBracket(u.mes))).kind, 'move');
+    assert.equal(mov.partyText(), 'Mara Quill and Hesk Varn', 'M11: a follower of the mover joins {{party}}');
+    u.mes = 'They look around.';
+    assert.equal(mov.partyText(), 'Mara Quill and Hesk Varn', 'M09: stamped movers are used even when the line no longer names them');
+    u.mes = 'Mara goes out.';
+    u.extra[MOVE_KEY] = { ...u.extra[MOVE_KEY], movers: undefined };
+    delete u.extra[MOVE_KEY].movers;
+    assert.equal(mov.partyText(), 'Mara Quill and Hesk Varn', 'M10: without stamped movers, the movers named in the line are used');
+    u.mes = 'Nobody in particular.';
+    assert.equal(mov.partyText(), 'You', 'no mover named: no party');
+});
+
+test('P4 mutant N04: the Director sees through disguises (hasSeenThrough), including stored [id|disguised] memory markers', async () => {
+    const { h, cast } = freshDirector();
+    const hesk = cast.find(p => p.id === 'hesk');
+    for (const vw of [false, ctl.DIRECTOR, null]) {
+        assert.equal(N.hasSeenThrough(hesk, vw, cast), true, `director viewer ${vw} sees through`);
+        assert.equal(N.isFigureMasked(hesk, vw, cast), false);
+        assert.equal(N.secretIdentity(hesk, vw, cast), null);
+        assert.equal(N.renderDisguisedMemory('saw [hesk|disguised]', null, cast, { viewer: vw }), 'saw Hesk Varn');
+    }
+    assert.equal(N.hasSeenThrough(hesk, 'mara', cast), false, 'Mara has not seen through Hesk');
+    void h;
+});
+
+test('P4 mutants S06/S14/S16/S18/S19: earlier Director turns read as Director after a later hop; explicit Director preview; flagged scene split at a Director move', async () => {
+    // S06: quoted speech in a Director turn credits present characters even if the narrator never wrote the name,
+    // also when the reply is processed after a later hop to Mara (who does not know Hesk).
+    {
+        const { h } = freshDirector({ disguised: false });
+        user(h.c, '"Hesk Varn!" shouts someone.');
+        const r1 = reply(h.c, 'A mug slides over.');
+        reply(h.c, 'Quiet.');
+        hopTo(h.c, 'mara');
+        assert.equal(ctl.viewpointNow(h.c.chat), 'mara');
+        await H.scene.learnSaidNames(r1);
+        const ns = (h.c.chat[r1].extra[NPC_KEY] ?? []).filter(s => s.type === 'npc_name');
+        assert.deepEqual(ns.map(s => [s.id, s.who]), [['hesk', 'mara']], 'Director-turn quoted speech credits Mara');
+    }
+    // S14: npcPreview with viewer Director while playing Mara is the Director view
+    {
+        const { h, cast } = freshDirector();
+        ctl.pickControl(h.c.chat, 'mara', cast);
+        const pv = await H.scene.npcPreview({ chatId: h.c.chatId, id: 'hesk', viewer: ctl.DIRECTOR });
+        assert.equal(pv.ok, true, pv.error);
+        assert.equal(pv.viewer, ctl.DIRECTOR);
+        assert.equal(pv.concealment.shownAs, 'Hesk Varn (disguised as a bulky shrouded figure)');
+        assert.equal(pv.concealment.secretIdentity, null);
+        const pvFalse = await H.scene.npcPreview({ chatId: h.c.chatId, id: 'hesk', viewer: false });
+        assert.equal(pvFalse.viewer, ctl.DIRECTOR, 'viewer false is Director too');
+        const pvMara = await H.scene.npcPreview({ chatId: h.c.chatId, id: 'hesk' });
+        assert.equal(pvMara.viewer, 'mara', 'default preview is the current viewpoint');
+    }
+    // S18/S19: listedPeople for an earlier Director message after a hop to Mara
+    {
+        const { h } = freshDirector();
+        user(h.c, 'Look around.');
+        reply(h.c, 'The room hums.');
+        const before = await listed(h.c.chat, 1);
+        assert.equal(before.find(x => x.npcId === 'hesk').nameKnown, true);
+        hopTo(h.c, 'mara');
+        reply(h.c, 'Seated.');
+        const early = (await listed(h.c.chat, 1)).find(x => x.npcId === 'hesk');
+        assert.equal(early.nameKnown, true, 'S18: Director-turn row keeps nameKnown true after a later hop');
+        assert.equal(early.disposition, '', 'S19: Director-turn row carries no attitude after a later hop');
+        assert.equal(early.name, 'Hesk Varn');
+        const now = (await listed(h.c.chat, h.c.chat.length - 1)).find(x => x.npcId === 'hesk');
+        assert.equal(now.nameKnown, false, 'Mara view: Hesk unknown');
+        assert.equal(now.disposition, 'friendly', 'Mara view: Hesk attitude toward Mara');
+    }
+    // S16: in Director mode a move starts a new scene, so flags from before the move are not counted
+    {
+        const { h } = freshDirector();
+        h.c.chat[0].extra[FLAG_KEY] = [{ swipe: 0, names: ['Tamsin'] }];
+        h.c.chat[reply(h.c, 'The courier, Tamsin, waits.')].extra[FLAG_KEY] = [{ swipe: 0, names: ['Tamsin'] }];
+        const u = user(h.c, 'Mara goes [move] out');
+        delete u.extra.worldscrawl_intent_checked;
+        assert.equal((await brk.bracketIntent(u, brk.parseBracket(u.mes))).kind, 'move');
+        h.c.chat[reply(h.c, 'The square is busy.')].extra[FLAG_KEY] = [{ swipe: 0, names: ['Tamsin'] }];
+        const fl = H.scene.flaggedInScene(h.c.chat, h.c.chat.length - 1);
+        assert.deepEqual(fl.map(f => [f.key, f.count]), [['tamsin', 1]], 'only flags since the Director move count');
+    }
+});
+
+test('P4 mutant C15: a hop into Director mode never writes the location stamp, even when a newPlace is passed', async () => {
+    const { h } = freshDirector();
+    const cast = worldCasts.get('riverton').npcs;
+    // playing Hesk, then hop to Director with a newPlace given and an existing (non-canonical) location stamp on the message
+    h.c.chat[0].extra[NPC_KEY] = [{ v: 2, type: 'ws_control', control: 'hesk', swipe: null }];
+    assert.equal(ctl.viewpointNow(h.c.chat), 'hesk');
+    const odd = { zz: SQUARE_ADDR, aa: TAVERN_ADDR, junk: 5 };
+    const u = { is_user: true, mes: 'Meanwhile', swipe_id: 0, swipe_info: [{ extra: {} }], extra: { [LOC_KEY]: structuredClone(odd) } };
+    h.c.chat.push(u);
+    const r = ctl.applyHop(h.c.chat, h.c.chat.length - 1, ctl.DIRECTOR, cast, { oldPlace: TAVERN_ADDR, newPlace: SQUARE_ADDR });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.equal(r.to, null);
+    assert.deepEqual(u.extra[LOC_KEY], odd, 'Director hop leaves the message location stamp untouched');
+    // no stamp at all: none is created
+    reply(h.c, 'Quiet.');
+    hopTo(h.c, 'hesk');
+    reply(h.c, 'Back.');
+    const u2 = { is_user: true, mes: 'Meanwhile', swipe_id: 0, swipe_info: [{ extra: {} }], extra: {} };
+    h.c.chat.push(u2);
+    assert.equal(ctl.applyHop(h.c.chat, h.c.chat.length - 1, null, cast, { oldPlace: TAVERN_ADDR, newPlace: SQUARE_ADDR }).ok, true);
+    assert.equal(u2.extra[LOC_KEY], undefined, 'Director hop creates no location stamp');
+});
+
+test('P4 mutant P04: Director viewer given as __director__ keeps every present person, including one whose cast id is __director__', async () => {
+    const { cast } = freshDirector();
+    const odd = { ...H.rec(), id: '__director__', name: 'Odd One', unknownAs: 'the odd one', appearance: { ...H.rec().appearance, disguise: 'a cloaked one' } };
+    const people = [...cast, odd];
+    for (const vw of [false, ctl.DIRECTOR, null]) {
+        const kb = NPC.knowledgeBlock({ present: people, viewer: vw, people });
+        assert.match(kb, /cloaked one \(Odd One\)/, 'viewer ' + String(vw) + ': the __director__ cast member is listed in director mode');
+    }
+});
