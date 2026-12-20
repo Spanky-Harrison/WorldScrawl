@@ -1,7 +1,7 @@
 // The cast browser and editor's data side (pure, no DOM): the list (cast files plus people created in play), search and
 // filters, the editor form <-> cast record, inline validation, the in-play view's rows, and the map's NPC markers.
 // The server validates again on save (plugin/npc.mjs validateRecord); these checks are for showing problems inline.
-import { BUILDS, CAPS, GIST_FIELDS, formatHeight, parseHeight, NPC_ID, REL_STATES, RESERVED_FEATURE_KEYS, SIZES, authorRecord, exportRecord, gistKeyOfTarget, isNowhere, mightTable, normName, parseHm, parseMightOption, renameGistKey, suggestGistFrom, windowsOverlap, wornWarnings } from '../shared/npc.mjs';
+import { BUILDS, CAPS, GIST_FIELDS, checkStoredText, formatHeight, parseHeight, NPC_ID, REL_STATES, RESERVED_FEATURE_KEYS, SIZES, authorRecord, exportRecord, gistKeyOfTarget, isNowhere, mightTable, normName, parseHm, parseMightOption, renameGistKey, suggestGistFrom, windowsOverlap, wornWarnings } from '../shared/npc.mjs';
 // P1b-2: the character the player controls (V, a cast id; null outside a chat or before a pick). The fields that used to be
 // "toward the player" read and write that person's row (relations[V]). The Cast pane sets it from the map state (state.protagonist).
 let SELF = null;
@@ -393,6 +393,27 @@ export function formWarnings(f, { resolve = null, baseMode = false, catalog = nu
         }
     }
     if (relWarn.length) w['relations.warn'] = [...new Set(relWarn)].join(' ');
+    // P3b (§2.6): backup check on stored text fields (warning only, never blocks saving, never rewrites).
+    if (people.length) {
+        const addStore = (key, texts) => {
+            const msgs = [];
+            // P3b R1: a character's own role/gist may use their own unknownAs; only other people's labels warn there.
+            const own = (key === 'role' || key === 'gist') && s(f.id) ? people.filter(p => p?.id !== s(f.id)) : people;
+            for (const t of texts) {
+                if (!s(t)) continue;
+                const r = checkStoredText(t, own, { resolveHandles: false });
+                for (const x of r.warnings) msgs.push(`⚠ ${x.message}`);
+            }
+            if (msgs.length) w[`${key}.warn`] = [...new Set(msgs)].join(' ');
+        };
+        addStore('role', [f.role]);
+        addStore('gist', [f.gist]);
+        addStore('wants', [f.wants]);
+        addStore('reason', [f.reason]);
+        addStore('facts', (f.facts ?? []).map(x => (typeof x === 'string' ? x : x?.text)));
+        addStore('memory', f.memory ?? []);
+        addStore('secrets', (f.secrets ?? []).map(x => (typeof x === 'string' ? x : x?.text)));
+    }
     // M3a: the worn items against this world's catalog (a clash, a strict garment sharing its layer, a layer it cannot take,
     // a garment not in the packs, the Looks line naming a garment): the validator's own sentences, shown before saving.
     if (catalog) {

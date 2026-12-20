@@ -310,8 +310,8 @@ function personNoteEl(msg, id, s, who) {
     // A kept schedule is entries only (no pick): it is edited in the Cast pane's schedule grid, never on this card.
     else if (NOTE_FIELD[s.type] && editing) { const [k, label] = NOTE_FIELD[s.type]; fields = [{ key: k, label, value: s[k] ?? '', kind: 'text', cls: 'worldscrawl_note_text' }]; }
     if (pending) rows = [{ field: 'text', label: 'Fact', before: '', after: s.text ?? '' }];
-    const title = pending ? `Lasting change for ${who}: ${s.text}` : s.off ? `Character change turned off: ${stampSummary(s, who, { nameOf: placeName, personName })}` : `Character changed here: ${stampSummary(s, who, { nameOf: placeName, personName })}`;
-    const desc = C.personNote({ key, state: pending ? 'review' : s.off ? 'off' : 'kept', title, who, editing, editable: !s.off && (pending || s.type === 'npc_create' || !!NOTE_FIELD[s.type]), fields: s.off ? [] : fields, rows, tag: s.type === 'npc_create' ? 'new person' : 'person', invented });
+    const title = pending ? `Lasting change for ${who}: ${s.text}${s.storeWarn?.length ? ' ⚠' : ''}` : s.off ? `Character change turned off: ${stampSummary(s, who, { nameOf: placeName, personName })}` : `Character changed here: ${stampSummary(s, who, { nameOf: placeName, personName })}`;
+    const desc = C.personNote({ key, state: pending ? 'review' : s.off ? 'off' : 'kept', title, who, editing, editable: !s.off && (pending || s.type === 'npc_create' || !!NOTE_FIELD[s.type]), fields: s.off ? [] : fields, rows, tag: s.type === 'npc_create' ? 'new person' : 'person', invented, warnings: s.off ? [] : (s.storeWarn ?? []) });
     return drawCard(desc, 'personNote', ticketFor('personNote', { id, msg, s, key }));
 }
 /** A person found at a place: the shared card; Edit opens the room box. */

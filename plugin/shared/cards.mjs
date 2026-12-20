@@ -254,6 +254,7 @@ export function unconfirmedField(path) {
     if (map[p]) return map[p];
     if (/^appearance\.features(\.|$)/.test(p)) return 'features';
     if (/^facts(\[|\.|$)/.test(p)) return 'facts';
+    if (/^memory(\[|\.|$)/.test(p)) return 'memory';
     return '';
 }
 /** Which fields hold each made-up path: {fields: {key: [paths]}, loose: [paths in no field]}. */
@@ -351,7 +352,10 @@ export function placeKept(v) {
 export function personNote(v) {
     const state = v.state === 'review' ? 'review' : v.state === 'off' ? 'off' : 'kept';
     const editable = v.editable ?? (v.fields ?? []).length > 0;
-    const notes = v.invented ? [{ text: v.invented, tone: 'warn', cls: 'worldscrawl_invented' }] : [];
+    const notes = [
+        ...(v.invented ? [{ text: v.invented, tone: 'warn', cls: 'worldscrawl_invented' }] : []),
+        ...((v.warnings ?? []).map(w => ({ text: `⚠ ${w}`, tone: 'warn', cls: 'worldscrawl_store_warn' }))),
+    ];
     const actions = state === 'review'
         ? [v.editing ? act('close', 'Forget the edits') : act('edit', 'Change the words before approving'), act('approve', v.editing ? 'Add this to them for good, exactly as typed' : 'Add this to them for good', true), act('discard', 'Do not change this person', true)]
         : state === 'off'
