@@ -673,7 +673,7 @@ export function pickFromValues(pick, values = {}, changed = []) {
 /** v1 keys: their v2 home, for the error that names them. */
 const V1_KEYS = { line: 'identity.gist', manner: 'personality.manner', voice: 'personality.speech', history: 'facts', disposition: 'relations.<who>.attitude', memory: 'historical', deep: 'secrets / relations.<who>.bond / facts' };
 /** The top-level keys of a v2 cast file. */
-export const FILE_KEYS = ['schema', 'id', 'name', 'aliases', 'unknownAs', 'pronouns', 'kind', 'identity', 'appearance', 'outfit', 'personality', 'relations', 'secrets', 'facts', 'historical', 'schedule', 'unconfirmed', 'activeEffects', 'stats', 'image', 'playable'];
+export const FILE_KEYS = ['schema', 'id', 'name', 'aliases', 'unknownAs', 'pronouns', 'kind', 'identity', 'appearance', 'outfit', 'personality', 'relations', 'secrets', 'facts', 'historical', 'schedule', 'unconfirmed', 'activeEffects', 'stats', 'image', 'playable', 'status', 'statusReason', 'conditions'];
 /** The ops an active effect may carry (the appearance composer's own). */
 export const EFFECT_OPS = ['set', 'add', 'remove', 'full'];
 /**
