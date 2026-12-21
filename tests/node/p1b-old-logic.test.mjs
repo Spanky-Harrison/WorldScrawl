@@ -46,10 +46,10 @@ test('the tracker quotes the player line clipped to 1500 characters, whitespace 
     const i = reply(h.c, 'Nothing much.');
     await H.discovery.runTracker(i);
     const p = h.calls.filter(x => /PEOPLE\./.test(x.prompt)).at(-1)?.prompt ?? '';
-    const line = p.split('\n').find(l => l.startsWith('Player: ')) ?? '';
-    assert.ok(line.length <= 'Player: '.length + 1500, 'clipped: ' + line.length);
+    const line = p.split('\n').find(l => l.startsWith('Director: ')) ?? '';
+    assert.ok(line.length <= 'Director: '.length + 1500, 'clipped: ' + line.length);
     assert.match(line, /…$/);
-    assert.match(line, /^Player: I lean on the bar\. word/);
+    assert.match(line, /^Director: I lean on the bar\. word/);
 });
 
 test('Reveal names: the expiry note names an unknown person without "known only as"', async () => {

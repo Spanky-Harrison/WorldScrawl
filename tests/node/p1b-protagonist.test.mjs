@@ -88,15 +88,15 @@ test('the tracker with a pick: "Mara Quill (player):", a You line with her handl
     assert.doesNotMatch(p, /You: Mara Quill \[[^\]]+\][^\n]*Disposition: wary/, 'no attitude of hers toward herself');
 });
 
-test('the tracker with no pick: "Player:", no You line, and the player\'s own character gets no item', async () => {
+test('the tracker with no pick (Director mode): "Director:", no You line, and every character is listed', async () => {
     const h = inn({ pick: null });
     user(h.c, 'I lean on the bar.');
     const i = reply(h.c, 'A sleeve tears on a nail.');
     await H.discovery.runTracker(i);
     const p = h.calls.filter(x => /PEOPLE\./.test(x.prompt)).at(-1)?.prompt ?? '';
-    assert.match(p, /\nPlayer: I lean on the bar\.\nNarrator: /);
+    assert.match(p, /\nDirector: I lean on the bar\.\nNarrator: /);
     assert.doesNotMatch(p, /\nYou: /);
-    assert.match(p, /The player's own character is not listed and gets no item\./);
+    assert.match(p, /The player directs the scene; every character is listed\./);
 });
 
 test('a tracker item on V\'s handle lands on V (she is listed, so it is not dropped)', async () => {
@@ -155,7 +155,7 @@ test('the portal\'s self rule is only the player\'s view: another character\'s v
     assert.equal(N.knows(mara).known, true, 'V knows their own name');
     assert.equal(N.knows(mara, 'stranger').known, false, 'an unacquainted character does not, by this rule');
     h.c.chat[0].extra[NPC_KEY] = [];
-    assert.equal(N.knows(mara).known, false, 'no pick: the old rule');
+    assert.equal(N.knows(mara).known, true, 'no pick is director mode: real names known');
 });
 
 test('playable: true sorts the Play-as picker first; the flag is read from the file and exported; a non-boolean warns', () => {
