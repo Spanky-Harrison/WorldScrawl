@@ -1,5 +1,5 @@
 // Moved out of index.js unchanged (see docs/CODEMAP.md).
-import { castRecName, viewpointAt, vPositionOf } from './control.mjs';
+import { castRecName, scenePositionOf, viewpointAt } from './control.mjs';
 import { WAIT_TAG, parseWaitTag, normalizeWsTags, unreadTags } from './words.mjs';
 import { DECIDED_KEY, noticeIdOf, markDecided } from './notices.mjs';
 import { narratorNote } from './calllog.mjs';
@@ -401,7 +401,7 @@ async function applyPersonStamps(id, stamped) {
             along ??= alongContext(c.chat, id);
             const r = alongCheck({ action: 'came_along', id: s.id, label: cur ? shownName(cur) : s.id }, along.candidates, along.listed, msg.mes ?? '');
             if (r.verdict !== 'keep') { noteCall(id, { kind: 'came_along', status: 'skipped', reason: r.reason }); continue; }
-            const place = vPositionOf(c.chat, id)?.address || '';
+            const place = scenePositionOf(c.chat, id)?.address || '';
             if (!place) { noteCall(id, { kind: 'came_along', status: 'skipped', reason: 'came_along dropped: the player\'s place is unknown' }); continue; }
             stamp = { ...s, place, from: r.person.fromAddress || '', where: placeName(place) };
         }
@@ -422,7 +422,7 @@ async function applyPersonStamps(id, stamped) {
         }
         if (s.type === 'npc_staying') stamp = { ...s, elapsed: s.elapsed ?? clock.elapsed };
         else if (s.type === 'npc_stay' && !s.place) {
-            const place = vPositionOf(c.chat, id)?.address || '';
+            const place = scenePositionOf(c.chat, id)?.address || '';
             if (place) stamp = { ...s, place };
         }
         applied.push(addNpcStamp(msg, stamp)); // the stored row: claimResult reads what the fold did with this very object

@@ -1,4 +1,4 @@
-import { DIRECTOR, castName, castRecName, hopAt, scenePositionOf, viewpointAt, viewpointNow, vPositionOf } from './control.mjs';
+import { DIRECTOR, castName, castRecName, hopAt, sceneAddressAt, scenePositionOf, viewpointAt, viewpointNow } from './control.mjs';
 import { appearanceScope, normalizeAppearanceItem } from './npceffects.mjs';
 import { configureOutfit, garmentList } from './outfitdata.mjs';
 // Moved out of index.js unchanged (see docs/CODEMAP.md).
@@ -45,7 +45,7 @@ export function renderTokens(text, { keepGate = false } = {}) {
 /** Where the player stood at message i (for lore scenes; works without a cast). */
 function lorePlayerAt(chat, loc) {
     const end = Math.max(0, (chat?.length ?? 1) - 1);
-    return i => (i >= end && loc?.address ? loc.address : (vPositionOf(chat, Math.min(Math.max(i, 0), end))?.address || loc?.address || ''));
+    return i => (i >= end && loc?.address ? loc.address : (sceneAddressAt(chat, Math.min(Math.max(i, 0), end)) || loc?.address || ''));
 }
 /** The lore chain entries fed this turn (asked for by flag or [lore] in this scene, at this place). */
 export function fedLore(loc, extra = []) {
@@ -148,7 +148,7 @@ export function leftBehind(chat, id, loc) {
         const hopBefore = hopped ? hopPreMove(chat, start, pack.npcs, env) : null;
         const before = (hopBefore ? hopBefore.people : presentAt(chat, start - 1, pack.npcs, env)).filter(p => !now.has(p.id));
         if (!before.length) return [];
-        const fromAddress = hopBefore ? hopBefore.pre : (vPositionOf(chat, start - 1)?.address ?? '');
+        const fromAddress = hopBefore ? hopBefore.pre : sceneAddressAt(chat, start - 1);
         const move = chat[start]?.extra?.[MOVE_KEY];
         const from = (move?.from === fromAddress && move?.prev_name) || placeName(fromAddress) || fromAddress;
         const v = viewpointAt(chat, id);
@@ -248,7 +248,7 @@ function npcEnv(chat, loc) {
     const addresses = pack?.places ?? new Set();
     const end = Math.max(0, (chat?.length ?? 1) - 1);
     const exists = a => !!a && addresses.has(a);
-    const rawAt = i => (i >= end && loc?.address ? loc.address : (scenePositionOf(chat, Math.min(Math.max(i, 0), end))?.address || loc?.address || ''));
+    const rawAt = i => (i >= end && loc?.address ? loc.address : (sceneAddressAt(chat, Math.min(Math.max(i, 0), end)) || loc?.address || ''));
     const playerAt = i => { const raw = rawAt(i); const r = resolveSchedulePlace(raw, { exists, relocate }); return r.ok ? r.address : raw; }; // where V is
     return {
         exists, relocate,
@@ -339,7 +339,7 @@ function lorePersonFor(msg, text) {
 function alongScopeOf(chat, id) {
     const start = turnStartOf(chat, id);
     const before = Math.max(0, start - 1);
-    return [before, { from: vPositionOf(chat, before)?.address || '' }];
+    return [before, { from: sceneAddressAt(chat, before) }];
 }
 /** Stubs with lore the narrator may ask for: someone is off in them now, or a request this scene already named them. */
 function loreChain(loc) {

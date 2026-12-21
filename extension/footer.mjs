@@ -2,7 +2,7 @@
 import { timeLabel } from './timelabels.mjs';
 import { presentAt } from './npc.mjs';
 import { applyChanges, calendarLib, chatChanges, clockAt, defaultWorldId, gameDate, loadCalendar, placeWeatherNow, rememberWorlds, worldTimes } from './clock.mjs';
-import { api, roomTokens } from './doors.mjs';
+import { api, currentLocation, roomTokens } from './doors.mjs';
 import { WORLD_KEY, activeWorld, broadcastMapState, ctx, goTarget, isOn, moveChatToWorld, settings, syncWorld } from './index.js';
 import { applyReveals, chatAddresses, exitLabels, placeLabel, syncDoors } from './movement.mjs';
 import { mapCtx, patchSig, relocateFrom } from './patches.mjs';
@@ -333,7 +333,8 @@ export async function pickPlayAs(id) {
         renderPlayAsBar();
         if (r.ok && r.pending && r.pending !== DIRECTOR) {
             const at = chat.length - 1;
-            const oldPlace = scenePositionOf(chat, at)?.address || '';
+            // P4 R2: in Director mode before any story move the scene has no stamped place yet; it is the starting room (the displayed place).
+            const oldPlace = scenePositionOf(chat, at)?.address || (await currentLocation().catch(() => null))?.address || '';
             const newPlace = hopTargetPlace(chat, at, r.pending, oldPlace);
             if (newPlace && newPlace !== oldPlace) sendLookAround();
         }

@@ -71,6 +71,21 @@ export function scenePositionOf(chat, i) {
     return v ? positionOf(chat, i, v) : directorPositionAt(chat, i);
 }
 
+/** P4 R2: the scene's place (address) at message i, or ''. In director mode before the first story move there is no
+ *  stamped place yet; it is where the next story move after i started from (the starting room), or '' if none follows. */
+export function sceneAddressAt(chat, i) {
+    const p = scenePositionOf(chat, i);
+    if (p?.address) return p.address;
+    if (!Array.isArray(chat) || viewpointAt(chat, i)) return '';
+    const end = Math.min(Number.isFinite(i) ? i : chat.length - 1, chat.length - 1);
+    for (let k = end + 1; k < chat.length; k++) {
+        const mv = chat[k]?.extra?.[MOVE_KEY];
+        if (typeof mv?.to !== 'string' || !mv.to.trim()) continue;
+        return typeof mv.from === 'string' ? mv.from.trim() : '';
+    }
+    return '';
+}
+
 /** Whether the chat has a user message yet. */
 export const hasUserMessage = chat => Array.isArray(chat) && chat.some(m => m?.is_user === true);
 
