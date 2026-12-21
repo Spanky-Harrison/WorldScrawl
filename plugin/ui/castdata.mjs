@@ -1,7 +1,8 @@
 // The cast browser and editor's data side (pure, no DOM): the list (cast files plus people created in play), search and
 // filters, the editor form <-> cast record, inline validation, the in-play view's rows, and the map's NPC markers.
 // The server validates again on save (plugin/npc.mjs validateRecord); these checks are for showing problems inline.
-import { BUILDS, CAPS, GIST_FIELDS, checkStoredText, formatHeight, parseHeight, NPC_ID, REL_STATES, RESERVED_FEATURE_KEYS, SIZES, authorRecord, exportRecord, gistKeyOfTarget, isNowhere, mightTable, normName, parseHm, parseMightOption, renameGistKey, secretKey, suggestGistFrom, windowsOverlap, wornWarnings } from '../shared/npc.mjs';
+import { BUILDS, CAPS, GIST_FIELDS, NPC_STATUSES, checkStoredText, condKey, formatHeight, parseHeight, NPC_ID, REL_STATES, RESERVED_FEATURE_KEYS, SIZES, authorRecord, exportRecord, gistKeyOfTarget, isNowhere, mightTable, normName, parseHm, parseMightOption, renameGistKey, secretKey, suggestGistFrom, windowsOverlap, wornWarnings } from '../shared/npc.mjs';
+export { NPC_STATUSES };
 // P1b-2: the character the player controls (V, a cast id; null outside a chat or before a pick). The fields that used to be
 // "toward the player" read and write that person's row (relations[V]). The Cast pane sets it from the map state (state.protagonist).
 let SELF = null;
@@ -90,7 +91,7 @@ export function markersByPlace(rows) {
     const out = new Map();
     const add = (a, r, now) => { if (!a) return; if (!out.has(a)) out.set(a, []); if (!out.get(a).some(x => x.id === r.id)) out.get(a).push({ id: r.id, name: r.name, now }); };
     for (const r of rows) {
-        if (r.play) { if (r.play.position?.place) add(r.play.position.place, r, true); }
+        if (r.play) { if (r.play.status !== 'dead' && r.play.status !== 'missing' && r.play.position?.place) add(r.play.position.place, r, true); }
         else if (r.status !== 'play') for (const a of r.places) add(a, r, false);
     }
     return out;
@@ -134,14 +135,15 @@ export function formFromRecord(rec = null) {
     const player = SELF && isObjF(rel[SELF]) ? rel[SELF] : {}; // P1b-2: the fields toward the character the player controls (V)
     return {
         id: s(raw.id) || s(rec?.id), name: s(raw.name), unknownAs: s(raw.unknownAs), aliases: Array.isArray(raw.aliases) ? raw.aliases.map(String).join(', ') : '',
-        pronouns: s(raw.pronouns), kind: s(raw.kind), role: s(ident.role), gist: s(ident.gist),
+        pronouns: s(raw.pronouns), kind: s(raw.kind), status: NPC_STATUSES.includes(s(raw.status)) ? s(raw.status) : 'alive', statusReason: s(raw.statusReason), role: s(ident.role), gist: s(ident.gist),
         looks: s(app.gist), age: s(app.age), size: s(app.size), height: Number.isInteger(app.height) ? formatHeight(app.height) : s(app.height), build: s(app.build), build_detail: s(app.build_detail), gait: s(app.gait), disguise: s(app.disguise),
         features: Object.entries(isObjF(app.features) ? app.features : {}).map(([key, v]) => ({ key, text: typeof v === 'string' ? v : s(v?.text), ...(isObjF(v) && s(v.at) ? { at: s(v.at) } : {}) })),
         marks: (Array.isArray(app.marks) ? app.marks : []).map(m => ({ id: s(m?.id), at: Array.isArray(m?.at) ? m.at.filter(z => typeof z === 'string' && z.trim()).map(z => z.trim()) : [], text: s(m?.text), ...(s(m?.where) ? { where: s(m.where) } : {}), ...(s(m?.hint) ? { hint: s(m.hint) } : {}) })),
         gistFrom: Array.isArray(app.gistFrom) ? app.gistFrom.map(String) : [],
         body: s(app.notes),
         worn: (Array.isArray(outfit.worn) ? outfit.worn : []).map(itemRow), carried: (Array.isArray(outfit.carried) ? outfit.carried : []).map(itemRow), outfit: s(outfit.note),
-        manner: s(per.manner), speech: s(per.speech), says: s(per.says), wants: s(per.wants),
+        manner: s(per.manner), speech: s(per.speech), says: s(per.says), wants: s(per.wants), agenda: s(per.agenda),
+        conditions: (Array.isArray(raw.conditions) ? raw.conditions : []).map(c => (typeof c === 'string' ? { id: condKey({ text: c }), text: c.trim(), cantHear: false, lasts: '' } : { id: s(c?.id) || condKey(c), text: s(c?.text), cantHear: c?.cantHear === true, lasts: c?.lasts ? String(c.lasts) : '' })),
         disposition: s(player.attitude), reason: s(player.reason), playerBond: s(player.bond), playerKnows: typeof player.knows === 'string' && REL_STATES.includes(player.knows) ? player.knows : '',
         relations: Object.entries(rel).filter(([who]) => who !== SELF).map(([who, r]) => ({ who, attitude: s(r?.attitude), reason: s(r?.reason), bond: s(r?.bond), knows: typeof r?.knows === 'string' && REL_STATES.includes(r.knows) ? r.knows : '' })),
         secrets: (Array.isArray(raw.secrets) ? raw.secrets : []).map(x => ({ id: s(x?.id), text: s(x?.text), cover: s(x?.cover) })),
@@ -243,6 +245,10 @@ export function recordFromForm(f, ctx = {}) {
     const aliases = String(f.aliases ?? '').split(',').map(x => x.trim()).filter(Boolean);
     if (aliases.length) out.aliases = aliases;
     for (const k of ['unknownAs', 'pronouns', 'kind']) if (s(f[k])) out[k] = s(f[k]);
+    if (s(f.status) && s(f.status) !== 'alive' && NPC_STATUSES.includes(s(f.status))) {
+        out.status = s(f.status);
+        if (s(f.statusReason)) out.statusReason = s(f.statusReason);
+    }
     out.identity = { ...(s(f.role) ? { role: s(f.role) } : {}), gist: s(f.gist) };
     const app = {};
     if (s(f.looks)) app.gist = s(f.looks);
@@ -267,7 +273,7 @@ export function recordFromForm(f, ctx = {}) {
     if (s(f.outfit)) outfit.note = s(f.outfit);
     if (Object.keys(outfit).length) out.outfit = outfit;
     const per = {};
-    for (const k of ['manner', 'speech', 'says', 'wants']) if (s(f[k])) per[k] = s(f[k]);
+    for (const k of ['manner', 'speech', 'says', 'wants', 'agenda']) if (s(f[k])) per[k] = s(f[k]);
     if (Object.keys(per).length) out.personality = per;
     const rel = {};
     const player = { ...(s(f.disposition) ? { attitude: s(f.disposition) } : {}), ...(s(f.disposition) && s(f.reason) ? { reason: s(f.reason) } : {}), ...(s(f.playerBond) ? { bond: s(f.playerBond) } : {}), ...(s(f.playerKnows) && REL_STATES.includes(s(f.playerKnows)) ? { knows: s(f.playerKnows) } : {}) };
@@ -301,6 +307,14 @@ export function recordFromForm(f, ctx = {}) {
         return x;
     }).filter(e => e.activity || (Array.isArray(e.might) && e.might.length));
     if (sched.length) out.schedule = sched;
+    const conditions = (f.conditions ?? []).filter(c => s(c?.text)).map(c => {
+        const x = { id: condKey({ id: s(c.id), text: s(c.text) }), text: s(c.text) };
+        if (c.cantHear === true) x.cantHear = true;
+        const mins = Number(c.lasts);
+        if (s(c.lasts) && Number.isFinite(mins) && mins > 0) x.lasts = Math.round(mins);
+        return x;
+    });
+    if (conditions.length) out.conditions = conditions;
     const unconfirmed = (f.unconfirmed ?? []).map(s).filter(Boolean);
     if (unconfirmed.length) out.unconfirmed = unconfirmed;
     for (const [k, v] of Object.entries(f.extra ?? {})) out[k] = JSON.parse(JSON.stringify(v)); // stats, image: kept as written (reserved, ignored)
@@ -351,6 +365,13 @@ export function formProblems(f, { places = null, ids = new Set(), resolve = null
         if (s(r.knows) && !REL_STATES.includes(s(r.knows))) p[`relations.${i}.knows`] = `One of ${REL_STATES.join(', ')}.`;
     });
     if (s(f.disposition) && !DISPOSITIONS.includes(s(f.disposition))) p.disposition = `One of ${DISPOSITIONS.join(', ')}.`;
+    if (s(f.status) && !NPC_STATUSES.includes(s(f.status))) p.status = `One of ${NPC_STATUSES.join(', ')}.`;
+    if (s(f.agenda).length > CAPS.agenda) p.agenda = `At most ${CAPS.agenda} characters.`;
+    if ((f.conditions ?? []).filter(c => s(c?.text)).length > CAPS.conditions) p.conditions = `At most ${CAPS.conditions} conditions.`;
+    (f.conditions ?? []).forEach((c, i) => {
+        if (s(c?.text).length > CAPS.condition) p[`conditions.${i}.text`] = `At most ${CAPS.condition} characters.`;
+        if (s(c?.lasts) && (!Number.isFinite(Number(c.lasts)) || Number(c.lasts) <= 0 || Number(c.lasts) > CAPS.conditionMinutes)) p[`conditions.${i}.lasts`] = `Minutes between 1 and ${CAPS.conditionMinutes}.`;
+    });
     (f.schedule ?? []).forEach((e, i) => {
         if (e.kind === 'might') {
             const opts = splitOptions(e.options);
@@ -831,6 +852,10 @@ export function formFromPlay(play, { selfPlay = null } = {}) {
     if (d) { f.disposition = d.attitude ?? ''; f.reason = d.reason ?? ''; }
     overlayPlay(f, play, { selfPlay });
     if (Array.isArray(play?.memory)) f.memory = play.memory.map(String);
+    if (play?.status && NPC_STATUSES.includes(play.status)) f.status = play.status;
+    if (typeof play?.statusReason === 'string') f.statusReason = play.statusReason;
+    if (typeof play?.agenda === 'string') f.agenda = play.agenda;
+    if (Array.isArray(play?.conditions)) f.conditions = play.conditions.map(c => ({ id: s(c?.id) || condKey(c), text: s(c?.text), cantHear: c?.cantHear === true, lasts: c?.lasts ? String(c.lasts) : '' }));
     return f;
 }
 /** A cast editor form (not a play record): relations are rows and disposition is a string. */
@@ -935,6 +960,21 @@ export function chatStamps(playOrSeed, f, ctx = {}) {
     if (SELF && 'selfKnows' in f && s(f.selfKnows) !== s(base.selfKnows) && REL_SHOWN[s(f.selfKnows)] && s(f.id) && s(f.id) !== SELF) stamps.push({ type: 'npc_rel', id: SELF, who: s(f.id), state: s(f.selfKnows) });
     if (SELF && 'seesSelf' in f && !!f.seesSelf !== !!base.seesSelf && s(f.id) && s(f.id) !== SELF) stamps.push({ type: 'npc_unmask', id: SELF, who: s(f.id), value: !!f.seesSelf, source: 'edit' });
     if (SELF && 'selfSees' in f && !!f.selfSees !== !!base.selfSees && s(f.id) && s(f.id) !== SELF) stamps.push({ type: 'npc_unmask', id: s(f.id), who: SELF, value: !!f.selfSees, source: 'edit' });
+    // P6/M6b: status, agenda, and condition diffs become stamps.
+    const stNow = s(f.status) || 'alive', stWas = s(base.status) || 'alive';
+    const srNow = stNow === 'alive' ? '' : s(f.statusReason), srWas = stWas === 'alive' ? '' : s(base.statusReason);
+    if ((stNow !== stWas || srNow !== srWas) && NPC_STATUSES.includes(stNow)) stamps.push({ type: 'npc_status', status: stNow, ...(srNow ? { reason: srNow } : {}) });
+    if (s(f.agenda) !== s(base.agenda)) stamps.push({ type: 'npc_agenda', text: s(f.agenda) });
+    const cNorm = list => (list ?? []).filter(c => s(c?.text)).map(c => ({ id: condKey({ id: s(c.id), text: s(c.text) }), text: s(c.text), cantHear: c.cantHear === true, lasts: s(c.lasts) && Number(c.lasts) > 0 ? Math.round(Number(c.lasts)) : null }));
+    const cNow = cNorm(f.conditions), cWas = cNorm(base.conditions);
+    const cNowKeys = new Set(cNow.map(c => c.id));
+    for (const c of cWas) if (!cNowKeys.has(c.id)) stamps.push({ type: 'npc_condition_end', condId: c.id, text: c.text });
+    for (const c of cNow) {
+        const old = cWas.find(x => x.id === c.id);
+        if (!old || old.text !== c.text || old.cantHear !== c.cantHear || old.lasts !== c.lasts) {
+            stamps.push({ type: 'npc_condition', condId: c.id, text: c.text, ...(c.cantHear ? { cantHear: true } : {}), ...(c.lasts ? { lasts: c.lasts } : {}) });
+        }
+    }
     // One format: a schedule edit is the full timed entries (never a pick); scene.mjs npcChatEdit stamps it with v: 2.
     if (scheduleJson(f, ctx) !== scheduleJson(base, ctx)) stamps.push({ type: 'npc_schedule', schedule: recordFromForm({ id: 'x', name: 'x', gist: 'x', schedule: f.schedule ?? [] }, ctx).schedule ?? [] });
     return { stamps, cannot };
@@ -946,7 +986,7 @@ const relStampText = (x, nameOf) => (x.id && x.id === SELF && x.who !== SELF ? `
 const disguiseOf = (id, nameOf) => (!id || id === SELF ? 'your disguise' : `${bondWho(id, nameOf)}'s disguise`);
 const unmaskStampText = (x, nameOf) => (x.who === SELF ? `you ${x.value === false ? 'no longer see' : 'see'} through ${disguiseOf(x.id, nameOf)}` : `${bondWho(x.who, nameOf)} ${x.value === false ? 'no longer sees' : 'sees'} through ${disguiseOf(x.id, nameOf)}`);
 const revealStampText = (x, nameOf) => { const label = x.text || x.secret; return x.to === SELF ? `${x.known === false ? 'you no longer know' : 'you know'} the secret "${label}"` : `${bondWho(x.to, nameOf)} ${x.known === false ? 'no longer knows' : 'knows'} the secret "${label}"`; };
-const stampText = (x, nameOf) => (x.type === 'npc_memory' ? `memory: ${x.note}` : x.type === 'npc_bond' ? `bond with ${bondWho(x.who, nameOf)}: ${x.text}` : x.type === 'npc_disposition' ? `toward ${bondWho(x.who, nameOf)}: ${x.value}${x.reason ? ` (${x.reason})` : ''}` : x.type === 'npc_rel' ? relStampText(x, nameOf) : x.type === 'npc_reveal' ? revealStampText(x, nameOf) : x.type === 'npc_unmask' ? unmaskStampText(x, nameOf) : x.type === 'npc_schedule' ? `schedule: ${(x.schedule ?? []).map(e => `${Array.isArray(e.might) ? `might be at ${e.might.join(', ')}` : e.place || e.where || 'off the map'} — ${e.activity || ''}`).join('; ') || '(none)'}` : `${x.field === 'fact' ? 'fact' : x.field === 'secrets' ? 'secret' : x.field}: ${x.text}`);
+const stampText = (x, nameOf) => (x.type === 'npc_status' ? `status: ${x.status}${x.reason ? ` (${x.reason})` : ''}` : x.type === 'npc_agenda' ? (x.text ? `agenda: ${x.text}` : 'agenda cleared') : x.type === 'npc_condition' ? `condition: ${x.text}${x.lasts ? ` (${x.lasts}m)` : ''}` : x.type === 'npc_condition_end' ? `end condition: ${x.text || x.condId}` : x.type === 'npc_memory' ? `memory: ${x.note}` : x.type === 'npc_bond' ? `bond with ${bondWho(x.who, nameOf)}: ${x.text}` : x.type === 'npc_disposition' ? `toward ${bondWho(x.who, nameOf)}: ${x.value}${x.reason ? ` (${x.reason})` : ''}` : x.type === 'npc_rel' ? relStampText(x, nameOf) : x.type === 'npc_reveal' ? revealStampText(x, nameOf) : x.type === 'npc_unmask' ? unmaskStampText(x, nameOf) : x.type === 'npc_schedule' ? `schedule: ${(x.schedule ?? []).map(e => `${Array.isArray(e.might) ? `might be at ${e.might.join(', ')}` : e.place || e.where || 'off the map'} — ${e.activity || ''}`).join('; ') || '(none)'}` : `${x.field === 'fact' ? 'fact' : x.field === 'secrets' ? 'secret' : x.field}: ${x.text}`);
 export const chatStampLines = (stamps, nameOf = null) => stamps.map(x => stampText(x, nameOf));
 
 /** Latest found room per `where` label (off stamps are ignored; a later stamp for the same label wins). */

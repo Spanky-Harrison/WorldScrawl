@@ -12,8 +12,8 @@ import { APPEARANCE_FIELDS, alreadyShown, appearanceFieldsChanged, appearanceInt
 import { REVIEW_ROWS, composeRecords, endsOf, importedOwners, isOwnerStamp, pinBaseline, projectAppearance, readBaselineMap, redressCutOf, redressed, isSceneOutfit, REDRESS_TYPE, reviewFields, targetLabel } from './replay.mjs';
 export { APPEARANCE_FIELDS, alreadyShown, appearanceFieldsChanged, appearanceIntent, judgeAppearance, junkAppearanceIntent, noopAppearance, readAppearanceAnswer, sameAppearanceBase, classifyAppearanceReply, featureText, renderValue, firstClause, suggestGistFrom };
 
-const { APPEARANCE_MAX, CAPS, DISPOSITIONS, MEMORY_CAP, NPC_ID, NOWHERE, exportRecord, authorRecord, readRecordFields, scheduleLine, areaPick, blockSpan, blockStartOf, isMight, isNowhere, isObj, matchEnum, mightKey, nameIn, normName, npcTokenIds, parseHm, pickFromTable, readMightEntry, resolveNear, resolveSchedulePlace, secretKey, str, wanderChain } = npc;
-export { secretKey };
+const { APPEARANCE_MAX, CAPS, DISPOSITIONS, MEMORY_CAP, NPC_ID, NPC_STATUSES, NOWHERE, exportRecord, authorRecord, canHear, condKey, readRecordFields, scheduleLine, areaPick, blockSpan, blockStartOf, isMight, isNowhere, isObj, matchEnum, mightKey, nameIn, normName, npcTokenIds, parseHm, pickFromTable, readMightEntry, resolveNear, resolveSchedulePlace, secretKey, str, wanderChain } = npc;
+export { secretKey, condKey, canHear, NPC_STATUSES };
 
 export const NPC_KEY = 'worldscrawl_npc';
 
@@ -320,6 +320,7 @@ export function offMapReport(play, elsewhere = []) {
  */
 export function judgeFound(npc, clock, room, env, { at = null, player = true } = {}) {
     const name = npc ? capFirst(shownName(npc)) : 'They';
+    if (npc?.status === 'dead' || npc?.status === 'missing') return { ok: false, where: '', reason: `${name} is ${npc.status}${npc.statusReason ? ` (${npc.statusReason})` : ''}.` };
     let due = null;
     if (Number.isInteger(at)) { try { due = duePlace(npc, at, env); } catch { due = null; } }
     const sched = scheduleAt(npc, clock, env);
@@ -383,7 +384,11 @@ function blankFrom(rec) {
     const base = rec.base ? { looks: rec.base.looks ?? looks, body: rec.base.body ?? body, outfit: rec.base.outfit ?? outfit } : { looks, body, outfit };
     return {
         id: rec.id, name: rec.name, pronouns: rec.pronouns ?? '', npcKind: rec.npcKind ?? '', role: rec.role ?? '', gist: rec.gist ?? '',
+        status: NPC_STATUSES.includes(rec.status) ? rec.status : 'alive', baseStatus: NPC_STATUSES.includes(rec.status) ? rec.status : 'alive',
+        statusReason: rec.statusReason ?? '', baseStatusReason: rec.statusReason ?? '',
         manner: rec.manner ?? '', speech: rec.speech ?? '', says: rec.says ?? '', wants: rec.wants ?? '',
+        agenda: rec.agenda ?? '', baseAgenda: rec.agenda ?? '',
+        conditions: cloneList(rec.conditions), baseConditions: cloneList(rec.conditions),
         looks, body, outfit, castLooks: looks, base, effects: [], fileEffects: cloneList(rec.fileEffects), caches: {}, appearanceHow: 'base', appearanceKey: '',
         appearance: clone(rec.appearance ?? {}), worn: cloneList(rec.worn), carried: cloneList(rec.carried), ...(rec.dressAs ? { dressAs: rec.dressAs } : {}),
         unknownAs: rec.unknownAs ?? '', aliases: Array.isArray(rec.aliases) ? rec.aliases.filter(a => typeof a === 'string' && a.trim()) : [],
@@ -400,7 +405,7 @@ function snapshot(state) {
     const out = new Map();
     for (const [id, n] of state) out.set(id, {
         ...n, facts: n.facts.slice(), core: (n.core ?? []).slice(), memory: n.memory.slice(), historical: (n.historical ?? []).slice(),
-        relations: clone(n.relations ?? {}), castRelations: clone(n.castRelations ?? {}), secrets: cloneList(n.secrets), appearance: clone(n.appearance ?? {}), worn: cloneList(n.worn), carried: cloneList(n.carried),
+        relations: clone(n.relations ?? {}), castRelations: clone(n.castRelations ?? {}), secrets: cloneList(n.secrets), conditions: cloneList(n.conditions), baseConditions: cloneList(n.baseConditions), appearance: clone(n.appearance ?? {}), worn: cloneList(n.worn), carried: cloneList(n.carried),
         unconfirmed: (n.unconfirmed ?? []).slice(), appearances: n.appearances.slice(), stays: n.stays.slice(),
         base: { ...(n.base ?? { looks: n.looks, body: n.body, outfit: n.outfit }) },
         effects: (n.effects ?? []).map(e => ({ ...e, fields: (e.fields ?? []).slice(), text: e.text ? { ...e.text } : undefined })),
@@ -699,6 +704,48 @@ function applyStamp(state, s, index, elapsed = null) {
         if (who && who !== id && REL_STATES.includes(s.state)) relRow(n, who).knows = { state: s.state, at: index, by: 'player edit' };
         return;
     }
+    if (s.type === 'npc_status') { // P6/M6b: alive | dead | missing
+        const st = matchEnum(s.status, NPC_STATUSES);
+        if (!st) return;
+        n.status = st;
+        n.statusReason = st === 'alive' ? '' : (str(s.reason, CAPS.statusReason) || '');
+        if (st === 'dead' || st === 'missing') { n.following = null; n.held = null; }
+        return;
+    }
+    if (s.type === 'npc_agenda') { // P6/M6b: current scene/short-term agenda (empty text clears it)
+        n.agenda = str(s.text, CAPS.agenda) ?? '';
+        return;
+    }
+    if (s.type === 'npc_condition') { // P6/M6b: temporary condition (optional lasts in minutes, optional cantHear override)
+        const text = str(s.text, CAPS.condition);
+        if (!text) return;
+        const cid = str(s.condId || s.cond, 80) || condKey({ text });
+        const lasts = Number.isFinite(s.lasts) && s.lasts > 0 ? Math.min(Math.round(s.lasts), CAPS.conditionMinutes) : lastsMinutes(s.lasts);
+        const start = Number.isFinite(s.start) ? s.start : (Number.isFinite(elapsed) ? elapsed : null);
+        const entry = {
+            id: cid, text,
+            ...(typeof s.cantHear === 'boolean' ? { cantHear: s.cantHear } : {}),
+            ...(lasts ? { lasts } : {}),
+            ...(Number.isFinite(start) ? { start } : {}),
+            at: index,
+        };
+        const rest = (n.conditions ?? []).filter(c => condKey(c) !== cid && normName(c.text) !== normName(text));
+        n.conditions = [...rest, entry].slice(-CAPS.conditions);
+        return;
+    }
+    if (s.type === 'npc_condition_end') { // P6/M6b: clear one condition (by condId or text) or all ('*')
+        const cid = str(s.condId || s.cond, 80);
+        const text = str(s.text, CAPS.condition);
+        if (!cid && !text) return;
+        if (cid === '*' || normName(text) === 'all') { n.conditions = []; return; }
+        const nText = normName(text);
+        n.conditions = (n.conditions ?? []).filter(c => {
+            if (cid && condKey(c) === cid) return false;
+            if (nText && (normName(c.text) === nText || normName(c.text).includes(nText))) return false;
+            return true;
+        });
+        return;
+    }
     if (s.type === 'npc_unmask') { // P3a: who saw through id's disguise or concealment (or false to undo via editor)
         const who = str(s.who, 40);
         if (!who || who === id) return;
@@ -813,6 +860,8 @@ export function framesOf(chat, index, cast = [], clock = null, { pin = true } = 
         if (Number.isFinite(el)) for (const n of state.values()) {
             // Drop expired appearance effects (lasts in game minutes from start; start is elapsed seconds).
             n.effects = (n.effects ?? []).filter(e => !(e.lasts > 0 && Number.isFinite(e.start) && el >= e.start + e.lasts * 60));
+            // P6/M6b: drop expired temporary conditions (same clock rule: lasts in game minutes from start).
+            n.conditions = (n.conditions ?? []).filter(c => !(c.lasts > 0 && Number.isFinite(c.start) && el >= c.start + c.lasts * 60));
         }
         const records = composeRecords(chat, i);
         const ownersOf = id => {
@@ -904,6 +953,7 @@ function holdActive(npc, j, env) {
 }
 
 function duePlace(npc, j, env, { useRoll = false } = {}) {
+    if (npc?.status === 'dead' || npc?.status === 'missing') return null;
     if (npc.following) {
         const who = npc.following.who; // P1b-2: a cast id (V when they follow the controlled character); env.actorAt(j, V) is V's place
         const address = env.actorAt?.(j, who) || env.playerAt(j);
@@ -1003,6 +1053,7 @@ function sceneWalk(chat, frames, from, end, id, env) {
     for (let j = from; j <= end; j++) {
         const then = frames[j]?.get(id);
         if (then) {
+            if (then.status === 'dead' || then.status === 'missing') { inScene = false; ban = true; out.push(false); continue; }
             const stamps = stampsOn(chat[j]).filter(s => s.id === id);
             if (stamps.some(s => s.type === 'npc_leave')) { ban = true; inScene = false; }
             if (stamps.some(s => s.type === 'npc_follow' || s.type === 'npc_along')) ban = false;
@@ -1072,7 +1123,7 @@ export function presentAt(chat, index, cast, env) {
     const allNow = [...frames[end].values()];
     const out = [];
     for (const npc of frames[end].values()) {
-        if (npc.id === v) continue;
+        if (npc.id === v || npc.status === 'dead' || npc.status === 'missing') continue;
         if (!sceneWalk(chat, frames, scene, end, npc.id, env).at(-1)) continue;
         const now = frames[end].get(npc.id);
         const due = duePlace(now, end, env);
@@ -1126,6 +1177,11 @@ export function absentAt(chat, index, cast, env, { lore = '', present = [], onOf
         const stops = (npc.schedule ?? []).filter(e => e && !e.broken && e.place).some(e => resolveSchedulePlace(e.place, env).address === here);
         const nearHere = !!(sched?.offmap && withinNear(here, sched.near));
         if (!stops && !named.has(String(npc.id).toLowerCase()) && !nearHere) continue;
+        if (npc.status === 'dead' || npc.status === 'missing') {
+            const who = shownName(npc);
+            out.push(P('narration.npc_absent_status', { name: capFirst(who), status: npc.status, reason: npc.statusReason ? ` (${npc.statusReason})` : '' }));
+            continue;
+        }
         if (sched?.offmap) { out.push(offmapAbsentLine(npc, sched)); onOffmap(); continue; }
         const where = sched && sched.address !== here
             ? ` (${[sched.activity, env.names ? env.names(sched.address) : sched.address].filter(Boolean).join(', ')})` : '';
@@ -1141,7 +1197,10 @@ function publicNpc(n) {
     return {
         id: n.id, name: n.name, pronouns: n.pronouns ?? '', npcKind: n.npcKind ?? '', role: n.role ?? '', gist: n.gist ?? '', // name-ok: the record, not prompt text
         ...(n.playable === true ? { playable: true } : {}), // P1b R1: the map's cast state, which Save as new NPC / Update seed from
-        manner: n.manner ?? '', speech: n.speech ?? '', says: n.says ?? '', wants: n.wants ?? '', looks: n.looks ?? '', body: n.body ?? '', outfit: n.outfit ?? '',
+        status: n.status ?? 'alive', baseStatus: n.baseStatus ?? 'alive', statusReason: n.statusReason ?? '', baseStatusReason: n.baseStatusReason ?? '',
+        manner: n.manner ?? '', speech: n.speech ?? '', says: n.says ?? '', wants: n.wants ?? '', agenda: n.agenda ?? '', baseAgenda: n.baseAgenda ?? '',
+        conditions: cloneList(n.conditions), baseConditions: cloneList(n.baseConditions),
+        looks: n.looks ?? '', body: n.body ?? '', outfit: n.outfit ?? '',
         appearance: clone(n.appearance ?? {}), worn: cloneList(n.worn), carried: cloneList(n.carried), ...(n.dressAs ? { dressAs: n.dressAs } : {}),
         pinned: n.pinned ? { ...n.pinned } : null,
         sources: clone(n.sources ?? {}),
@@ -1338,6 +1397,10 @@ export function npcPlayState(chat, cast, env) {
             else if (s.type === 'npc_appearance_cache') continue;
             else if (s.type === 'npc_memory') extra.note = typeof s.note === 'string' ? s.note : '';
             else if (s.type === 'npc_disposition') { extra.value = s.value ?? ''; extra.reason = typeof s.reason === 'string' ? s.reason : ''; }
+            else if (s.type === 'npc_status') { extra.status = s.status ?? ''; extra.reason = typeof s.reason === 'string' ? s.reason : ''; }
+            else if (s.type === 'npc_agenda') extra.text = typeof s.text === 'string' ? s.text : '';
+            else if (s.type === 'npc_condition') { extra.text = typeof s.text === 'string' ? s.text : ''; extra.condId = s.condId ?? ''; if (s.lasts) extra.lasts = s.lasts; }
+            else if (s.type === 'npc_condition_end') { extra.text = typeof s.text === 'string' ? s.text : ''; extra.condId = s.condId ?? ''; }
             else if (s.type === 'npc_schedule') extra.count = Array.isArray(s.schedule) ? s.schedule.length : 0;
             stamps.get(s.id).push({ msg: i, type: s.type, off: s.off === true, pending: s.pending === true || !!(s.candidate && !s.committed), where: s.where, place: s.place, owner: s.owner || s.identity?.owner || '', identity: s.identity || null, decisionRev: s.decisionRev ?? 1, summary: stampSummary(s, last.get(s.id)?.name ?? s.record?.name ?? s.id, { nameOf: env?.names, personName: id => last.get(id)?.name || '' }), ...extra, ...(s.type === 'npc_appearance' || s.type === 'npc_baseline' ? { expiry: endedAt.has(s.owner) ? { ...expiryOf(s, i, end, env), over: true, ended: endedAt.get(s.owner) } : expiryOf(s, i, end, env) } : {}), index, sig: stampSig(s) }); // name-ok: inspector
         }
@@ -1634,7 +1697,7 @@ export function followersAt(chat, index, cast = []) {
     const frames = framesOf(chat, index, cast);
     const end = frames.length - 1;
     if (end < 0) return [];
-    return [...frames[end].values()].filter(n => n.following).map(n => ({ id: n.id, name: n.name, who: n.following.who })); // name-ok: followers list (movement, not prompt text)
+    return [...frames[end].values()].filter(n => n.following && n.status !== 'dead' && n.status !== 'missing').map(n => ({ id: n.id, name: n.name, who: n.following.who })); // name-ok: followers list (movement, not prompt text)
 }
 
 /** Index where the scene holding message `index` starts (player at the same place). */
@@ -1980,6 +2043,10 @@ export function npcSlices(present, focus = {}, { tiers = null, pc = 'the player'
             if (marks) bits.push(P('narration.npc_marks', { marks }));
         }
         if (p.activity) bits.push(P('narration.npc_now', { activity: activityOf(p) }));
+        if (p.conditions?.length) bits.push(P('narration.npc_conditions', { conditions: p.conditions.map(c => c.text).join('; ') }));
+        // P6/M6b: agenda feeds at T2 (engaged), and ALSO at T1 for disguised people as the likely "why" (proposal §2.5, §8).
+        const disguised = !!(figureFor(p, true, null)?.label);
+        if (p.agenda && t.tier !== 'engaged' && disguised) bits.push(P('narration.npc_agenda', { agenda: p.agenda }));
         if (p.overdue) bits.push(sayLine(p.overdue));
         if (p.alongDue && say.alongDue) bits.push(say.alongDue(p)); // 5C B1: from the narration.npc_along_due prompt
         if (t.tier === 'engaged') {
@@ -1995,6 +2062,7 @@ export function npcSlices(present, focus = {}, { tiers = null, pc = 'the player'
             if (p.speech) bits.push(P('narration.npc_speech', { speech: p.speech }));
             if (p.says) bits.push(P('narration.npc_says', { says: p.says }));
             if (p.wants) bits.push(P('narration.npc_wants', { wants: p.wants }));
+            if (p.agenda) bits.push(P('narration.npc_agenda', { agenda: p.agenda }));
             // Ast P5 R1 #1: every emitted fact (core, [lore] topical, named, focus at focused or deep) is tagged when it names someone present
             // (V included) whom the holder has not seen through.
             const core = coreFacts(p).map(f => tagUnrecognisedFact(f, p, roomHere, everyone));
@@ -2069,8 +2137,11 @@ export function protagonistEntry(p, { present = [], people = [] } = {}) {
     if (facts.length) bits.push(P('narration.npc_facts', { facts: facts.join('; ') }));
     const secrets = (p.secrets ?? []).map(x => x?.text).filter(Boolean);
     if (secrets.length) bits.push(P('narration.npc_secrets', { secrets: secrets.join('; ') }));
+    if (p.status && p.status !== 'alive') bits.push(P('narration.npc_status', { status: p.status, reason: p.statusReason ? ` (${p.statusReason})` : '' }));
+    if (p.conditions?.length) bits.push(P('narration.npc_conditions', { conditions: p.conditions.map(c => c.text).join('; ') }));
     const wants = (Array.isArray(p.wants) ? p.wants : [p.wants]).map(w => String(w ?? '').trim()).filter(Boolean);
     if (wants.length) bits.push(P('narration.protagonist_wants', { wants: wants.join('; ') }));
+    if (p.agenda) bits.push(P('narration.npc_agenda', { agenda: p.agenda }));
     const here = new Set((present ?? []).map(q => q?.id));
     // R1 (Ast): a row toward someone present whom V has not seen through (disguised or fully concealed, shown by their figure label) is left
     // out: naming that figure beside V's feeling would tie V's feeling to the figure. Seen through (known and in view) it stays.
@@ -2544,6 +2615,13 @@ export function stampSummary(s, name = '', { nameOf = null, personName = null, s
     }
     if (s.type === 'npc_rel') return `${who} → ${personName?.(s.who) || s.who || 'someone'}: ${REL_TEXT[s.state] ?? s.state}`;
     if (s.type === 'npc_unmask') return s.value === false ? `${personName?.(s.who) || s.who || 'Someone'} no longer sees through ${who}'s disguise` : `${personName?.(s.who) || s.who || 'Someone'} saw through ${who}'s disguise`;
+    if (s.type === 'npc_status') return `${who}: status — ${s.status}${s.reason ? ` (${s.reason})` : ''}`;
+    if (s.type === 'npc_agenda') return s.text ? `${who}: agenda — ${s.text}` : `${who}: agenda cleared`;
+    if (s.type === 'npc_condition') {
+        const lasts = Number.isFinite(s.lasts) ? s.lasts : lastsMinutes(s.lasts);
+        return `${who}: condition — ${s.text}${lasts ? ` (for ${lastsText(lasts)})` : ''}`;
+    }
+    if (s.type === 'npc_condition_end') return s.condId === '*' || normName(s.text) === 'all' ? `${who}: all conditions cleared` : `${who}: condition ended — ${s.text || s.condId}`;
     if (s.type === 'npc_found') return `${who} found${s.where ? ` (${s.where})` : ''} at ${s.place}`;
     if (s.type === 'npc_appear') return `${who} is here`;
     if (s.type === REDRESS_TYPE) return `${who} dressed again off-screen (${s.why === 'shift' ? 'a new part of the day' : 'a new day'})`;

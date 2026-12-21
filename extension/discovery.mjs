@@ -420,6 +420,18 @@ async function applyPersonStamps(id, stamped) {
             const note = markDisguisedMemory(chk.text, cur ?? { id: t, relations: {} }, folded);
             stamp = { ...s, note, ...(storeWarn ? { storeWarn } : {}) };
         }
+        if (s.type === 'npc_condition') {
+            const chk = storeCheck(s.text, folded);
+            const storeWarn = chk.flagged ? chk.warnings.map(w => w.message) : null;
+            if (storeWarn) noteCall(id, { kind: 'store check', status: 'warn', reason: `⚠ ${cur?.name || t} condition: ${storeWarn.join(' ')}` });
+            stamp = { ...s, text: chk.text, ...(Number.isFinite(s.start) ? {} : Number.isFinite(clock.elapsed) ? { start: clock.elapsed } : {}), ...(storeWarn ? { storeWarn } : {}) };
+        }
+        if (s.type === 'npc_agenda' && s.text) {
+            const chk = storeCheck(s.text, folded);
+            const storeWarn = chk.flagged ? chk.warnings.map(w => w.message) : null;
+            if (storeWarn) noteCall(id, { kind: 'store check', status: 'warn', reason: `⚠ ${cur?.name || t} agenda: ${storeWarn.join(' ')}` });
+            stamp = { ...s, text: chk.text, ...(storeWarn ? { storeWarn } : {}) };
+        }
         if (s.type === 'npc_staying') stamp = { ...s, elapsed: s.elapsed ?? clock.elapsed };
         else if (s.type === 'npc_stay' && !s.place) {
             const place = scenePositionOf(c.chat, id)?.address || '';
@@ -670,7 +682,16 @@ export async function applyTrackerResult(id, parsed, { present = null, behind = 
     gated.people = gated.people.filter(p => p.action !== 'end');
     gated.people = guardLeftBehind(id, gated.people, behind ?? leftBehind(c.chat, id, null));
     gated.people = guardOwners(id, gated.people, present);
-    const { stamps, found, names, unmasks, reveals, dropped: noEnd } = trackerPayloads(gated.people);
+    const mark = msg.extra?.[TRACKED_KEY];
+    const activeRefs = refs ?? (mark && (mark.swipe ?? 0) === swipeOf(msg) ? mark.refs : null) ?? {};
+    const resolvedPeople = (gated.people ?? []).map(p => {
+        if (p?.action === 'condition_end' && p.ref && activeRefs[p.ref]?.condId) {
+            const r = activeRefs[p.ref];
+            return { ...p, condId: p.condId || r.condId, text: p.text || r.text };
+        }
+        return p;
+    });
+    const { stamps, found, names, unmasks, reveals, dropped: noEnd } = trackerPayloads(resolvedPeople);
     noteDroppedFacts(id, 'tracker fact', noEnd);
     if (stamps.length) await applyPersonStamps(id, stamps);
     if (found.length) await applyFound(msg, found, TRACKER_SOURCE); // found first: someone found here can then learn their name
@@ -678,8 +699,7 @@ export async function applyTrackerResult(id, parsed, { present = null, behind = 
     if (unmasks.length) await applyUnmasks(id, unmasks, TRACKER_SOURCE, present);
     if (reveals.length) await applyReveals(id, reveals, TRACKER_SOURCE, present);
     if (endItems.length) {
-        const mark = msg.extra?.[TRACKED_KEY];
-        await applyEndItems(id, endItems, refs ?? (mark && (mark.swipe ?? 0) === swipeOf(msg) ? mark.refs : null) ?? {});
+        await applyEndItems(id, endItems, activeRefs);
     }
     const existing = msg.extra?.[FLAG_KEY];
     const taggedPlace = existing && (existing.swipe ?? 0) === swipeOf(msg) && existing.source !== TRACKER_SOURCE;

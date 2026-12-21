@@ -12,6 +12,10 @@ export const MEMORY_CAP = 8;
 export const DISPOSITIONS = ['hostile', 'unfriendly', 'indifferent', 'friendly', 'helpful'];
 /** How well an actor knows another person (starting override in cast files, and play-time fold). */
 export const REL_STATES = ['unmet', 'met', 'named'];
+/** P6/M6b: whether a person is alive, dead, or missing (default 'alive'). */
+export const NPC_STATUSES = ['alive', 'dead', 'missing'];
+/** P6/M6b (#11): condition words that prevent hearing spoken dialogue (name crediting). */
+export const CANT_HEAR_RE = /\b(?:unconscious|asleep|sleeping|knocked\s+out|out\s+cold|passed\s+out|comatose|coma|deaf|deafened|ears?\s+(?:plugged|stuffed|covered|ringing)|gagged|too\s+far\s+to\s+hear|out\s+of\s+earshot)\b/i;
 
 export const NPC_ID = /^[a-z0-9]+(?:[-_][a-z0-9]+)*$/;
 
@@ -21,8 +25,8 @@ export const SCHEMA = 2;
 export const CAPS = {
     pronouns: 20, kind: 40, role: 80, gist: 160, looks: 160, age: 160, build_detail: 160, gait: 120, disguise: 80, height: 1200, notes: 800,
     features: 12, feature: 200, marks: 12, mark: 200, where: 80, gistFrom: 12, worn: 16, carried: 12, item: 200, outfitNote: 400, dressAs: 120, wearing: 4,
-    manner: 400, speech: 400, says: 200, wants: 200, coreFacts: 240, facts: 24, fact: 240, relations: 24, relText: 240, secrets: 12, secret: 240,
-    unconfirmed: 24, aliases: 12, effects: 12, effect: 200, effectMinutes: 525600,
+    manner: 400, speech: 400, says: 200, wants: 200, agenda: 240, statusReason: 160, coreFacts: 240, facts: 24, fact: 240, relations: 24, relText: 240, secrets: 12, secret: 240,
+    unconfirmed: 24, aliases: 12, effects: 12, effect: 200, effectMinutes: 525600, conditions: 12, condition: 160, conditionMinutes: 525600,
 };
 
 const STOP_WORDS = new Set(['a', 'an', 'the', 'and', 'or', 'of', 'in', 'on', 'with', 'her', 'his', 'their', 'its', 'she', 'he', 'they', 'from', 'to', 'at', 'as', 'by', 'for']);
@@ -806,6 +810,7 @@ export function readRecordFields(raw, { file = 'npc', fail = () => {}, warn = ()
     const speech = text(pers, 'speech', CAPS.speech, 'personality.speech');
     const says = text(pers, 'says', CAPS.says, 'personality.says');
     const wants = text(pers, 'wants', CAPS.wants, 'personality.wants');
+    const agenda = text(pers, 'agenda', CAPS.agenda, 'personality.agenda');
     const relations = {};
     const relRaw = obj('relations');
     if (Object.keys(relRaw).length > CAPS.relations) fail(`${file}: "relations" has at most ${CAPS.relations} people`);
@@ -854,14 +859,23 @@ export function readRecordFields(raw, { file = 'npc', fail = () => {}, warn = ()
     }).filter(Boolean);
     if (raw.playable !== undefined && typeof raw.playable !== 'boolean') warn(`${file}: playable must be true or false (ignored)`);
     const unconfirmed = list(raw.unconfirmed, 'unconfirmed', CAPS.unconfirmed).map(x => str(x, 80)).filter(Boolean);
+    let status = 'alive';
+    if (raw.status != null && raw.status !== '') {
+        const st = matchEnum(raw.status, NPC_STATUSES);
+        if (!st) fail(`${file}: status must be one of ${NPC_STATUSES.join(', ')}`);
+        else status = st;
+    }
+    const statusReason = text(raw, 'statusReason', CAPS.statusReason, 'statusReason');
+    const conditions = list(raw.conditions, 'conditions', CAPS.conditions).map((c, i) => readCondition(c, `${file}: conditions[${i}]`, fail)).filter(Boolean);
     // Temporary effects the person had when the file was written (an Export with Include active effects). Never part of the base.
     const fileEffects = list(raw.activeEffects, 'activeEffects', CAPS.effects).map((e, i) => readEffect(e, `${file}: activeEffects[${i}]`, fail)).filter(Boolean);
     return {
         // The folded record calls `kind` npcKind: a presence row's `kind` is how they are here (schedule, stay, follow).
         aliases, unknownAs, pronouns, npcKind: kind, role, gist,
+        status, ...(statusReason ? { statusReason } : {}),
         looks, body, appearance, worn, carried, outfit, ...(dressAs ? { dressAs } : {}),
-        manner, speech, says, wants,
-        relations, secrets, facts, core, historical, memory: historical.slice(-MEMORY_CAP), unconfirmed, fileEffects,
+        manner, speech, says, wants, agenda,
+        relations, secrets, facts, core, historical, memory: historical.slice(-MEMORY_CAP), unconfirmed, conditions, fileEffects,
         // Reserved and ignored: a stats block (no mechanic reads it) and a portrait path (editor only, never fed). Kept for the round trip, silently.
         ...(raw.stats !== undefined ? { stats: JSON.parse(JSON.stringify(raw.stats)) } : {}),
         ...(raw.image !== undefined ? { image: raw.image } : {}),
@@ -997,6 +1011,47 @@ export function readFact(f) {
     if (isObj(f) && typeof f.text === 'string' && f.text.trim()) return { text: f.text.trim(), core: f.core === true };
     return null;
 }
+/** P6/M6b: a condition's stable key — its own id when given, else a slug from its text. */
+export function condKey(c) {
+    const id = typeof c?.id === 'string' ? c.id.trim() : typeof c?.condId === 'string' ? c.condId.trim() : '';
+    if (id) return id;
+    return slug(typeof c === 'string' ? c : c?.text) || 'condition';
+}
+/** P6/M6b (#11): does this condition stop the person from hearing spoken dialogue? */
+export function conditionBlocksHearing(c) {
+    if (!c) return false;
+    if (typeof c === 'string') return CANT_HEAR_RE.test(c);
+    if (c.cantHear === true) return true;
+    if (c.cantHear === false) return false;
+    return CANT_HEAR_RE.test(String(c.text ?? ''));
+}
+/** P6/M6b (#11): can this person hear spoken dialogue right now? False when dead/missing or under a hearing-blocking condition. */
+export function canHear(person) {
+    if (!person) return true;
+    if (person.status === 'dead' || person.status === 'missing') return false;
+    const conds = Array.isArray(person.conditions) ? person.conditions : [];
+    return !conds.some(conditionBlocksHearing);
+}
+/** P6/M6b: read one condition entry from a cast file (string or {id?, text, cantHear?, lasts?}). */
+export function readCondition(c, label = 'condition', fail = () => {}) {
+    if (typeof c === 'string') {
+        const t = c.trim();
+        if (!t) { fail(`${label} must be non-empty text or {text, cantHear?, lasts?}`); return null; }
+        if (t.length > CAPS.condition) { fail(`${label} is at most ${CAPS.condition} characters`); return null; }
+        return { id: condKey({ text: t }), text: t };
+    }
+    if (!isObj(c) || typeof c.text !== 'string' || !c.text.trim()) { fail(`${label} must be non-empty text or {text, cantHear?, lasts?}`); return null; }
+    const t = c.text.trim();
+    if (t.length > CAPS.condition) { fail(`${label}.text is at most ${CAPS.condition} characters`); return null; }
+    const out = { id: condKey({ id: c.id, text: t }), text: t };
+    if (typeof c.cantHear === 'boolean') out.cantHear = c.cantHear;
+    if (c.lasts != null && c.lasts !== '') {
+        const mins = Number(c.lasts);
+        if (!Number.isFinite(mins) || mins <= 0 || mins > CAPS.conditionMinutes) { fail(`${label}.lasts must be minutes between 1 and ${CAPS.conditionMinutes}`); return null; }
+        out.lasts = Math.round(mins);
+    }
+    return out;
+}
 
 const KEEP = v => v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && !v.length) && !(isObj(v) && !Object.keys(v).length);
 const pickKeys = (obj, keys) => { const out = {}; for (const k of keys) if (KEEP(obj?.[k])) out[k] = JSON.parse(JSON.stringify(obj[k])); return out; };
@@ -1015,12 +1070,19 @@ export function exportRecord(npc, { includePlay = false } = {}) {
     if (Array.isArray(npc.aliases) && npc.aliases.length) out.aliases = [...npc.aliases];
     for (const k of ['unknownAs', 'pronouns']) if (npc[k]) out[k] = npc[k];
     if (npc.npcKind) out.kind = npc.npcKind;
+    const expStatus = includePlay ? (npc.status ?? 'alive') : (npc.baseStatus ?? npc.status ?? 'alive');
+    if (expStatus && expStatus !== 'alive' && NPC_STATUSES.includes(expStatus)) {
+        out.status = expStatus;
+        const sr = includePlay ? npc.statusReason : (npc.baseStatusReason ?? npc.statusReason);
+        if (sr) out.statusReason = sr;
+    }
     out.identity = { ...(npc.role ? { role: npc.role } : {}), gist: npc.gist ?? '' };
     const appearance = { ...(npc.looks ? { gist: npc.looks } : {}), ...pickKeys(npc.appearance, APPEARANCE_KEYS), ...(npc.body ? { notes: npc.body } : {}) };
     if (Object.keys(appearance).length) out.appearance = appearance;
     const outfit = { ...pickKeys({ worn: npc.worn, carried: npc.carried }, ['worn', 'carried']), ...(npc.outfit ? { note: npc.outfit } : {}), ...(npc.dressAs ? { dress_as: npc.dressAs } : {}) };
     if (Object.keys(outfit).length) out.outfit = outfit;
-    const personality = pickKeys(npc, ['manner', 'speech', 'says', 'wants']);
+    const expAgenda = includePlay ? (npc.agenda ?? '') : (npc.baseAgenda !== undefined ? npc.baseAgenda : (npc.agenda ?? ''));
+    const personality = pickKeys({ ...npc, agenda: expAgenda }, ['manner', 'speech', 'says', 'wants', 'agenda']);
     if (Object.keys(personality).length) out.personality = personality;
     const relations = {};
     // M4b / P2a (Ast R1 #7): one relation record. Bonds come from it; attitudes come from it only with includePlay, else
@@ -1045,6 +1107,9 @@ export function exportRecord(npc, { includePlay = false } = {}) {
     if (schedule.length) out.schedule = schedule;
     const unconfirmed = [...new Set([...(npc.unconfirmed ?? [])])].filter(Boolean).slice(0, CAPS.unconfirmed);
     if (unconfirmed.length) out.unconfirmed = unconfirmed;
+    const expConds = includePlay ? (npc.conditions ?? []) : (npc.baseConditions !== undefined ? npc.baseConditions : (npc.conditions ?? []));
+    const cleanConds = (Array.isArray(expConds) ? expConds : []).filter(c => c?.text).map(c => pickKeys(c, ['id', 'text', 'cantHear', 'lasts']));
+    if (cleanConds.length) out.conditions = cleanConds;
     if (Array.isArray(npc.activeEffects) && npc.activeEffects.length) out.activeEffects = JSON.parse(JSON.stringify(npc.activeEffects));
     if (npc.stats !== undefined) out.stats = JSON.parse(JSON.stringify(npc.stats));
     if (npc.image !== undefined) out.image = npc.image;

@@ -12,7 +12,7 @@ import { attitudeOf, secretIdentityLine, secretKey, NPC_KEY, NPC_STAMP_V, FOUND_
 import { activeEffects, bumpEpoch, decideNpc, epochOf as ownerEpoch, fillCandidate, makeOwner, personOps, recompose, refreshSiblings, reviewTyped, askRewriteGist, askSplitFeatures } from './owners.mjs';
 import { EXPIRED_KIND, effectWhat, expiredNoticeText, isPersonExpiryNotice, noticePeople, noticePlaces, describeExpiries, expiryKey, expiryNarratorNote, expiryNoticeText, expiryWindow, noticedExpiries, personExpiriesBetween } from './npcexpiry.mjs';
 import { contentIdOf, isOwnerStamp, liveOps, messageKey } from './replay.mjs';
-import { capFirst, configureNames, handleOf, knows, markDisguisedMemory, placeLevel, renderDisguisedMemory, resolvePerson, scopeLevel, judgeLearn, maskForModel, maskText, nameLeaks, saidNameOf, shownName, storeCheck } from './names.mjs';
+import { canHear, capFirst, configureNames, handleOf, knows, markDisguisedMemory, placeLevel, renderDisguisedMemory, resolvePerson, scopeLevel, judgeLearn, maskForModel, maskText, nameLeaks, saidNameOf, shownName, storeCheck } from './names.mjs';
 import { LOOK_AROUND_RE, arrival, arrivalReminder, attemptLines, factsText } from './brackets.mjs';
 import { parseJsonAnswer } from './carriers.mjs';
 import { calendarLib, chatElapsed, clockAt, defaultWorldId, gameDate, gameDateAt, loadCalendar, narratorWeather, placeWeatherNow, rememberWorlds, worldCasts, worldTimes, castGeneration } from './clock.mjs';
@@ -84,6 +84,8 @@ export function listedPeople(chat, id, loc) {
                 unknownAs: p.unknownAs || '', nameKnown: !v ? true : p.known?.known !== false,
                 facts: [...(p.facts ?? [])], memory: (p.memory ?? []).map(m => renderDisguisedMemory(m, p, people, { viewer })),
                 secrets: (p.secrets ?? []).filter(x => x?.text).map(x => ({ key: secretKey(x), text: x.text })), // P5/M6a: all secrets with ids for reveal items
+                status: p.status || 'alive', agenda: p.agenda || '',
+                conditions: (p.conditions ?? []).filter(c => c?.text).map(c => ({ id: c.id || '', text: c.text, lasts: c.lasts ?? null, start: c.start ?? null })),
                 disposition: dispo.value === 'unknown' ? '' : dispo.value, dispositionReason: dispo.reason,
                 targets: targetIndex(p), appearance: p.appearance, worn: p.worn, carried: p.carried, npcId: p.id,
             };
@@ -97,7 +99,7 @@ export function listedPeople(chat, id, loc) {
  */
 export function withEffectRefs(chat, id, people) {
     const refs = {};
-    let n = 0;
+    let n = 0, cn = 0;
     const elapsed = npcClock(chat, id).elapsed;
     const rows = (people ?? []).map(p => {
         if (!p?.npcId) return p;
@@ -107,7 +109,13 @@ export function withEffectRefs(chat, id, people) {
             const left = Number.isFinite(elapsed) && Number.isFinite(s.start) ? Math.max(1, Math.ceil((s.start + s.lasts * 60 - elapsed) / 60)) : null;
             return { ref, text: effectWhat(s.committed, s.intent), left: left ? lastsText(left) : '' };
         });
-        return effects.length ? { ...p, effects } : p;
+        const conditions = (p.conditions ?? []).filter(c => c?.text).map(c => {
+            const ref = `c${++cn}`;
+            refs[ref] = { npc: p.npcId, condId: c.id || '', text: c.text };
+            const left = Number.isFinite(elapsed) && Number.isFinite(c.start) && Number(c.lasts) > 0 ? Math.max(1, Math.ceil((c.start + c.lasts * 60 - elapsed) / 60)) : null;
+            return { ...c, ref, left: left ? lastsText(left) : '' };
+        });
+        return { ...p, ...(effects.length ? { effects } : {}), ...(conditions.length ? { conditions } : {}) };
     });
     return { rows, refs };
 }
@@ -484,7 +492,7 @@ async function learnSaidNames(id) {
     }
     // Others present learn ONLY names spoken inside quoted speech in V's line (when V already knows the name, or narrator wrote it earlier).
     for (const listener of present) {
-        if (!listener?.id || listener.id === v) continue;
+        if (!listener?.id || listener.id === v || !canHear(listener)) continue; // P6/M6b (#11): listeners who cannot hear do not learn spoken names
         // P2a R1 (Ast): a listener binds a spoken name to a face only for someone who is here.
         for (const p of people) {
             if (p.id === listener.id) continue;
@@ -1365,6 +1373,18 @@ function toolNpcStamp(args = {}) {
     if (action === 'came_along') return { type: 'npc_along', id };
     if (action === 'reveal') { const to = String(args.to ?? '').trim() || viewpointNow(ctx().chat ?? ''); return args.secret && to ? { type: 'npc_reveal', id, secret: String(args.secret).trim(), to } : null; }
     if (action === 'unmask') return { type: 'npc_unmask', id, who: args.who ?? 'here' };
+    if (action === 'status') { const st = String(args.status ?? args.value ?? '').toLowerCase().trim(); return ['alive', 'dead', 'missing'].includes(st) ? { type: 'npc_status', id, status: st, ...(args.reason ? { reason: String(args.reason).trim() } : {}) } : null; }
+    if (action === 'agenda') return args.text !== undefined ? { type: 'npc_agenda', id, text: String(args.text ?? '').trim() } : null;
+    if (action === 'condition') {
+        const text = String(args.text ?? '').trim();
+        if (!text) return null;
+        const lasts = lastsMinutes(args.lasts);
+        return { type: 'npc_condition', id, text, ...(args.condId ? { condId: String(args.condId).trim() } : {}), ...(typeof args.cantHear === 'boolean' ? { cantHear: args.cantHear } : {}), ...(lasts ? { lasts } : {}) };
+    }
+    if (action === 'condition_end') {
+        const condId = String(args.condId ?? args.cond ?? '').trim(), text = String(args.text ?? '').trim();
+        return (condId || text) ? { type: 'npc_condition_end', id, ...(condId ? { condId } : {}), ...(text ? { text } : {}) } : null;
+    }
     if (action === 'outfit' && args.item != null) {
         // M3a: the outfit action (catalog garments only). Read against the person when it is applied (discovery).
         const outfit = Object.fromEntries(['op', 'item', 'color', 'material', 'text', 'uncovers', 'transparency', 'tightness', 'toggle', 'on', 'intent'].filter(k => args[k] != null && args[k] !== '').map(k => [k, typeof args[k] === 'boolean' ? args[k] : String(args[k])]));

@@ -17,6 +17,7 @@ const WAIT_KEY = 'worldscrawl_wait';
 const WAITCARD_KEY = 'worldscrawl_waitcard';
 const EMPTY = Object.freeze({ place: null, people: [], wait: null });
 const DISPOSITIONS = ['hostile', 'unfriendly', 'indifferent', 'friendly', 'helpful'];
+const STATUSES = ['alive', 'dead', 'missing'];
 
 const clip = (t, n) => { t = String(t ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
 
@@ -76,6 +77,9 @@ export function trackerPeopleLines(people, pc = 'You') {
             pronouns: bare(p.pronouns) ? ` ${P('npc.tracker_pronouns', { pronouns: bare(p.pronouns) })}` : '', looks: textOf(p.looks), body: textOf(p.body), outfit: textOf(p.outfit), targets, facts: listOf(p.facts),
             // P5/M6a: each person's secrets with their ids ([kettle] …), for reveal items.
             secrets_line: p.secrets?.length ? ` ${P('npc.tracker_secrets', { secrets: p.secrets.map(x => `[${x.key}] ${bare(x.text)}`).join('; ') })}` : '', memories: listOf(p.memory ?? p.memories), disposition: dispoLine, pc: pcName })
+            // P6/M6b: current agenda and active conditions (with refs [c1] … for condition_end).
+            + (bare(p.agenda) ? ` ${P('npc.tracker_agenda', { agenda: bare(p.agenda) })}` : '')
+            + (p.conditions?.length ? ` ${P('npc.tracker_conditions', { conditions: p.conditions.map(c => P('npc.tracker_condition', { ref: c.ref || c.id || '', text: bare(c.text), left: c.left ? P('npc.tracker_effect_left', { left: c.left }) : '' })).join('; ') })}` : '')
             // LD-20 item 9: their temporary changes in force, each with the ref an "end" item names ([e1] …).
             + (p.effects?.length ? `${P('npc.tracker_active_effects', { effects: p.effects.map(e => P('npc.tracker_active_effect', { ref: e.ref, text: bare(e.text), left: e.left ? P('npc.tracker_effect_left', { left: e.left }) : '' })).join('; ') })}` : '');
     }).filter(Boolean);
@@ -275,6 +279,37 @@ function readPerson(p) {
         if (!target || !secret) return null;
         const rawTo = Array.isArray(p.to) ? p.to.map(x => String(x ?? '').trim()).filter(Boolean) : String(p.to ?? '').trim();
         return { action, id: target, secret, ...(rawTo && (!Array.isArray(rawTo) || rawTo.length) ? { to: rawTo } : {}) };
+    }
+    if (action === 'status') {
+        const target = id || name;
+        const status = String(p.status ?? p.value ?? '').toLowerCase().trim();
+        if (!target || !STATUSES.includes(status)) return null;
+        const reason = String(p.reason ?? p.text ?? '').trim();
+        return { action, id: target, status, ...(reason ? { reason } : {}) };
+    }
+    if (action === 'agenda') {
+        const target = id || name;
+        if (!target || p.text === undefined) return null;
+        return { action, id: target, text: String(p.text ?? '').trim() };
+    }
+    if (action === 'condition') {
+        const target = id || name;
+        const text = String(p.text ?? '').trim();
+        if (!target || !text) return null;
+        const out = { action, id: target, text };
+        if (p.lasts != null && String(p.lasts).trim()) out.lasts = String(p.lasts).trim();
+        if (typeof p.cantHear === 'boolean') out.cantHear = p.cantHear;
+        const cid = String(p.condId ?? p.cond ?? '').trim();
+        if (cid) out.condId = cid;
+        return out;
+    }
+    if (action === 'condition_end') {
+        const target = id || name;
+        const ref = String(p.ref ?? '').trim();
+        const condId = String(p.condId ?? p.cond ?? '').trim();
+        const text = String(p.text ?? '').trim();
+        if (!target || (!ref && !condId && !text)) return null;
+        return { action, id: target, ...(ref ? { ref } : {}), ...(condId ? { condId } : {}), ...(text ? { text } : {}) };
     }
     if (!id && !name) return null;
     if (action === 'disposition' && !DISPOSITIONS.includes(String(p.value ?? '').toLowerCase())) return null;
