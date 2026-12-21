@@ -609,3 +609,133 @@ test('P4 mutant P04: Director viewer given as __director__ keeps every present p
         assert.match(kb, /cloaked one \(Odd One\)/, 'viewer ' + String(vw) + ': the __director__ cast member is listed in director mode');
     }
 });
+
+// ---- P4 R2 (Ast R1): hop-turn Director label, Director-mode scene positions, Director -> character hop before any move ----
+const TRK = await import('../../extension/tracker.mjs');
+const footerMod = await import('../../extension/footer.mjs');
+const NPCMOD = await import('../../extension/npc.mjs');
+const nameCopy = async (c, type = 'normal') => { const copy = structuredClone(c.chat); const aborts = []; await globalThis.worldscrawlInterceptor(copy, 0, v => aborts.push(v), type); return { names: copy.map(m => (m.is_user ? m.name : null)), aborts }; };
+
+test('P4 R2: a hop turn is labelled by the viewpoint after the hop (Character -> Director is Director, Director -> Character keeps the persona name)', async () => {
+    const { h, cast } = freshDirector({ disguised: false });
+    const c = h.c, key = String(c.chatId);
+    ctl.pickControl(c.chat, 'mara', cast);
+    user(c, 'Mara looks around.');
+    reply(c, 'The room is warm.');
+    // Character -> Director: the interceptor stamps the pending hop, then labels the turn
+    assert.equal(ctl.queueHop(c.chat, ctl.DIRECTOR, cast, key).ok, true);
+    const d = user(c, 'Meanwhile, across the room...');
+    const iD = c.chat.length - 1;
+    const a = await nameCopy(c);
+    assert.equal(a.aborts.includes(true), false);
+    assert.equal(ctl.viewpointAt(c.chat, iD), null, 'hop to Director stamped on the turn');
+    assert.equal(a.names[iD], 'Director', 'Character -> Director hop turn is sent as Director');
+    assert.equal(a.names[1], 'Knarfy', 'earlier Mara turn keeps the persona name');
+    assert.equal(d.name, 'Knarfy', 'saved chat message is not mutated');
+    reply(c, 'Hesk leans over the bar.');
+    // Director -> Character
+    assert.equal(ctl.queueHop(c.chat, 'hesk', cast, key).ok, true);
+    user(c, 'I check the ledger.');
+    const iH = c.chat.length - 1;
+    const b = await nameCopy(c);
+    assert.equal(ctl.viewpointAt(c.chat, iH), 'hesk', 'hop to Hesk stamped on the turn');
+    assert.equal(b.names[iH], 'Knarfy', 'Director -> Character hop turn keeps the persona name');
+    assert.equal(b.names[iD], 'Director', 'the earlier Director turn stays Director');
+    // quiet generations apply no hop and still label Director turns
+    const q = await nameCopy(c, 'quiet');
+    assert.deepEqual(q.names, b.names, 'quiet generation labels the same way');
+    ctl.clearPendingHop(null);
+});
+
+async function directorMoveOut(c) {
+    const m = user(c, 'Mara goes [move] out');
+    delete m.extra.worldscrawl_intent_checked;
+    const r = await brk.bracketIntent(m, brk.parseBracket(m.mes));
+    assert.equal(r.kind, 'move', JSON.stringify(r));
+    return m;
+}
+
+test('P4 R2: Director moves count as moves: movedThisTurn, placeDropReason, leftBehind, alongScopeOf, lore scenes, npc_along and npc_stay places', async () => {
+    const { h } = freshDirector({ disguised: false });
+    const c = h.c;
+    dirCast({ disguised: false });
+    worldCasts.get('riverton').npcs.find(n => n.id === 'hesk').schedule = [{ place: TAVERN_ADDR, activity: 'pouring ale' }];
+    user(c, 'I look around.');
+    const r0 = reply(c, 'Hesk is behind the bar.');
+    const l0 = await doorsMod.currentLocation();
+    assert.equal(l0.address, TAVERN_ADDR);
+    NPCMOD.addLoreRequest(c.chat[r0], { place: 'The Drowned Rat', level: 'subregion', address: '', source: 'flag' });
+    assert.deepEqual(H.scene.fedLore(l0).map(x => x.level), ['subregion'], 'lore asked in the common room is fed there');
+    // first Director move, out of the starting room
+    await directorMoveOut(c);
+    const r1 = reply(c, 'Hesk Varn follows out into the square.');
+    const l1 = await doorsMod.currentLocation();
+    assert.equal(l1.address, SQUARE_ADDR);
+    assert.equal(TRK.movedThisTurn(c.chat, r1), true, 'the first Director move counts as a move');
+    assert.match(TRK.placeDropReason(c.chat, r1, { kind: 'discover', note: 'a square' }), /arrival by an exit/, 'discover place change on a Director move is dropped');
+    assert.deepEqual(H.scene.leftBehind(c.chat, r1, l1).map(p => [p.npcId, p.fromAddress]), [['hesk', TAVERN_ADDR]], 'leftBehind lists who stayed in the common room');
+    assert.deepEqual(H.scene.alongScopeOf(c.chat, r1), [2, { from: TAVERN_ADDR }], 'came_along scope is the room left');
+    assert.deepEqual(H.scene.fedLore(l1), [], 'lore asked in the common room is not fed after the Director move');
+    await H.discovery.applyTrackerResult(r1, { place: null, wait: null, people: [{ id: 'hesk', action: 'came_along' }] });
+    const along = (c.chat[r1].extra[NPC_KEY] ?? []).filter(s => s.type === 'npc_along');
+    assert.deepEqual(along.map(s => [s.id, s.place, s.from]), [['hesk', SQUARE_ADDR, TAVERN_ADDR]], 'npc_along holds Hesk where the Director scene is now');
+    // second Director move, back in
+    const m2 = user(c, 'Mara goes [move] in');
+    delete m2.extra.worldscrawl_intent_checked;
+    assert.equal((await brk.bracketIntent(m2, brk.parseBracket(m2.mes))).kind, 'move');
+    const r2 = reply(c, 'Back inside.');
+    assert.equal(TRK.movedThisTurn(c.chat, r2), true, 'a later Director move counts too');
+    assert.deepEqual(H.scene.alongScopeOf(c.chat, r2), [4, { from: SQUARE_ADDR }]);
+    await H.discovery.applyTrackerResult(r2, { place: null, wait: null, people: [{ id: 'mara', action: 'stay' }] });
+    const stay = (c.chat[r2].extra[NPC_KEY] ?? []).filter(s => s.type === 'npc_stay' && s.id === 'mara' && s.source === 'tracker');
+    assert.deepEqual(stay.map(s => s.place), [TAVERN_ADDR], 'npc_stay without a place is stamped at the Director scene');
+    // a Director turn without a move is not a move
+    user(c, 'Mara hums.');
+    const r3 = reply(c, 'Quiet.');
+    assert.equal(TRK.movedThisTurn(c.chat, r3), false);
+});
+
+test('P4 R2: hopping from Director mode to a character in the starting room before any story move stays pending; to another room sends "I look around"', async () => {
+    const els = {};
+    const sent = [];
+    const mk = id => (els[id] = { id, value: '', addEventListener() {}, dispatchEvent() {}, click() {} });
+    const ta = mk('send_textarea'), btn = mk('send_but');
+    btn.click = () => { sent.push(ta.value); };
+    const prevDoc = globalThis.document;
+    globalThis.document = { getElementById: id => els[id] ?? null, querySelector: () => null, querySelectorAll: () => [] };
+    try {
+        const setup = () => {
+            const { h, cast } = freshDirector({ disguised: false });
+            cast.find(n => n.id === 'hesk').schedule = [{ place: SQUARE_ADDR, activity: 'waiting' }];
+            cast.find(n => n.id === 'mara').schedule = [{ place: TAVERN_ADDR, activity: 'waiting' }];
+            user(h.c, 'I look around.');
+            reply(h.c, 'The room is warm.');
+            ctl.clearPendingHop(null);
+            sent.length = 0;
+            return h.c;
+        };
+        let c = setup();
+        assert.equal(ctl.scenePositionOf(c.chat, c.chat.length - 1), null, 'precondition: no story move yet in Director mode');
+        const r1 = await footerMod.pickPlayAs('mara');
+        assert.equal(r1.pending, 'mara');
+        assert.deepEqual(sent, [], 'Mara is in the starting room: no "I look around", the hop stays pending');
+        assert.equal(ctl.pendingHop(String(c.chatId)), 'mara');
+        c = setup();
+        const r2 = await footerMod.pickPlayAs('hesk');
+        assert.equal(r2.pending, 'hesk');
+        assert.deepEqual(sent, ['I look around'], 'Hesk is in the square: "I look around" is sent at once');
+    } finally { globalThis.document = prevDoc; ctl.clearPendingHop(null); }
+});
+
+test('P4 R2: sceneAddressAt never looks ahead for a controlled character with no stamped place', async () => {
+    const chat = [
+        { is_user: false, mes: 'Welcome.', extra: { [NPC_KEY]: [{ v: 2, type: 'ws_control', control: 'mara', swipe: null }] } },
+        { is_user: true, mes: 'I go out.', extra: { [MOVE_KEY]: { from: TAVERN_ADDR, to: SQUARE_ADDR }, [LOC_KEY]: { mara: SQUARE_ADDR } } },
+        { is_user: false, mes: 'The square.', extra: {} },
+    ];
+    assert.equal(ctl.scenePositionOf(chat, 0), null, 'precondition: Mara has no stamped place on the greeting');
+    assert.equal(ctl.sceneAddressAt(chat, 0), '', 'a controlled character with no place stays unknown (no look-ahead to the next move)');
+    const dir = structuredClone(chat);
+    dir[0].extra[NPC_KEY] = [];
+    assert.equal(ctl.sceneAddressAt(dir, 0), TAVERN_ADDR, 'in Director mode before the first move it is where that move started');
+});

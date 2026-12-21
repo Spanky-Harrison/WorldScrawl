@@ -476,6 +476,88 @@
         const i04q = await page.evaluate(() => { const c = SillyTavern.getContext(); const u = c.chat.findLast(m => m?.is_user); return { n: c.chat.length, u: u?.mes, ctl: (u?.extra?.worldscrawl_npc ?? []).find(s => s?.type === 'ws_control') ?? null, locs: c.chat.map(m => m.extra?.worldscrawl_location ?? null), npc: u?.extra?.worldscrawl_npc ?? null }; });
         check('P4: a hop from Director mode to a character places that character at the scene location when the chat has no location stamp', i04q.ctl?.control === 'pc' && i04q.locs.some(l => l && l.pc === 'riverton:drowned_rat/common_room'), JSON.stringify({ i04p, i04q }));
     }
+    // ---- P4 R2 (Ast R1)
+    const r2Users = reqs => reqs.flatMap(r => (r.messages ?? []).filter(m => m?.role === 'user').map(m => ({ name: m.name ?? null, text: typeof m.content === 'string' ? m.content : JSON.stringify(m.content) })));
+    const r2StartDirector = async () => {
+        await freshStart();
+        await queue([{ content: 'stay' }, { content: 'Rain taps the shutters.' }, { content: 'Rain taps the shutters.' }]);
+        await page.click('#chat .worldscrawl_start_button'); await settle(800);
+        await page.click('.worldscrawl_who_director');
+        await startTurn();
+    };
+    const r2Send = async text => {
+        await queue([{ content: 'stay' }, { content: 'The room is quiet.' }, { content: 'The room is quiet.' }]);
+        await page.fill('#send_textarea', text); await page.click('#send_but');
+        await startTurn();
+    };
+    // R2 blocker 1: hop-turn sender names
+    {
+        await freshStart();
+        await page.selectOption('#chat .worldscrawl_play_as_select', 'pc');
+        await settle(800);
+        await queue([{ content: 'stay' }, { content: 'The hearth crackles.' }, { content: 'The hearth crackles.' }]);
+        await page.click('#chat .worldscrawl_start_button');
+        await startTurn();
+        await page.selectOption('#worldscrawl_hop_bar .worldscrawl_hop_select', '__director__');
+        await settle(500);
+        let n0 = (await reqsOf('all')).length;
+        await r2Send('Meanwhile, the fire pops.');
+        let reqs = (await reqsOf('all')).slice(n0);
+        let st = await page.evaluate(() => { const c = SillyTavern.getContext(); const u = c.chat.findLast(m => m?.is_user); return { mes: u?.mes, name: u?.name, ctl: (u?.extra?.worldscrawl_npc ?? []).find(s => s?.type === 'ws_control') ?? null }; });
+        let hit = r2Users(reqs).filter(m => String(m.text).includes('Meanwhile, the fire pops.'));
+        check('P4 R2: a Character -> Director hop turn is sent to the narrator as Director', st.ctl && st.ctl.control === null && hit.length > 0 && hit.some(m => String(m.text) === 'Director: Meanwhile, the fire pops.') && !hit.some(m => String(m.text) === 'User: Meanwhile, the fire pops.'), JSON.stringify({ st, hit: hit.map(m => m.text) }));
+        await page.selectOption('#worldscrawl_hop_bar .worldscrawl_hop_select', 'pc');
+        await settle(1500);
+        n0 = (await reqsOf('all')).length;
+        const pendNow = await page.evaluate(() => SillyTavern.getContext().chat.length);
+        const hoppedPc = await page.evaluate(() => (SillyTavern.getContext().chat.findLast(m => m?.is_user)?.extra?.worldscrawl_npc ?? []).some(s => s?.type === 'ws_control' && s.control === 'pc'));
+        if (!hoppedPc) await r2Send('I stretch.');
+        else await startTurn();
+        reqs = (await reqsOf('all')).slice(n0);
+        st = await page.evaluate(() => { const c = SillyTavern.getContext(); const u = c.chat.findLast(m => m?.is_user); return { mes: u?.mes, name: u?.name, ctl: (u?.extra?.worldscrawl_npc ?? []).find(s => s?.type === 'ws_control') ?? null }; });
+        hit = r2Users(reqs).filter(m => String(m.text).includes(st.mes));
+        check('P4 R2: a Director -> Character hop turn is sent to the narrator under the persona name, not Director', st.ctl?.control === 'pc' && hit.length > 0 && hit.some(m => String(m.text) === st.mes || String(m.text) === st.name + ': ' + st.mes) && !hit.some(m => String(m.text) === 'Director: ' + st.mes), JSON.stringify({ st, hit: hit.map(m => m.text) }));
+    }
+    // R2 blocker 2: Director moves move the scene
+    {
+        await r2StartDirector();
+        await page.evaluate(async () => {
+            const k = await import('/scripts/extensions/third-party/WorldScrawl/clock.mjs'), sc = await import('/scripts/extensions/third-party/WorldScrawl/scene.mjs');
+            const lists = [...new Set([sc.castPack(), ...k.worldCasts.values()].filter(p => Array.isArray(p?.npcs)).map(p => p.npcs))];
+            for (const l of lists) if (!l.some(n => n.id === 'zz_mate')) l.push({ ok: true, id: 'zz_mate', name: 'Mate', schedule: [{ place: 'riverton:drowned_rat/common_room', activity: 'sweeping' }] });
+        });
+        await r2Send('Mate goes [move] out');
+        const mv = await page.evaluate(async () => {
+            const c = SillyTavern.getContext();
+            const t = await import('/scripts/extensions/third-party/WorldScrawl/tracker.mjs'), sc = await import('/scripts/extensions/third-party/WorldScrawl/scene.mjs'), d = await import('/scripts/extensions/third-party/WorldScrawl/doors.mjs');
+            const at = c.chat.length - 1, loc = await d.currentLocation();
+            return { at, last: c.chat[at]?.mes, loc: loc?.address, moves: c.chat.map(m => m.extra?.worldscrawl_move?.to ?? null), moved: t.movedThisTurn(c.chat, at), drop: t.placeDropReason(c.chat, at, { kind: 'discover', note: 'a square' }), left: sc.leftBehind(c.chat, at, loc).map(p => [p.npcId, p.fromAddress]), along: sc.alongScopeOf(c.chat, at) };
+        });
+        check('P4 R2: a Director move counts as a move (movedThisTurn, discover drop, leftBehind, alongScopeOf use the Director scene)', mv.loc === 'riverton:streets/square' && mv.moved === true && /arrival by an exit/.test(mv.drop) && mv.along?.[1]?.from === 'riverton:drowned_rat/common_room' && mv.left.every(([, from]) => from === 'riverton:drowned_rat/common_room'), JSON.stringify(mv));
+    }
+    // R2 nit: Director -> character in the starting room before any move stays pending
+    {
+        await r2StartDirector();
+        await page.evaluate(async () => {
+            const k = await import('/scripts/extensions/third-party/WorldScrawl/clock.mjs'), sc = await import('/scripts/extensions/third-party/WorldScrawl/scene.mjs'), f = await import('/scripts/extensions/third-party/WorldScrawl/footer.mjs');
+            const lists = [...new Set([sc.castPack(), ...k.worldCasts.values()].filter(p => Array.isArray(p?.npcs)).map(p => p.npcs))];
+            for (const l of lists) { if (!l.some(n => n.id === 'zz_mate')) l.push({ ok: true, id: 'zz_mate', name: 'Mate', schedule: [{ place: 'riverton:drowned_rat/common_room', activity: 'sweeping' }] }); if (!l.some(n => n.id === 'zz_away')) l.push({ ok: true, id: 'zz_away', name: 'Away', schedule: [{ place: 'riverton:streets/square', activity: 'waiting' }] }); }
+            f.renderPlayAsBar();
+        });
+        await settle(300);
+        await page.selectOption('#worldscrawl_hop_bar .worldscrawl_hop_select', 'zz_mate');
+        await settle(2500);
+        const same = await page.evaluate(() => { const c = SillyTavern.getContext(); return { n: c.chat.length, users: c.chat.filter(m => m.is_user).map(m => m.mes), pend: document.querySelector('#worldscrawl_hop_bar .worldscrawl_hop_pending')?.textContent ?? null }; });
+        check('P4 R2: hopping from Director mode to a character in the starting room before any move stays pending (no "I look around")', same.n === 3 && /Mate/.test(same.pend || ''), JSON.stringify(same));
+        await page.click('#worldscrawl_hop_bar .worldscrawl_hop_cancel').catch(() => {});
+        await settle(300);
+        await queue([{ content: 'stay' }, { content: 'Away waits in the square.' }, { content: 'Away waits in the square.' }]);
+        await page.selectOption('#worldscrawl_hop_bar .worldscrawl_hop_select', 'zz_away');
+        await settle(1000);
+        await startTurn();
+        const away = await page.evaluate(() => { const c = SillyTavern.getContext(); const u = c.chat.findLast(m => m?.is_user); return { n: c.chat.length, mes: u?.mes, ctl: (u?.extra?.worldscrawl_npc ?? []).find(s => s?.type === 'ws_control') ?? null }; });
+        check('P4 R2: hopping from Director mode to a character in another room before any move still sends "I look around"', away.mes === 'I look around' && away.ctl?.control === 'zz_away', JSON.stringify(away));
+    }
     await freshStart();
     const sentMarker = (await reqsOf('all')).some(r => JSON.stringify(r.messages ?? r.prompt ?? '').includes('[ws-start]')); // the tracker too: it never reads the greeting
     check('model never saw the [ws-start] marker', !sentMarker);
