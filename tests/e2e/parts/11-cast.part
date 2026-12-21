@@ -844,6 +844,9 @@
         && p6StampsOn.some(s => s.type === 'npc_agenda' && s.id === 'hesk' && s.text === 'lock the cellar before dusk')
         && p6StampsOn.some(s => s.type === 'npc_condition' && s.id === 'hesk' && s.text === 'asleep' && s.cantHear === true && s.lasts === 30),
         JSON.stringify(p6StampsOn));
+    // The chat save closes the form only after the map answers; the stamp can land before that. Wait for the form to close,
+    // otherwise Edit reopens the same draft and the save's completion closes it again.
+    await cw.waitForFunction(() => !document.querySelector('.castform') && !wsCast.isEditing(), null, { timeout: 8000 }).catch(() => {});
     // Reopen Edit: state persisted; restore status alive, clear agenda, remove condition -> stamps npc_condition_end
     await cw.locator('button.cast-edit:not([disabled])').click(); await cw.waitForTimeout(300);
     const p6Reopen = await cw.evaluate(() => ({
@@ -861,6 +864,7 @@
     await cw.locator('.castform .cast-save').click(); await cw.waitForTimeout(250);
     await cw.locator('.castform .cast-confirm').click();
     await page.waitForFunction(() => SillyTavern.getContext().chat.some(m => (m?.extra?.worldscrawl_npc ?? []).some(s => s.type === 'npc_condition_end' && s.id === 'hesk')), null, { timeout: 5000 }).catch(() => {});
+    await cw.waitForFunction(() => !document.querySelector('.castform') && !wsCast.isEditing(), null, { timeout: 8000 }).catch(() => {});
     const p6StampsOff = await page.evaluate(() => SillyTavern.getContext().chat.flatMap(m => m?.extra?.worldscrawl_npc ?? []).filter(s => ['npc_status', 'npc_agenda', 'npc_condition_end'].includes(s.type)));
     check('P6: restoring status, clearing agenda, and removing condition stamps alive, empty agenda, and npc_condition_end',
         p6StampsOff.some(s => s.type === 'npc_status' && s.id === 'hesk' && s.status === 'alive')

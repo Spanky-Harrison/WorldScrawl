@@ -480,3 +480,263 @@ test('P6 castdata: form round-trip, validation, chatStamps diffing, and markersB
     ]);
     assert.deepEqual((markers.get(TAVERN) ?? []).map(m => m.id), ['hesk']);
 });
+
+// 8. Mutation gate: targeted kills for surviving Node mutants
+const fold = (chat, cast) => NPC.framesOf(chat, chat.length - 1, cast).at(-1);
+const heskRec = (opts = {}) => validateRecord(person({ id: 'hesk', name: 'Hesk Varn', schedule: [{ place: TAVERN, activity: 'wiping', from: '00:00', to: '23:59' }], ...opts }), { file: 'hesk.json' });
+
+test('P6 mutants S*: schema keys, condKey id, string conditions, caps, rounding, export base reason and cantHear', () => {
+    // S03/S04: status, statusReason, conditions are known file keys (no "unknown field" warning)
+    const known = validateRecord({ ...person({ id: 'hesk', name: 'Hesk Varn' }), status: 'dead', statusReason: 'fell', conditions: ['bound'] }, { file: 'hesk.json' });
+    assert.equal(known.ok, true, known.problems.join('; '));
+    assert.deepEqual((known.warnings ?? []).filter(w => /unknown field/.test(w)), []);
+    // S07: condKey prefers the condition's own id
+    assert.equal(condKey({ id: 'custom-id', text: 'asleep' }), 'custom-id');
+    assert.equal(condKey({ condId: 'cid', text: 'asleep' }), 'cid');
+    // S08: a bare string condition is matched against the hearing regex
+    assert.equal(conditionBlocksHearing('asleep'), true);
+    assert.equal(conditionBlocksHearing('sprained ankle'), false);
+    assert.equal(canHear({ status: 'alive', conditions: ['unconscious'] }), false);
+    // S16: an over-long condition is rejected with a problem
+    const long = validateRecord({ ...person({ id: 'hesk', name: 'Hesk' }), conditions: ['x'.repeat(CAPS.condition + 1)] }, { file: 'hesk.json' });
+    assert.equal(long.ok, false);
+    assert.ok(long.problems.some(p => /at most/.test(p)), long.problems.join('; '));
+    const longObj = validateRecord({ ...person({ id: 'hesk', name: 'Hesk' }), conditions: [{ text: 'y'.repeat(CAPS.condition + 1) }] }, { file: 'hesk.json' });
+    assert.equal(longObj.ok, false);
+    // S19: fractional lasts are rounded
+    const frac = validateRecord({ ...person({ id: 'hesk', name: 'Hesk' }), conditions: [{ text: 'asleep', lasts: 30.6 }] }, { file: 'hesk.json' });
+    assert.equal(frac.ok, true, frac.problems.join('; '));
+    assert.equal(frac.conditions[0].lasts, 31);
+    // S22: without includePlay the base status reason is exported, not the play-time one
+    const folded = { id: 'hesk', name: 'Hesk Varn', gist: 'stern', status: 'dead', baseStatus: 'dead', statusReason: 'play-time reason', baseStatusReason: 'authored reason',
+        conditions: [{ id: 'gagged', text: 'gagged', cantHear: true }, { id: 'calm', text: 'calm', cantHear: false }], baseConditions: [{ id: 'gagged', text: 'gagged', cantHear: true }, { id: 'calm', text: 'calm', cantHear: false }],
+        facts: [], secrets: [], relations: {}, castRelations: {}, schedule: [] };
+    const authored = exportRecord(folded, { includePlay: false });
+    assert.equal(authored.status, 'dead');
+    assert.equal(authored.statusReason, 'authored reason');
+    // S26: cantHear survives export
+    assert.equal(authored.conditions.find(c => c.id === 'gagged').cantHear, true);
+    assert.equal(exportRecord(folded, { includePlay: true }).conditions.find(c => c.id === 'gagged').cantHear, true);
+});
+
+test('P6 mutants P*: stamp folding edge cases, authored status, snapshot, presence and revival', () => {
+    const rec = heskRec();
+    // P01: an unknown status is ignored; P02: back to alive clears the reason
+    let chat = [msg(false, 'S', { worldscrawl_npc: [{ v: 2, type: 'npc_status', id: 'hesk', status: 'missing', reason: 'gone' }] }),
+        msg(false, 'A', { worldscrawl_npc: [{ v: 2, type: 'npc_status', id: 'hesk', status: 'ghost' }] })];
+    let h = fold(chat, [rec]).get('hesk');
+    assert.equal(h.status, 'missing');
+    assert.equal(h.statusReason, 'gone');
+    chat.push(msg(false, 'B', { worldscrawl_npc: [{ v: 2, type: 'npc_status', id: 'hesk', status: 'alive', reason: 'back again' }] }));
+    h = fold(chat, [rec]).get('hesk');
+    assert.equal(h.status, 'alive');
+    assert.equal(h.statusReason, '');
+
+    // P05: an empty condition is not stored; P09: cantHear is kept; P06: condId names the condition
+    chat = [msg(false, 'S', { worldscrawl_npc: [
+        { v: 2, type: 'npc_condition', id: 'hesk', text: '' },
+        { v: 2, type: 'npc_condition', id: 'hesk', text: 'wax plugs', cantHear: true },
+        { v: 2, type: 'npc_condition', id: 'hesk', text: 'drowsy', condId: 'sleepy-1' },
+    ] })];
+    h = fold(chat, [rec]).get('hesk');
+    assert.deepEqual(h.conditions.map(c => c.text), ['wax plugs', 'drowsy']);
+    assert.equal(h.conditions[0].cantHear, true);
+    assert.equal(canHear(h), false);
+    assert.equal(h.conditions[1].id, 'sleepy-1');
+    // P10: re-stamping the same condition replaces it (upsert), no duplicate
+    chat.push(msg(false, 'U', { worldscrawl_npc: [{ v: 2, type: 'npc_condition', id: 'hesk', text: 'wide awake', condId: 'sleepy-1' }, { v: 2, type: 'npc_condition', id: 'hesk', text: 'Wax plugs' }] }));
+    h = fold(chat, [rec]).get('hesk');
+    assert.deepEqual(h.conditions.map(c => c.text).sort(), ['Wax plugs', 'wide awake']);
+
+    // P07: numeric lasts above the cap are capped
+    chat = [msg(false, 'S', { worldscrawl_npc: [{ v: 2, type: 'npc_condition', id: 'hesk', text: 'bound', lasts: CAPS.conditionMinutes + 5000 }] })];
+    assert.equal(fold(chat, [rec]).get('hesk').conditions[0].lasts, CAPS.conditionMinutes);
+
+    // P08: an explicit start on the stamp is used for expiry
+    chat = [msg(false, 'S', { worldscrawl_npc: [{ v: 2, type: 'npc_condition', id: 'hesk', text: 'asleep', lasts: 10, start: 0 }] }), msg(false, 'later')];
+    assert.equal(NPC.framesOf(chat, 1, [rec], i => ({ elapsed: [3600, 3600][i] })).at(-1).get('hesk').conditions.length, 0, 'started at 0, 10 minutes long, now 3600s: expired');
+
+    // P11: conditions are capped at CAPS.conditions (oldest dropped)
+    const many = Array.from({ length: CAPS.conditions + 2 }, (_, k) => ({ v: 2, type: 'npc_condition', id: 'hesk', text: 'bruise ' + k }));
+    chat = [msg(false, 'S', { worldscrawl_npc: many })];
+    h = fold(chat, [rec]).get('hesk');
+    assert.equal(h.conditions.length, CAPS.conditions);
+    assert.equal(h.conditions[0].text, 'bruise 2');
+
+    // P13: text "all" clears every condition
+    chat = [msg(false, 'S', { worldscrawl_npc: [{ v: 2, type: 'npc_condition', id: 'hesk', text: 'asleep' }, { v: 2, type: 'npc_condition', id: 'hesk', text: 'bound' }] }),
+        msg(false, 'E', { worldscrawl_npc: [{ v: 2, type: 'npc_condition_end', id: 'hesk', text: 'all' }] })];
+    assert.equal(fold(chat, [rec]).get('hesk').conditions.length, 0);
+
+    // P36: an authored dead/missing status from the cast file is kept
+    const deadRec = heskRec({ raw: { status: 'dead', statusReason: 'slain' } });
+    assert.equal(deadRec.ok, true, deadRec.problems.join('; '));
+    h = fold([msg(false, 'S')], [deadRec]).get('hesk');
+    assert.equal(h.status, 'dead');
+
+    // P39: snapshot keeps conditions across frames (conditions from the file survive later messages)
+    const condRec = heskRec({ raw: { conditions: [{ id: 'bound', text: 'bound' }] } });
+    chat = [msg(false, 'S'), msg(false, 'T1'), msg(false, 'T2')];
+    assert.deepEqual(fold(chat, [condRec]).get('hesk').conditions.map(c => c.text), ['bound']);
+});
+
+test('P6 mutants P21/P22/P26: missing people are not due anywhere, followers exclude them, revival does not restore the old scene', () => {
+    const rec = heskRec();
+    const mara = validateRecord(person({ id: 'mara', name: 'Mara Kell', schedule: [{ place: TAVERN, activity: 'sitting', from: '00:00', to: '23:59' }] }), { file: 'mara.json' });
+    const env = { playerAt: () => TAVERN, actorAt: () => TAVERN, clock: () => ({ minutes: 600, elapsed: 0, day: 1 }), exists: () => true, names: a => a };
+    // P26: a file-authored missing person who is stamped following is not a follower
+    const missRec = heskRec({ raw: { status: 'missing' } });
+    const chatF = [msg(false, 'S', { worldscrawl_control: 'mara' }), msg(false, 'F', { worldscrawl_npc: [{ v: 2, type: 'npc_follow', id: 'hesk', who: 'mara' }] })];
+    assert.equal(NPC.followersAt(chatF, 1, [missRec, mara]).length, 0);
+    assert.equal(NPC.followersAt(chatF, 1, [rec, mara]).length, 1);
+    // P21: duePlace is null for a missing person (map position null)
+    const chatM = [msg(false, 'S', { worldscrawl_control: 'mara' }), msg(false, 'M', { worldscrawl_npc: [{ v: 2, type: 'npc_status', id: 'hesk', status: 'missing' }] })];
+    const play = NPC.npcPlayState(chatM, [rec, mara], env).find(p => p.id === 'hesk');
+    assert.equal(play.position, null, JSON.stringify(play.position));
+    const play0 = NPC.npcPlayState([chatM[0]], [rec, mara], env).find(p => p.id === 'hesk');
+    assert.ok(play0.position, 'alive Hesk has a position');
+    // P22: missing during the scene, then alive again: not back in the scene without a new arrival
+    const chatR = [msg(false, 'S', { worldscrawl_control: 'mara' }),
+        msg(false, 'M', { worldscrawl_npc: [{ v: 2, type: 'npc_status', id: 'hesk', status: 'missing' }] }),
+        msg(false, 'R', { worldscrawl_npc: [{ v: 2, type: 'npc_status', id: 'hesk', status: 'alive' }] })];
+    assert.ok(NPC.presentAt(chatR, 0, [rec, mara], env).some(p => p.id === 'hesk'));
+    assert.equal(NPC.presentAt(chatR, 2, [rec, mara], env).some(p => p.id === 'hesk'), false);
+});
+
+test('P6 mutants N05: learnSaidNames skips a sleeping listener without a skipped-learn note', async () => {
+    await withCast({ maraOpts: { relations: { hesk: { knows: 'named' } } }, brynOpts: { conditions: [{ id: 'asleep', text: 'asleep' }] } }, async (c) => {
+        user(c, '"Hello, Hesk Varn," I say.');
+        const r1 = reply(c, 'Hesk nods from behind the bar.');
+        await scene.learnSaidNames(r1);
+        const calls = JSON.stringify(c.chat[r1].extra?.worldscrawl_calls ?? {});
+        assert.ok(!/cannot hear/.test(calls), 'sleeping listener should be skipped before learnName: ' + calls);
+    });
+});
+
+test('P6 mutants C*: condition refs time left, chat edit types and start, tool stamp mapping', async () => {
+    await withCast({ heskOpts: { conditions: [{ id: 'asleep', text: 'asleep', lasts: 60, start: 10 * 3600 }] } }, async (c) => {
+        user(c, 'I check on the bald smith.');
+        const r1 = reply(c, 'The bald smith dozes.', { worldscrawl_npc: [{ v: 2, type: 'npc_condition', id: 'hesk', text: 'drowsy', lasts: 90, start: 10 * 3600 - 600 }] });
+        const listed = scene.listedPeople(c.chat, r1, { address: TAVERN });
+        const { rows } = scene.withEffectRefs(c.chat, r1, listed);
+        const hc = rows.find(r => r.npcId === 'hesk').conditions.find(c => c.text === 'drowsy');
+        assert.ok(hc.left, 'C04: timed condition shows time left: ' + JSON.stringify(hc));
+        assert.match(trackerPeopleLines(rows, 'Mara Kell'), /drowsy \(/);
+
+        // C08/C10/C12/C13: tool stamp mapping
+        assert.equal(scene.toolNpcStamp({ action: 'status', id: 'hesk', status: 'ghost' }), null);
+        assert.deepEqual(scene.toolNpcStamp({ action: 'status', id: 'hesk', status: 'Dead' }), { type: 'npc_status', id: 'hesk', status: 'dead' });
+        assert.deepEqual(scene.toolNpcStamp({ action: 'agenda', id: 'hesk', text: '' }), { type: 'npc_agenda', id: 'hesk', text: '' });
+        assert.deepEqual(scene.toolNpcStamp({ action: 'condition_end', id: 'hesk', text: 'asleep' }), { type: 'npc_condition_end', id: 'hesk', text: 'asleep' });
+        assert.equal(scene.toolNpcStamp({ action: 'condition_end', id: 'hesk' }), null);
+        assert.deepEqual(scene.toolNpcStamp({ action: 'condition', id: 'hesk', text: 'wax plugs', cantHear: true }), { type: 'npc_condition', id: 'hesk', text: 'wax plugs', cantHear: true });
+
+        // C06/C07: chat edit accepts P6 stamps and stamps the clock start on conditions
+        const at = { chatId: c.chatId, id: 'hesk', msg: r1, swipe: 0, stamps: [
+            { type: 'npc_status', status: 'missing', reason: 'out' }, { type: 'npc_agenda', text: 'lock up' }, { type: 'npc_condition', condId: 'bound', text: 'bound', lasts: 20 },
+        ] };
+        const res = await scene.npcChatEdit(at);
+        assert.equal(res.ok, true, JSON.stringify(res));
+        const st = (c.chat[r1].extra.worldscrawl_npc ?? []).filter(s => ['npc_status', 'npc_agenda', 'npc_condition'].includes(s.type));
+        assert.deepEqual(st.map(s => s.type).sort(), ['npc_agenda', 'npc_condition', 'npc_condition', 'npc_status']);
+        assert.ok(Number.isFinite(st.find(s => s.type === 'npc_condition' && s.text === 'bound').start), 'C07: condition start stamped from the clock');
+    });
+});
+
+test('P6 mutants T*: tracker parsing of status, agenda clearing, and cantHear', () => {
+    const h = handleOf('hesk');
+    const parsed = readTrackerAnswer(JSON.stringify({ place: null, wait: null, people: [
+        { id: h, action: 'status', status: 'ghost' },
+        { id: h, action: 'agenda', text: '' },
+        { id: h, action: 'condition', text: 'wax plugs', cantHear: true },
+        { id: h, action: 'condition', text: 'calm', cantHear: false },
+    ] }));
+    assert.equal(parsed.people.some(p => p.action === 'status'), false, 'T05: invalid status dropped');
+    assert.ok(parsed.people.some(p => p.action === 'agenda' && p.text === ''), 'T07: empty agenda text clears the agenda');
+    assert.equal(parsed.people.find(p => p.text === 'wax plugs')?.cantHear, true, 'T09');
+    assert.equal(parsed.people.find(p => p.text === 'calm')?.cantHear, false, 'T09');
+});
+
+test('P6 mutants D*: tracker condition_end by stored ref, condition start, agenda store check', async () => {
+    await withCast({ heskOpts: { conditions: [{ id: 'dizzy', text: 'dizzy' }] } }, async (c) => {
+        user(c, 'I check on the bald smith.');
+        const r1 = reply(c, 'The bald smith shakes it off and plans to lock up.');
+        const listed = scene.listedPeople(c.chat, r1, { address: TAVERN });
+        const { rows, refs } = scene.withEffectRefs(c.chat, r1, listed);
+        const cRef = rows.find(r => r.npcId === 'hesk').conditions[0].ref;
+        // D05: refs stored on the tracked mark are used when the caller passes none
+        c.chat[r1].extra.worldscrawl_tracked = { swipe: 0, status: 'ok', refs };
+        const h = handleOf('hesk');
+        const parsed = readTrackerAnswer(JSON.stringify({ place: null, wait: null, people: [{ id: h, action: 'condition_end', ref: cRef }] }));
+        await applyTrackerResult(r1, parsed, {});
+        let f = fold(c.chat, scene.castPack().npcs);
+        assert.deepEqual(f.get('hesk').conditions.map(x => x.text), [], 'condition ended through the stored ref');
+
+        // D03: tracker conditions get the clock start so they expire
+        const p2 = readTrackerAnswer(JSON.stringify({ place: null, wait: null, people: [{ id: h, action: 'condition', text: 'stunned', lasts: '5m' }] }));
+        await applyTrackerResult(r1, p2, { refs });
+        const st = c.chat[r1].extra.worldscrawl_npc.find(s => s.type === 'npc_condition' && s.text === 'stunned');
+        assert.ok(Number.isFinite(st?.start), 'D03: start stamped ' + JSON.stringify(st));
+    });
+});
+
+test('P6 mutants U12-U20: castdata validation and chat-edit diffs', () => {
+    setSelf('mara');
+    // U12: over-long condition text is a form problem
+    const probs = formProblems({ ...formFromRecord(person({ id: 'hesk', name: 'Hesk', gist: 'stern' })), conditions: [{ id: '', text: 'z'.repeat(CAPS.condition + 1), cantHear: false, lasts: '' }] });
+    assert.ok(probs['conditions.0.text'], JSON.stringify(probs));
+    // U13-U15: formFromPlay takes status, agenda, conditions from the play state
+    const fp = formFromPlay({ id: 'hesk', name: 'Hesk Varn', status: 'missing', statusReason: 'gone', agenda: 'hide', conditions: [{ id: 'bound', text: 'bound', lasts: 5 }], record: { schema: 2, id: 'hesk', name: 'Hesk Varn', identity: { gist: 'stern' } } });
+    assert.equal(fp.status, 'missing');
+    assert.equal(fp.agenda, 'hide');
+    assert.deepEqual(fp.conditions.map(c => [c.text, c.lasts]), [['bound', '5']]);
+    // U16: status reason change alone stamps npc_status
+    const seed = formFromPlay({ id: 'hesk', name: 'Hesk Varn', gist: 'stern', status: 'dead', statusReason: 'old reason', agenda: 'plan', conditions: [{ id: 'bound', text: 'bound', lasts: 5 }] });
+    let s = chatStamps(seed, { ...seed, statusReason: 'new reason' }).stamps;
+    assert.ok(s.some(x => x.type === 'npc_status' && x.status === 'dead' && x.reason === 'new reason'), JSON.stringify(s));
+    // U17: clearing the agenda stamps an empty npc_agenda
+    s = chatStamps(seed, { ...seed, agenda: '' }).stamps;
+    assert.ok(s.some(x => x.type === 'npc_agenda' && x.text === ''), JSON.stringify(s));
+    // U19: changing only cantHear or only lasts re-stamps the condition
+    s = chatStamps(seed, { ...seed, conditions: [{ ...seed.conditions[0], cantHear: true }] }).stamps;
+    assert.ok(s.some(x => x.type === 'npc_condition' && x.condId === 'bound' && x.cantHear === true), JSON.stringify(s));
+    s = chatStamps(seed, { ...seed, conditions: [{ ...seed.conditions[0], lasts: '9' }] }).stamps;
+    assert.equal(s.filter(x => x.type === 'npc_condition').length, 1, JSON.stringify(s));
+    // U20: an unchanged condition is not re-stamped
+    s = chatStamps(seed, { ...seed, agenda: 'other' }).stamps;
+    assert.equal(s.some(x => x.type === 'npc_condition'), false, JSON.stringify(s));
+});
+
+test('P6 mutants D02/D04: condition_end by ref falls back to the ref text; tracker agenda goes through the store check', async () => {
+    await withCast({}, async (c) => {
+        user(c, 'I check on the bald smith.');
+        const r1 = reply(c, 'The bald smith yawns.', { worldscrawl_npc: [{ v: 2, type: 'npc_condition', id: 'hesk', text: 'yawning' }] });
+        // D02: a ref whose stored condId is empty ends the condition by its text
+        const refs = { c9: { npc: 'hesk', condId: '', text: 'yawning' } };
+        const h = handleOf('hesk');
+        const parsed = readTrackerAnswer(JSON.stringify({ place: null, wait: null, people: [{ id: h, action: 'condition_end', ref: 'c9' }] }));
+        await applyTrackerResult(r1, parsed, { refs });
+        // D04: an agenda naming a disguised figure label is flagged by the store check
+        const p2 = readTrackerAnswer(JSON.stringify({ place: null, wait: null, people: [{ id: h, action: 'agenda', text: 'follow the hooded courier to the docks' }] }));
+        await applyTrackerResult(r1, p2, { refs });
+        const ag = c.chat[r1].extra.worldscrawl_npc.find(x => x.type === 'npc_agenda');
+        const calls = JSON.stringify(c.chat[r1].extra?.worldscrawl_calls ?? {});
+        assert.ok(ag, 'agenda stamped');
+        assert.ok(ag.storeWarn || /agenda: /.test(calls), 'D04: store check ran on the agenda: ' + JSON.stringify(ag) + ' ' + calls);
+    });
+});
+
+test('P6 mutant D02: a condition_end by ref carries the ref text onto the stamp', async () => {
+    await withCast({}, async (c) => {
+        user(c, 'I check on the bald smith.');
+        const r1 = reply(c, 'The bald smith yawns.', { worldscrawl_npc: [{ v: 2, type: 'npc_condition', id: 'hesk', text: 'yawning' }] });
+        const refs = { c1: { npc: 'hesk', condId: 'yawning', text: 'yawning' } };
+        const parsed = readTrackerAnswer(JSON.stringify({ place: null, wait: null, people: [{ id: handleOf('hesk'), action: 'condition_end', ref: 'c1' }] }));
+        await applyTrackerResult(r1, parsed, { refs });
+        const end = c.chat[r1].extra.worldscrawl_npc.find(x => x.type === 'npc_condition_end');
+        assert.ok(end, 'condition_end stamped: ' + JSON.stringify(c.chat[r1].extra.worldscrawl_npc));
+        assert.equal(end.condId, 'yawning');
+        assert.equal(end.text, 'yawning', 'the ref text is kept on the stamp: ' + JSON.stringify(end));
+        assert.match(NPC.stampSummary(end, 'Hesk'), /condition ended — yawning/);
+    });
+});
