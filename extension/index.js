@@ -396,10 +396,15 @@ globalThis.worldscrawlInterceptor = async function (_chat, _size, abort, type) {
         if (!m?.is_user) return;
         let next = m;
         if (typeof next.mes === 'string' && next.mes.includes('[')) { const t = unbracket(next.mes); if (t !== next.mes) next = { ...next, mes: t }; }
-        if (!viewpointAt(ctx().chat ?? _chat, i)) next = { ...next, name: 'Director' };
         if (next !== m) _chat[i] = next;
     });
-    if (type === 'quiet' || type === 'impersonate' || !isOn()) return;
+    // P4 R2: user lines in Director mode are sent as "Director". Done in 'finally' below, after a pending hop is stamped
+    // on this turn's user message, so a Character -> Director hop turn is labelled Director and a Director -> Character
+    // hop turn keeps the new protagonist's name.
+    const labelDirector = () => _chat.forEach((m, i) => {
+        if (m?.is_user && !viewpointAt(ctx().chat ?? _chat, i)) _chat[i] = { ...m, name: 'Director' };
+    });
+    if (type === 'quiet' || type === 'impersonate' || !isOn()) { labelDirector(); return; }
     try {
         const c = ctx();
         const chat = c.chat ?? [];
@@ -495,6 +500,7 @@ globalThis.worldscrawlInterceptor = async function (_chat, _size, abort, type) {
         }
         await applyFacts({ carry: true, type });
     } catch (e) { console.error('[WorldScrawl] interceptor failed', e); }
+    finally { labelDirector(); }
 };
 
 /** A system message (never in the prompt) carrying one world change; deleting it undoes the change. */
