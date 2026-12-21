@@ -810,3 +810,60 @@
     const p5FileBoxes = await cw.locator('.castform .cf-secretsrow input.cf-secret-knower').count();
     check('P5: Cast file-edit form omits play-time Known to checkboxes', p5FileBoxes === 0, `count=${p5FileBoxes}`);
     await cw.locator('.castform .cast-cancel').click(); await cw.waitForTimeout(300);
+
+    // ---- P6 (M6b): Cast chat Edit status, agenda, and conditions (add, persist on reopen, clear/end).
+    await cw.evaluate(() => wsCast.selectId('hesk', 'resolved')); await cw.waitForTimeout(300);
+    await cw.locator('button.cast-edit:not([disabled])').click(); await cw.waitForTimeout(300);
+    const p6HasFields = await cw.evaluate(() => ({
+        status: !!document.querySelector('.castform .cf-row[data-field="status"] select'),
+        statusReason: !!document.querySelector('.castform .cf-row[data-field="statusReason"] input'),
+        agenda: !!document.querySelector('.castform .cf-row[data-field="agenda"] input'),
+        addCond: !!document.querySelector('.castform .cf-addconditions'),
+    }));
+    check('P6: chat Edit renders Status, Status note, Current agenda, and Conditions controls',
+        p6HasFields.status && p6HasFields.statusReason && p6HasFields.agenda && p6HasFields.addCond, JSON.stringify(p6HasFields));
+    await cw.locator('.castform .cf-row[data-field="status"] select').selectOption('missing');
+    await cw.locator('.castform .cf-row[data-field="statusReason"] input').fill('slipped out the back');
+    await cw.locator('.castform .cf-row[data-field="agenda"] input').fill('lock the cellar before dusk');
+    await cw.locator('.castform .cf-addconditions').click(); await cw.waitForTimeout(150);
+    const p6CondRow = cw.locator('.castform .cf-conditionsrow').last();
+    await p6CondRow.locator('input[type="text"]').nth(0).fill('asleep');
+    await p6CondRow.locator('input[type="checkbox"]').check();
+    await p6CondRow.locator('input[type="text"]').nth(1).fill('30');
+    await cw.waitForTimeout(150);
+    await cw.locator('.castform .cast-save').click(); await cw.waitForTimeout(250);
+    const p6Review = await cw.locator('.castform .cast-review').textContent() ?? '';
+    check('P6: chat Edit review lists status, agenda, and condition stamps',
+        p6Review.includes('status: missing (slipped out the back)') && p6Review.includes('agenda: lock the cellar before dusk') && p6Review.includes('condition: asleep (30m)'),
+        p6Review);
+    await cw.locator('.castform .cast-confirm').click();
+    await page.waitForFunction(() => SillyTavern.getContext().chat.some(m => (m?.extra?.worldscrawl_npc ?? []).some(s => s.type === 'npc_condition' && s.id === 'hesk')), null, { timeout: 5000 }).catch(() => {});
+    const p6StampsOn = await page.evaluate(() => SillyTavern.getContext().chat.flatMap(m => m?.extra?.worldscrawl_npc ?? []).filter(s => ['npc_status', 'npc_agenda', 'npc_condition'].includes(s.type)));
+    check('P6: confirming chat Edit stamps npc_status, npc_agenda, and npc_condition',
+        p6StampsOn.some(s => s.type === 'npc_status' && s.id === 'hesk' && s.status === 'missing' && s.reason === 'slipped out the back')
+        && p6StampsOn.some(s => s.type === 'npc_agenda' && s.id === 'hesk' && s.text === 'lock the cellar before dusk')
+        && p6StampsOn.some(s => s.type === 'npc_condition' && s.id === 'hesk' && s.text === 'asleep' && s.cantHear === true && s.lasts === 30),
+        JSON.stringify(p6StampsOn));
+    // Reopen Edit: state persisted; restore status alive, clear agenda, remove condition -> stamps npc_condition_end
+    await cw.locator('button.cast-edit:not([disabled])').click(); await cw.waitForTimeout(300);
+    const p6Reopen = await cw.evaluate(() => ({
+        status: document.querySelector('.castform .cf-row[data-field="status"] select')?.value ?? '',
+        statusReason: document.querySelector('.castform .cf-row[data-field="statusReason"] input')?.value ?? '',
+        agenda: document.querySelector('.castform .cf-row[data-field="agenda"] input')?.value ?? '',
+        condText: [...document.querySelectorAll('.castform .cf-conditionsrow input[type="text"]')].map(el => el.value),
+    }));
+    check('P6: reopening chat Edit preserves status, agenda, and condition from chat state',
+        p6Reopen.status === 'missing' && p6Reopen.statusReason === 'slipped out the back' && p6Reopen.agenda === 'lock the cellar before dusk' && p6Reopen.condText.includes('asleep'),
+        JSON.stringify(p6Reopen));
+    await cw.locator('.castform .cf-row[data-field="status"] select').selectOption('alive');
+    await cw.locator('.castform .cf-row[data-field="agenda"] input').fill('');
+    await cw.locator('.castform .cf-conditionsrow button').last().click(); await cw.waitForTimeout(150);
+    await cw.locator('.castform .cast-save').click(); await cw.waitForTimeout(250);
+    await cw.locator('.castform .cast-confirm').click();
+    await page.waitForFunction(() => SillyTavern.getContext().chat.some(m => (m?.extra?.worldscrawl_npc ?? []).some(s => s.type === 'npc_condition_end' && s.id === 'hesk')), null, { timeout: 5000 }).catch(() => {});
+    const p6StampsOff = await page.evaluate(() => SillyTavern.getContext().chat.flatMap(m => m?.extra?.worldscrawl_npc ?? []).filter(s => ['npc_status', 'npc_agenda', 'npc_condition_end'].includes(s.type)));
+    check('P6: restoring status, clearing agenda, and removing condition stamps alive, empty agenda, and npc_condition_end',
+        p6StampsOff.some(s => s.type === 'npc_status' && s.id === 'hesk' && s.status === 'alive')
+        && p6StampsOff.some(s => s.type === 'npc_agenda' && s.id === 'hesk' && s.text === '')
+        && p6StampsOff.some(s => s.type === 'npc_condition_end' && s.id === 'hesk' && s.text === 'asleep'),
+        JSON.stringify(p6StampsOff));

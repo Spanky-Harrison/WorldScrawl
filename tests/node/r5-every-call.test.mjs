@@ -467,6 +467,14 @@ const ALLOW = {
     'narration.npc_disguised_as': 'director mode disguised person header piece; covered in p4-director',
     'npc.who_director': 'director mode focus disambiguation question; covered in p4-director',
     'npc.remember_system_director': 'director mode Remember system prompt (no protagonist attitude); covered in p4-director',
+    // Protagonist rework P6/M6b: status, temporary conditions, and current agenda prompts (covered in p6-m6b).
+    'narration.npc_absent_status': 'dead/missing absence line for someone belonging here; covered in p6-m6b',
+    'narration.npc_status': 'non-alive status line on protagonist/preview; covered in p6-m6b',
+    'narration.npc_conditions': 'active temporary conditions line at T1 and on protagonist; covered in p6-m6b',
+    'narration.npc_agenda': 'current agenda line at T2, on protagonist, and at T1 for disguised people; covered in p6-m6b',
+    'npc.tracker_agenda': 'tracker people-list current agenda piece; covered in p6-m6b',
+    'npc.tracker_conditions': 'tracker people-list active conditions piece; covered in p6-m6b',
+    'npc.tracker_condition': 'tracker people-list one active condition with [c1] ref; covered in p6-m6b',
 };
 // (a) sees only text outside every entry. Text inside placeholder values is R8 (c), below: since R8 the map-edit op list
 // (change.edit_types) and the pick-one option meanings are entries too, and the player's quoted message is pick.said (R6).
