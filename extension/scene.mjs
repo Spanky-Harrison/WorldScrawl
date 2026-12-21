@@ -1283,7 +1283,7 @@ function mapInspect(chat, here) {
 /** "In this chat" edits from the map: stamps on the latest message, only if the chat, message and swipe are still the ones the map saw. */
 /** The Cast editor's refusal for a fact sent with a duration (nothing is stamped). */
 const FACT_LASTS_REFUSED = "Facts are permanent; they can't have a duration.";
-const CHAT_EDIT_TYPES = new Set(['npc_fact', 'npc_bond', 'npc_memory', 'npc_disposition', 'npc_rel', 'npc_reveal', 'npc_unmask', 'npc_appearance', 'npc_baseline', 'npc_schedule']);
+const CHAT_EDIT_TYPES = new Set(['npc_fact', 'npc_bond', 'npc_memory', 'npc_disposition', 'npc_rel', 'npc_reveal', 'npc_unmask', 'npc_appearance', 'npc_baseline', 'npc_schedule', 'npc_status', 'npc_agenda', 'npc_condition', 'npc_condition_end']);
 /**
  * M4d: the Cast pane's narrator preview: what the narrator is given for one person at each tier (tierPreview), read from this chat as
  * it stands. Read-only: it stamps nothing and changes nothing that is fed.
@@ -1331,6 +1331,7 @@ async function npcChatEdit(d) {
                 const note = markDisguisedMemory(s.note, person ?? { id, relations: {} }, foldedHere);
                 st = { ...s, note, ...(storeWarn ? { storeWarn } : {}) };
             }
+            if (st.type === 'npc_condition' && !Number.isFinite(st.start)) { const el = npcClock(chat, i).elapsed; if (Number.isFinite(el)) st = { ...st, start: el }; }
             addNpcStamp(msg, st);
             continue;
         }
