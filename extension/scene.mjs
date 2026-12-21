@@ -1,4 +1,4 @@
-import { castName, castRecName, hopAt, viewpointAt, viewpointNow, vPositionOf } from './control.mjs';
+import { DIRECTOR, castName, castRecName, hopAt, sceneAddressAt, scenePositionOf, viewpointAt, viewpointNow } from './control.mjs';
 import { appearanceScope, normalizeAppearanceItem } from './npceffects.mjs';
 import { configureOutfit, garmentList } from './outfitdata.mjs';
 // Moved out of index.js unchanged (see docs/CODEMAP.md).
@@ -45,7 +45,7 @@ export function renderTokens(text, { keepGate = false } = {}) {
 /** Where the player stood at message i (for lore scenes; works without a cast). */
 function lorePlayerAt(chat, loc) {
     const end = Math.max(0, (chat?.length ?? 1) - 1);
-    return i => (i >= end && loc?.address ? loc.address : (vPositionOf(chat, Math.min(Math.max(i, 0), end))?.address || loc?.address || ''));
+    return i => (i >= end && loc?.address ? loc.address : (sceneAddressAt(chat, Math.min(Math.max(i, 0), end)) || loc?.address || ''));
 }
 /** The lore chain entries fed this turn (asked for by flag or [lore] in this scene, at this place). */
 export function fedLore(loc, extra = []) {
@@ -75,13 +75,14 @@ export function listedPeople(chat, id, loc) {
         const people = [...frame.values()];
         const me = v ? previewPerson(frame, v) : null;
         if (me) rows.push({ ...me, you: true });
+        const viewer = v || false;
         return rows.map(p => {
-            const dispo = p.you ? { value: 'unknown', reason: '' } : attitudeOf(p, v || undefined); // their own attitude toward themselves means nothing
+            const dispo = p.you || !v ? { value: 'unknown', reason: '' } : attitudeOf(p, v); // their own attitude toward themselves (or in director mode) means nothing
             return {
                 ...(p.you ? { you: true } : {}),
-                id: handleOf(p.id), name: shownName(p, v, people), pronouns: p.pronouns || '', looks: p.looks || '', body: p.body || '', outfit: p.outfit || '', // V's shown name is their real name (they know it: the portal's self)
-                unknownAs: p.unknownAs || '', nameKnown: p.known?.known !== false,
-                facts: [...(p.facts ?? [])], memory: (p.memory ?? []).map(m => renderDisguisedMemory(m, p, people, { viewer: v })),
+                id: handleOf(p.id), name: shownName(p, viewer, people), pronouns: p.pronouns || '', looks: p.looks || '', body: p.body || '', outfit: p.outfit || '', // V's shown name is their real name; real names in director mode
+                unknownAs: p.unknownAs || '', nameKnown: !v ? true : p.known?.known !== false,
+                facts: [...(p.facts ?? [])], memory: (p.memory ?? []).map(m => renderDisguisedMemory(m, p, people, { viewer })),
                 secrets: (p.secrets ?? []).filter(x => x?.text).map(x => ({ key: secretKey(x), text: x.text })), // P5/M6a: all secrets with ids for reveal items
                 disposition: dispo.value === 'unknown' ? '' : dispo.value, dispositionReason: dispo.reason,
                 targets: targetIndex(p), appearance: p.appearance, worn: p.worn, carried: p.carried, npcId: p.id,
@@ -147,7 +148,7 @@ export function leftBehind(chat, id, loc) {
         const hopBefore = hopped ? hopPreMove(chat, start, pack.npcs, env) : null;
         const before = (hopBefore ? hopBefore.people : presentAt(chat, start - 1, pack.npcs, env)).filter(p => !now.has(p.id));
         if (!before.length) return [];
-        const fromAddress = hopBefore ? hopBefore.pre : (vPositionOf(chat, start - 1)?.address ?? '');
+        const fromAddress = hopBefore ? hopBefore.pre : sceneAddressAt(chat, start - 1);
         const move = chat[start]?.extra?.[MOVE_KEY];
         const from = (move?.from === fromAddress && move?.prev_name) || placeName(fromAddress) || fromAddress;
         const v = viewpointAt(chat, id);
@@ -215,7 +216,7 @@ function castPack() {
 configureOutfit(() => { const p = castPack(); return p ? { catalog: p.catalog ?? null, anatomy: p.anatomy ?? null, silhouette: p.silhouette ?? null } : null; });
 // The name portal reads the chat (handle salt) and the map's place names through these.
 // M3d: the figure label (full concealment or a disguise) and the in-view rule (a concealment the player witnessed) read the chat as it is now.
-configureNames({ self: () => viewpointNow(ctx().chat ?? []), reveal: () => revealNamesOn(), salt: () => ctx().getCurrentChatId?.() ?? ctx().chatId ?? '', places: () => castPack()?.names ?? [], people: () => peopleNow(),
+configureNames({ self: () => viewpointNow(ctx().chat ?? []), director: () => !viewpointNow(ctx().chat ?? []), reveal: () => revealNamesOn(), salt: () => ctx().getCurrentChatId?.() ?? ctx().chatId ?? '', places: () => castPack()?.names ?? [], people: () => peopleNow(),
     figure: (p, o) => { const chat = ctx().chat ?? []; return figureOf(p, { chat, env: o?.view === false ? null : () => npcEnv(chat), chatId: ctx().getCurrentChatId?.() ?? ctx().chatId ?? null, gen: castGeneration(), cast: castPack()?.npcs ?? [], view: o?.view !== false, viewer: o?.viewer ?? null }); } });
 function chatRelocate(chat) {
     const out = {};
@@ -247,7 +248,7 @@ function npcEnv(chat, loc) {
     const addresses = pack?.places ?? new Set();
     const end = Math.max(0, (chat?.length ?? 1) - 1);
     const exists = a => !!a && addresses.has(a);
-    const rawAt = i => (i >= end && loc?.address ? loc.address : (vPositionOf(chat, Math.min(Math.max(i, 0), end))?.address || loc?.address || ''));
+    const rawAt = i => (i >= end && loc?.address ? loc.address : (sceneAddressAt(chat, Math.min(Math.max(i, 0), end)) || loc?.address || ''));
     const playerAt = i => { const raw = rawAt(i); const r = resolveSchedulePlace(raw, { exists, relocate }); return r.ok ? r.address : raw; }; // where V is
     return {
         exists, relocate,
@@ -338,7 +339,7 @@ function lorePersonFor(msg, text) {
 function alongScopeOf(chat, id) {
     const start = turnStartOf(chat, id);
     const before = Math.max(0, start - 1);
-    return [before, { from: vPositionOf(chat, before)?.address || '' }];
+    return [before, { from: sceneAddressAt(chat, before) }];
 }
 /** Stubs with lore the narrator may ask for: someone is off in them now, or a request this scene already named them. */
 function loreChain(loc) {
@@ -488,20 +489,48 @@ async function learnSaidNames(id) {
         for (const p of people) {
             if (p.id === listener.id) continue;
             if (!present.some(q => q.id === p.id)) continue;
-            const vKnows = v ? knows(p, v, people).known : false;
-            const name = saidNameOf(p, said, vKnows ? null : story, { viewer: listener.id, people, quotedOnly: true });
+            const speakerKnows = !v || knows(p, v, people).known;
+            const name = saidNameOf(p, said, speakerKnows ? null : story, { viewer: listener.id, people, quotedOnly: true });
             if (name) out.push(await learnName(msg, { target: p.id, heard: name, source: SAID_SOURCE, who: listener.id })); // name-ok: spoken aloud by V
         }
     }
     return out;
 }
-/** [name] /ws-name: the player's own name learn (always lands; see learnName). */
+/** P4: parse "[name Mara learns Hesk]" / "[name Mara knows Hesk]" / "[name Mara | Hesk]" or plain "[name Hesk]". */
+export function parseNameArg(text) {
+    const raw = String(text ?? '').trim();
+    if (!raw) return { who: '', target: '' };
+    const m = raw.match(/^(.+?)\s+(?:learns?|knows?)\s+(.+)$/i) || raw.match(/^(.+?)\s*[|:]\s*(.+)$/);
+    return m ? { who: m[1].trim(), target: m[2].trim() } : { who: '', target: raw };
+}
+/** [name] /ws-name: the player's own name learn (in director mode, must name who learned: "[name Mara learns Hesk]"). */
 async function learnNameOn(msg, name) {
-    const who = String(name ?? '').trim();
+    const raw = String(name ?? '').trim();
     msg.extra = msg.extra ?? {};
-    msg.extra.worldscrawl_bracket = { verb: 'name', target: who };
-    if (!who) { msg.extra.worldscrawl_bracket.status = 'rejected'; msg.extra.worldscrawl_bracket.reason = '[name] needs a name.'; return { ok: false, reason: '[name] needs a name.' }; }
-    const r = await learnName(msg, { target: who, heard: who, source: 'bracket' });
+    msg.extra.worldscrawl_bracket = { verb: 'name', target: raw };
+    if (!raw) { msg.extra.worldscrawl_bracket.status = 'rejected'; msg.extra.worldscrawl_bracket.reason = '[name] needs a name.'; return { ok: false, reason: '[name] needs a name.' }; }
+    const { who, target } = parseNameArg(raw);
+    const chat = ctx().chat ?? [];
+    const at = Math.max(0, chat.indexOf(msg));
+    const v = viewpointAt(chat, at);
+    let learnerId = null;
+    if (who) {
+        const cast = castPack()?.npcs ?? [];
+        const folded = [...(framesOf(chat, at, cast).at(-1)?.values() ?? [])];
+        const people = folded.length ? folded : cast;
+        const hit = resolveAt(chat, at, who, people);
+        if (!hit.person) {
+            const reason = hit.tie.length ? whichOne(hit.scope, hit.tie) : `No saved person is called "${who}".`;
+            msg.extra.worldscrawl_bracket.status = 'rejected'; msg.extra.worldscrawl_bracket.reason = reason;
+            return { ok: false, reason };
+        }
+        learnerId = hit.person.id;
+    } else if (!v) {
+        const reason = 'In director mode, say who learned the name, e.g. [name] Mara learns Hesk.';
+        msg.extra.worldscrawl_bracket.status = 'rejected'; msg.extra.worldscrawl_bracket.reason = reason;
+        return { ok: false, reason };
+    }
+    const r = await learnName(msg, { target, heard: target, source: 'bracket', ...(learnerId ? { who: learnerId } : {}) });
     if (!r.ok) { msg.extra.worldscrawl_bracket.status = 'rejected'; msg.extra.worldscrawl_bracket.reason = r.reason; return r; }
     msg.extra.worldscrawl_bracket.status = 'ok';
     syncSwipeExtra(msg);
@@ -670,11 +699,11 @@ function protagonistNow(chat, present, viewer = viewpointAt(chat, chat.length - 
 /** P2b: one-time narrator note on the turn the player hopped to another character, or ''. */
 export function hopNoteNow(chat, viewer = viewpointAt(chat, (chat?.length ?? 1) - 1), people = peopleNow()) {
     const h = hopAt(chat, lastUserIndex(chat));
-    if (!h) return '';
+    if (!h || !h.to) return '';
     const cast = castPack()?.npcs ?? [];
     const pcName = castRecName(cast, h.to) || castName(cast, h.to);
-    const fromPerson = (people ?? []).find(p => p.id === h.from);
-    const fromName = fromPerson ? shownName(fromPerson, viewer, people) : castName(cast, h.from);
+    const fromPerson = h.from ? (people ?? []).find(p => p.id === h.from) : null;
+    const fromName = h.from ? (fromPerson ? shownName(fromPerson, viewer, people) : castName(cast, h.from)) : 'director mode';
     return P('narration.hop_note', { pc: pcName, from: fromName });
 }
 /** P2b: where `id` stands right before a hop at message `index` (their due NPC room, else earlier stamped position, else fallback). */
@@ -703,12 +732,14 @@ function npcPromptBits(loc) {
     const chat = ctx().chat ?? [];
     if (!pack?.npcs?.length || !chat.length || !calendarLib) return {};
     try {
-        const viewer = viewpointAt(chat, chat.length - 1);
+        const v = viewpointAt(chat, chat.length - 1);
+        const viewer = v || false; // P4: explicit false for Director mode (real names throughout, no identity lines)
+        const director = !v ? P('narration.director') : '';
         const people = peopleNow();
         const env = npcEnv(chat, loc);
         const present = presentAt(chat, chat.length - 1, pack.npcs, env);
-        const protagonist = protagonistNow(chat, present, viewer, people); // P1b: the character the player controls, never under People here
-        const hopNote = hopNoteNow(chat, viewer, people); // P2b: one-time note on a hop turn
+        const protagonist = protagonistNow(chat, present, v, people); // P1b: the character the player controls, never under People here
+        const hopNote = hopNoteNow(chat, v, people); // P2b: one-time note on a hop turn
         const lore = fedLore(loc).map(c => c.text).join('\n'); // absence lines only for {{npc:id}} in lore being fed
         let elsewhere = false;
         const absent = absentAt(chat, chat.length - 1, pack.npcs, env, { lore, present, onOffmap: () => { elsewhere = true; } });
@@ -723,9 +754,9 @@ function npcPromptBits(loc) {
             comings: comings.length ? [P('narration.npc_comings', { lines: comings.join('\n') })] : [],
             notFound: notFoundLines(chat, pack.npcs, present, viewer, people),
         };
-        if (!present.length && !absent.length) return { after, protagonist, hopNote };
+        if (!present.length && !absent.length) return { after, protagonist, hopNote, director };
         if (elsewhere) absent.push(P('narration.offmap_found'));
-        if (!present.length) return { npcs_present: `(none)\n${absent.join('\n')}`, npc_focus: '', after, protagonist, hopNote };
+        if (!present.length) return { npcs_present: `(none)\n${absent.join('\n')}`, npc_focus: '', after, protagonist, hopNote, director };
         const ui = lastUserIndex(chat);
         const stored = ui >= 0 ? chat[ui]?.extra?.[FOCUS_KEY] : null;
         const said = ui >= 0 ? chat[ui]?.mes ?? '' : '';
@@ -737,10 +768,10 @@ function npcPromptBits(loc) {
         const sl = npcSlices(present, focus, { tiers, pc: env.pc, gate, lines: { alongDue, said }, people, viewer });
         // P3a (N5, §4.3): one identity line per masked person + grouped knowledge notes in Who knows what; identity lines join gateLines.
         const knowledge = knowledgeBlock({
-            present, protagonist: protagonistPerson(chat, viewer, people), viewer, people, tiers, focus, gateLines,
+            present, protagonist: protagonistPerson(chat, v, people), viewer, people, tiers, focus, gateLines,
             onDrop: line => noteCall(undefined, { kind: 'knowledge', status: 'skipped', reason: `knowledge note dropped (cap 8): ${line}` }),
         });
-        return { ...sl, ...(absent.length ? { npcs_present: `${sl.npcs_present}\n${absent.join('\n')}` } : {}), after, protagonist, hopNote, knowledge };
+        return { ...sl, ...(absent.length ? { npcs_present: `${sl.npcs_present}\n${absent.join('\n')}` } : {}), after, protagonist, hopNote, director, knowledge };
     } catch (e) { console.warn('[WorldScrawl] npcs', e.message); return {}; }
 }
 const DRAMATIC_RE = /\b(attacks?|stab(?:s|bed)?|rescues?|sav(?:e|es|ed)|kills?)\b/i;
@@ -758,7 +789,9 @@ async function askWho(loc, said, present) {
     await ensurePrompts();
     const opts = [...present.map(p => ({ key: handleOf(p.id), label: shownName(p) })), { key: 'nobody', label: P('npc.who_nobody') }];
     const v = viewpointNow(ctx().chat ?? []);
-    const prompt = P('npc.who', { pc: (v ? castRecName(castPack()?.npcs ?? [], v) : '') || P('npc.who_no_pc'), place: displayName(loc), said: String(said ?? '').slice(0, 800), options: optionLines(opts) });
+    const prompt = v
+        ? P('npc.who', { pc: castRecName(castPack()?.npcs ?? [], v) || P('npc.who_no_pc'), place: displayName(loc), said: String(said ?? '').slice(0, 800), options: optionLines(opts) })
+        : P('npc.who_director', { place: displayName(loc), said: String(said ?? '').slice(0, 800), options: optionLines(opts) });
     const hit = await askValid('who', prompt, pickKey(opts));
     return hit?.key && hit.key !== 'nobody' ? present.find(p => handleOf(p.id) === hit.key)?.id ?? null : null;
 }
@@ -798,10 +831,13 @@ async function prepareNpcs(userMsg) {
         // M3b slice 3: whoever is away from the player on a new day or a new schedule entry is back in their base outfit.
         for (const x of redressDue(chat, index, pack.npcs, env)) addNpcStamp(userMsg, { type: 'npc_redress', id: x.id, why: x.why });
         let present = presentAt(chat, index, pack.npcs, env);
-        for (const p of present) {
-            if (attitudeOf(p).value !== 'unknown') continue;
-            const value = await askDisposition(p, said);
-            addNpcStamp(userMsg, { type: 'npc_disposition', id: p.id, value, reason: value === 'indifferent' ? 'No strong impression.' : '', ...(DRAMATIC_RE.test(said) ? { dramatic: true } : {}) });
+        const vAt = viewpointAt(chat, index);
+        if (vAt) { // P4 (§3): no first-meeting attitude question in director mode
+            for (const p of present) {
+                if (attitudeOf(p, vAt).value !== 'unknown') continue;
+                const value = await askDisposition(p, said);
+                addNpcStamp(userMsg, { type: 'npc_disposition', id: p.id, who: vAt, value, reason: value === 'indifferent' ? 'No strong impression.' : '', ...(DRAMATIC_RE.test(said) ? { dramatic: true } : {}) });
+            }
         }
         present = presentAt(chat, index, pack.npcs, env);
         const rules = focusRules(said, present);
@@ -986,7 +1022,9 @@ async function askRememberTry(id, name, { kind, hint, keep, noTimeout, out }) {
     let got = null;
     for (let t = 0; t < 2 && !got; t++) {
         let raw = null, cause = '';
-        try { raw = await gen(kind, { prompt, systemPrompt: P('npc.remember_system', { reply: baseReply('json'), pc: pcName(), fact_rules: P('npc.fact_rules'), memory_rules: P('npc.memory_rules'), garments: garmentList() }), responseLength: REMEMBER_LENGTH }, { at: id, shown: 'card', retry: t > 0, timeout: noTimeout ? 0 : callTimeoutMs(), cancelKey: nid ? rememberKey(nid) : null }); } catch (e) {
+        const vRem = viewpointAt(chat, id);
+        const remSys = vRem ? P('npc.remember_system', { reply: baseReply('json'), pc: pcName(), fact_rules: P('npc.fact_rules'), memory_rules: P('npc.memory_rules'), garments: garmentList() }) : P('npc.remember_system_director', { reply: baseReply('json'), fact_rules: P('npc.fact_rules'), memory_rules: P('npc.memory_rules'), garments: garmentList() });
+        try { raw = await gen(kind, { prompt, systemPrompt: remSys, responseLength: REMEMBER_LENGTH }, { at: id, shown: 'card', retry: t > 0, timeout: noTimeout ? 0 : callTimeoutMs(), cancelKey: nid ? rememberKey(nid) : null }); } catch (e) {
             cause = rememberFailure(null, e);
             if (e?.code === 'timeout' || e?.code === 'cancelled') {
                 markLast(id, kind, 'failed', `no usable person: ${cause}`);
@@ -1098,10 +1136,13 @@ async function keepRememberNow(c, msg, card, id, edited) {
     const taken = new Set(knownNpcNames(chat));
     const newId = freeId(got.name, taken);
     addNpcStamp(msg, { type: 'npc_create', id: newId, record: rememberRecord(got) });
-    if (got.disposition) addNpcStamp(msg, { type: 'npc_disposition', id: newId, value: got.disposition.value, reason: got.disposition.reason ?? '', dramatic: true });
-    // No attitude in the answer: the first-meeting rule (unknown becomes indifferent, "just met"), so the next reply does
-    // not ask a first-attitude question for someone the player has already met.
-    else addNpcStamp(msg, { type: 'npc_disposition', id: newId, value: 'indifferent', reason: 'just met' });
+    const vKeep = viewpointAt(chat, at);
+    if (vKeep) { // P4 (N7): in director mode, Remember leaves the starting attitude unknown
+        if (got.disposition) addNpcStamp(msg, { type: 'npc_disposition', id: newId, who: vKeep, value: got.disposition.value, reason: got.disposition.reason ?? '', dramatic: true });
+        // No attitude in the answer: the first-meeting rule (unknown becomes indifferent, "just met"), so the next reply does
+        // not ask a first-attitude question for someone the player has already met.
+        else addNpcStamp(msg, { type: 'npc_disposition', id: newId, who: vKeep, value: 'indifferent', reason: 'just met' });
+    }
     if (edited?.storeWarnings?.length) noteCall(at, { kind: 'store check', status: 'warn', reason: `⚠ Remember ${got.name}: ${edited.storeWarnings.map(w => w.message).join(' ')}` });
     // What they already remember from the story: the same npc_memory note the tracker writes (editable and deletable as one).
     // P3b (§2.6): apply [id|disguised] marker deterministically from folded sees/inView state at this message.
@@ -1139,7 +1180,7 @@ async function discardRemember(id) {
 /** Unsaved people the narrator flagged ([ws_flag: npc | Name]) in the scene holding message `id`, most recent first, with counts. */
 export function flaggedInScene(chat, id) {
     if (id < 0 || !chat?.length) return [];
-    const at = i => vPositionOf(chat, i)?.address || '';
+    const at = i => scenePositionOf(chat, i)?.address || '';
     const declined = declinesInScene(chat, id, at);
     return flaggedPeople(chat, sceneStartOf(chat, id, at), id, { known: knownNpcNames(chat), declined: [...declined], threshold: SUGGEST_AFTER });
 }
@@ -1243,11 +1284,12 @@ async function npcPreview(d) {
     const c = ctx(), chat = c.chat ?? [];
     if (!d?.chatId || d.chatId !== (c.chatId ?? c.getCurrentChatId?.())) return { ok: false, error: 'That chat is not open in SillyTavern any more.' };
     const state = previewState(chat, castPack()?.npcs ?? []);
-    const reqViewer = typeof d.viewer === 'string' && d.viewer && state.has(d.viewer) ? d.viewer : viewpointNow(chat);
+    const explicitDir = d.viewer === DIRECTOR || d.viewer === false;
+    const reqViewer = explicitDir ? false : (typeof d.viewer === 'string' && d.viewer && state.has(d.viewer) ? d.viewer : (viewpointNow(chat) || false));
     const person = previewPerson(state, String(d.id ?? ''), reqViewer);
     if (!person) return { ok: false, error: 'That person is not in this chat.' };
     const nameKnown = d.nameKnown === 'known' || d.nameKnown === 'unknown' ? d.nameKnown : 'chat';
-    const pc = (reqViewer && state.get(reqViewer)?.name) || pcName();
+    const pc = (typeof reqViewer === 'string' && state.get(reqViewer)?.name) || pcName();
     return { ok: true, ...tierPreview(person, { people: [...state.values()], pc, nameKnown, viewer: reqViewer }) };
 }
 async function npcChatEdit(d) {
@@ -1398,7 +1440,7 @@ async function applyFacts({ carry = false, type = 'normal' } = {}) {
     // The prompt choke point: every person name in the block goes through the portal (the gated name line renders here).
     try {
         const people = peopleNow();
-        const viewer = viewpointAt(ctx().chat ?? [], Math.max(0, (ctx().chat?.length ?? 1) - 1));
+        const viewer = viewpointAt(ctx().chat ?? [], Math.max(0, (ctx().chat?.length ?? 1) - 1)) || false;
         text = maskText(text, people, { viewer }); reminder = maskText(reminder, people, { viewer });
         // The check: an unknown person's name or alias left in the block (outside the gated lines) is a leak. Never blocks the turn.
         const leaks = nameLeaks(gateLines.reduce((t, g) => t.split(g).join(''), `${text}\n${reminder}`), people, { viewer });

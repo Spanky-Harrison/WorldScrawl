@@ -13,7 +13,7 @@ import { addCallNote, markCall, narratorNote } from './calllog.mjs';
 import { EXPIRY_LINE_KEY, genEnded, genError, genReceived, genStarted, genStopped, hostIndex, onGenFailure, setGroupBusy, turnPlayerIndex, whenIdle } from './generations.mjs';
 import { render as P, setPrompts, hasPrompts, offReason, slug } from './shared.mjs';
 import { LOC_KEY, placeStamp } from './actors.mjs';
-import { applyHop, clearPendingHop, noPickReason, pendingHop, viewpointNow, vPositionOf } from './control.mjs';
+import { DIRECTOR, applyHop, clearPendingHop, noPickReason, pendingHop, viewpointAt, viewpointNow, vPositionOf } from './control.mjs';
 import { exportRecord, freeId, nameIn, normName, resolveSchedulePlace } from './shared.mjs';
 import { NPC_KEY, FOUND_KEY, SUGGEST_AFTER, declinesInScene, focusRules, followersAt, framesOf, absentAt, npcAt, npcPlayState, npcSlices, npcWhy, narratorView, unsavedPeople, whoAt, presentAt, readBack, readRememberAnswer, recordDiff, npcTiers, askedLoreNames, takeNameFlags, takeFoundFlags, judgeFound, foundEditOk, offMapReport, scheduleAt, stampSummary, takeNpcTags, NPC_FLAG_KEY, flaggedPeople, sceneStartOf, takeNpcFlags, takeLoreFlags, loreFor, addLoreRequest, activeLore, loreRequests, LORE_KEY } from './npc.mjs';
 import { WHICH_PREFIX, addNotice, bracketIntent, helpText, noticeMes, parseBracket, unbracket } from './brackets.mjs';
@@ -302,6 +302,7 @@ async function goTarget(t) {
     if (!isOn()) { toastr.info(OFF_NOTICE); return OFF_NOTICE; }
     if (engineBusy) return 'WorldScrawl: already moving.';
     if (c.characterId === undefined && !c.groupId) { toastr.warning('Open a chat first.'); return ''; }
+    if (!viewpointNow(c.chat ?? [])) { toastr.warning('In director mode, name who is moving in your message (e.g. "Mara goes [move] north").'); return ''; }
     engineBusy = true;
     try {
         const here = await currentLocation();
@@ -391,8 +392,19 @@ async function impossibleWaitTurn(turn) {
 globalThis.worldscrawlInterceptor = async function (_chat, _size, abort, type) {
     if (offReason) return; // off (version check): the chat goes to the narrator untouched
     stripStartMarker(_chat);
-    _chat.forEach((m, i) => { if (m?.is_user && typeof m.mes === 'string' && m.mes.includes('[')) { const t = unbracket(m.mes); if (t !== m.mes) _chat[i] = { ...m, mes: t }; } });
-    if (type === 'quiet' || type === 'impersonate' || !isOn()) return;
+    _chat.forEach((m, i) => {
+        if (!m?.is_user) return;
+        let next = m;
+        if (typeof next.mes === 'string' && next.mes.includes('[')) { const t = unbracket(next.mes); if (t !== next.mes) next = { ...next, mes: t }; }
+        if (next !== m) _chat[i] = next;
+    });
+    // P4 R2: user lines in Director mode are sent as "Director". Done in 'finally' below, after a pending hop is stamped
+    // on this turn's user message, so a Character -> Director hop turn is labelled Director and a Director -> Character
+    // hop turn keeps the new protagonist's name.
+    const labelDirector = () => _chat.forEach((m, i) => {
+        if (m?.is_user && !viewpointAt(ctx().chat ?? _chat, i)) _chat[i] = { ...m, name: 'Director' };
+    });
+    if (type === 'quiet' || type === 'impersonate' || !isOn()) { labelDirector(); return; }
     try {
         const c = ctx();
         const chat = c.chat ?? [];
@@ -425,10 +437,11 @@ globalThis.worldscrawlInterceptor = async function (_chat, _size, abort, type) {
             const hopId = pendingHop(hk);
             if (hopId) {
                 clearPendingHop(hk);
+                const targetId = hopId === DIRECTOR ? null : hopId;
                 const oldPlace = vPositionOf(chat, turnAt - 1)?.address || (await currentLocation().catch(() => null))?.address || '';
                 await loadCalendar().catch(() => {});
-                const newPlace = hopTargetPlace(chat, turnAt - 1, hopId, oldPlace);
-                const hr = applyHop(chat, turnAt, hopId, castPack()?.npcs ?? [], { oldPlace, newPlace });
+                const newPlace = targetId ? hopTargetPlace(chat, turnAt - 1, targetId, oldPlace) : '';
+                const hr = applyHop(chat, turnAt, targetId, castPack()?.npcs ?? [], { oldPlace, newPlace });
                 if (hr.ok) {
                     c.updateMessageBlock?.(turnAt, turn);
                     await c.saveChat?.();
@@ -487,6 +500,7 @@ globalThis.worldscrawlInterceptor = async function (_chat, _size, abort, type) {
         }
         await applyFacts({ carry: true, type });
     } catch (e) { console.error('[WorldScrawl] interceptor failed', e); }
+    finally { labelDirector(); }
 };
 
 /** A system message (never in the prompt) carrying one world change; deleting it undoes the change. */
