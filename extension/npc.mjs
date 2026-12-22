@@ -861,7 +861,8 @@ export function framesOf(chat, index, cast = [], clock = null, { pin = true } = 
             // Drop expired appearance effects (lasts in game minutes from start; start is elapsed seconds).
             n.effects = (n.effects ?? []).filter(e => !(e.lasts > 0 && Number.isFinite(e.start) && el >= e.start + e.lasts * 60));
             // P6/M6b: drop expired temporary conditions (same clock rule: lasts in game minutes from start).
-            n.conditions = (n.conditions ?? []).filter(c => !(c.lasts > 0 && Number.isFinite(c.start) && el >= c.start + c.lasts * 60));
+            // Ast P6 R1 RISK: a condition authored in a cast file has no start; it counts from chat start (start 0), like imported activeEffects.
+            n.conditions = (n.conditions ?? []).filter(c => { const start = Number.isFinite(c.start) ? c.start : 0; return !(c.lasts > 0 && el >= start + c.lasts * 60); });
         }
         const records = composeRecords(chat, i);
         const ownersOf = id => {
