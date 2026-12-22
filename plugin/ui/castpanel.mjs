@@ -8,7 +8,7 @@
 //       inspect() -> map state's npc_inspect {who, narrator, unsaved, threshold}, chatAt() -> {msg, swipe} of the latest message, chatEdit(id, stamps, at) -> {ok, error}, highlight(addresses),
 //       decideNpc({identity, decisionRev, action, card, ref, seen, values, to}) -> {ok, error, stale} (a Changes card click, or a modifier-row Undo, run by the chat's card handler),
 //       rewriteGist({id}) -> {ok, error} (one model call, then an Approve card), splitFeatures({name, notes, features}) -> {ok, features, notes, error} }
-import { BUILDS, SIZES } from '../shared/npc.mjs';
+import { BUILDS, NPC_STATUSES, SIZES } from '../shared/npc.mjs';
 import { GIST_FIELDS, renameGistKey, suggestGistFrom } from '../shared/npc.mjs';
 import { anatomyFor, describeZones } from '../shared/zones.mjs';
 import { paperDoll } from './paperdoll.mjs';
@@ -775,6 +775,8 @@ export function castPanel(doc, io) {
 
             fieldRow('aliases', 'Other names', text('aliases', { ph: 'Hessy, Mistress Hesk' }), 'Nicknames or short forms, comma separated. Hidden from the narrator like the name until it is learned.'),
             fieldRow('pronouns', 'Pronouns', text('pronouns', { ph: 'she' })), fieldRow('kind', 'Kind', text('kind', { ph: 'human' }), 'Fed only when not human.'),
+            fieldRow('status', 'Status', sel('status', NPC_STATUSES), 'alive (default), dead, or missing. Dead and missing people are never scheduled as present.'),
+            fieldRow('statusReason', 'Status note', text('statusReason', { ph: 'killed in the ambush / vanished from town' }), 'Optional short reason shown when dead or missing.'),
             fieldRow('role', 'Role', text('role', { ph: 'landlady of the Drowned Rat' }), 'Their job or place in the world; the "who is this" line uses it.'),
             fieldRow('gist', 'Who (required)', text('gist', { ph: 'stern, watchful, sharp-tongued' }), 'A few words on who they are.'),
             section('looks', 'Looks', 'Fed while they are here and can be seen.'), effBox,
@@ -794,8 +796,10 @@ export function castPanel(doc, io) {
             splitFeaturesRow(),
             ...(part === 'all' ? outfitRows() : []),
             fieldRow('manner', 'Manner', text('manner', { area: true })), fieldRow('speech', 'Speech', text('speech')), fieldRow('says', 'Says', text('says', { ph: '"Two coppers."' })),
-            section('background', 'Background', 'Wants are saved, not fed yet. Memories from before the game are fed like memories when the player deals with them.'),
+            section('background', 'Background', 'Wants and current agenda are fed when engaged (agenda also feeds at T1 for disguised people). Memories from before the game are fed like memories when the player deals with them.'),
             fieldRow('wants', 'Wants', text('wants')),
+            fieldRow('agenda', 'Current agenda', text('agenda', { ph: 'what they are actively trying to do right now' }), 'Short-term scene goal; fed at T2 and for disguised people as the likely why.'),
+            labelled('conditions', 'Conditions', $('div', {}, rowList('conditions', [{ k: 'text', ph: 'unconscious, asleep, deafened, bound, injured…' }, { k: 'cantHear', kind: 'check', label: "can't hear", title: 'Blocks hearing spoken names even if the wording is unusual' }, { k: 'lasts', ph: 'min (opt)' }], { id: '', text: '', cantHear: false, lasts: '' }, 'Add condition'), warnEl('conditions.warn'))),
             ...(chatMode ? [] : [fieldRow('memory', 'Before the game (one memory per line)', lines('memory'))]));
         if (part === 'outfit') form.append(section('outfit', 'Outfit', 'Fed when the player looks at or deals with them: what they wear and carry.'), ...outfitRows());
         const knowsSel = $('select', { class: 'pf-input cf-knows' }, ...Object.entries(REL_SHOWN).map(([v, t]) => $('option', { value: v }, t)));

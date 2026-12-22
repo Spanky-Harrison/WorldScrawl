@@ -6,8 +6,8 @@
 
 import { npc } from './shared.mjs';
 
-const { nameIn, normName, checkStoredText, isDistinctiveUnknownAs } = npc;
-export { isDistinctiveUnknownAs };
+const { nameIn, normName, checkStoredText, isDistinctiveUnknownAs, canHear } = npc;
+export { isDistinctiveUnknownAs, canHear };
 
 // The wiring scene.mjs gives the portal: the chat's Reveal names switch, the handle salt (the chat), the map's
 // place names (left untouched by masking: "Hesk's Room" is a place, not a person), and the cast as it is now (people).
@@ -288,6 +288,9 @@ export function judgeLearn({ person, learner = selfId(), v = selfId(), people = 
     const isV = !lId || (!!v && lId === v);
     const whoLabel = isV ? 'the player' : (lRec?.name || lId);
     if (!isV && !present.some(p => p.id === lId)) return { ok: false, reason: `${whoLabel} is not here` };
+    // P6/M6b (#11): "present" for hearing excludes anyone who cannot hear (unconscious, asleep, deafened, gagged, too far, dead/missing).
+    if (lRec && (lRec.status === 'dead' || lRec.status === 'missing')) return { ok: false, reason: `${whoLabel} is ${lRec.status}` };
+    if ((!saidOnly || !isV) && lRec && !canHear(lRec)) return { ok: false, reason: `${whoLabel} cannot hear right now` };
     if (knowsRow(person, learner, people ?? present).state === 'named' || !person.unknownAs) return { ok: false, reason: `${whoLabel} already knows ${person.name}'s name` };
     if (!isNameOf(person, heard)) return { ok: false, reason: `"${String(heard ?? '').trim()}" is not ${person.name}'s name` };
     const name = namesOf(person).find(n => nameIn(heard, n) || normName(n) === normName(heard)) ?? heard;

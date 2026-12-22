@@ -131,7 +131,12 @@ function openMapChannel() {
         }
         if (ev.data?.type === 'npc_chat_edit') {
             const d = ev.data;
-            npcChatEdit(d).then(r => ch.postMessage({ type: 'npc_chat_edit_result', req: d.req, ...r })).catch(e => ch.postMessage({ type: 'npc_chat_edit_result', req: d.req, ok: false, error: e.message }));
+            npcChatEdit(d).then(async r => {
+                // P6 (M6b): the state broadcast is debounced (150 ms), so the Cast pane could still hold the
+                // pre-edit play state when the save returns and Edit is reopened at once. Send the fresh state first.
+                if (r?.ok) { try { ch.postMessage(await mapState()); } catch (e) { console.warn('[WorldScrawl] map state after chat edit failed', e); } }
+                ch.postMessage({ type: 'npc_chat_edit_result', req: d.req, ...r });
+            }).catch(e => ch.postMessage({ type: 'npc_chat_edit_result', req: d.req, ok: false, error: e.message }));
         }
         // M4d: the Cast pane's narrator preview: read-only (it stamps nothing and changes nothing that is fed).
         if (ev.data?.type === 'npc_preview') {
