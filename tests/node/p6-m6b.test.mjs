@@ -740,3 +740,80 @@ test('P6 mutant D02: a condition_end by ref carries the ref text onto the stamp'
         assert.match(NPC.stampSummary(end, 'Hesk'), /condition ended — yawning/);
     });
 });
+
+// 9. Ast R1 review fixes
+test('P6 Ast R1: a cast-file condition with lasts and no start stays until lasts*60 and expires from chat start', () => {
+    const rec = validateRecord({
+        ...person({ id: 'hesk', name: 'Hesk Varn', schedule: [{ place: TAVERN, activity: 'wiping', from: '00:00', to: '23:59' }] }),
+        conditions: [{ id: 'asleep', text: 'asleep', lasts: 30 }, { id: 'limp', text: 'limp' }],
+    }, { file: 'hesk.json' });
+    assert.equal(rec.ok, true, JSON.stringify(rec));
+    const authored = rec.conditions.find(c => c.text === 'asleep');
+    assert.equal(authored.lasts, 30);
+    assert.equal(Number.isFinite(authored.start), false, 'cast-file conditions carry no start: ' + JSON.stringify(authored));
+    const chat = [msg(false, 'Start.'), msg(false, 'After 29m.'), msg(false, 'After 30m.'), msg(false, 'After 2h.')];
+    const times = [0, 29 * 60, 30 * 60, 7200];
+    const frames = NPC.framesOf(chat, chat.length - 1, [rec], i => ({ elapsed: times[i] }));
+    assert.deepEqual(frames[0].get('hesk').conditions.map(c => c.text).sort(), ['asleep', 'limp'], 'active at chat start');
+    assert.deepEqual(frames[1].get('hesk').conditions.map(c => c.text).sort(), ['asleep', 'limp'], 'still active at 29m');
+    assert.deepEqual(frames[2].get('hesk').conditions.map(c => c.text), ['limp'], 'timed authored condition expires at 30m');
+    assert.deepEqual(frames[3].get('hesk').conditions.map(c => c.text), ['limp'], 'untimed authored condition stays');
+
+    // A live stamp with its own start still counts from that start, not from 0.
+    const chat2 = [
+        msg(false, 'Start.'),
+        msg(false, 'Stamped at 1h.', { worldscrawl_npc: [{ v: 2, type: 'npc_condition', id: 'hesk', text: 'drowsy', lasts: 30, start: 3600 }] }),
+        msg(false, 'At 1h29m.'),
+        msg(false, 'At 1h30m.'),
+    ];
+    const t2 = [0, 3600, 3600 + 29 * 60, 3600 + 30 * 60];
+    const plain = validateRecord(person({ id: 'hesk', name: 'Hesk Varn', schedule: [{ place: TAVERN, activity: 'wiping', from: '00:00', to: '23:59' }] }), { file: 'hesk.json' });
+    const f2 = NPC.framesOf(chat2, chat2.length - 1, [plain], i => ({ elapsed: t2[i] }));
+    assert.deepEqual(f2[2].get('hesk').conditions.map(c => c.text), ['drowsy'], 'stamped condition active before its own 30m');
+    assert.deepEqual(f2[3].get('hesk').conditions.map(c => c.text), [], 'stamped condition expires 30m after its start');
+});
+
+test('P6 Ast R1: tracker reveal to "here" skips present listeners who cannot hear and credits those who can', async () => {
+    await withCast({
+        heskOpts: { secrets: [{ id: 'debt', text: 'Stole forty silver from the guild chest', cover: 'Settled her debts long ago' }] },
+        brynOpts: { conditions: [{ id: 'asleep', text: 'asleep' }] },
+    }, async (c) => {
+        const idx = reply(c, 'Hesk tells everyone in the room about the guild chest.');
+        const listed = scene.listedPeople(c.chat, idx, { address: TAVERN });
+        const heskRow = listed.find(p => p.npcId === 'hesk');
+        assert.ok(heskRow, 'hesk is listed: ' + JSON.stringify(listed.map(p => p.npcId)));
+        const parsed = readTrackerAnswer(JSON.stringify({ place: null, people: [
+            { id: heskRow.id, action: 'reveal', secret: 'debt', to: 'here' },
+        ] }));
+        await applyTrackerResult(idx, parsed);
+        const tos = (c.chat[idx].extra.worldscrawl_npc ?? []).filter(s => s.type === 'npc_reveal').map(s => s.to).sort();
+        assert.ok(tos.includes('mara'), 'awake Mara hears the spoken secret: ' + JSON.stringify(tos));
+        assert.ok(!tos.includes('bryn'), 'sleeping Bryn must not be credited with the spoken "here" secret: ' + JSON.stringify(tos));
+    });
+    await withCast({
+        heskOpts: { secrets: [{ id: 'debt', text: 'Stole forty silver from the guild chest', cover: 'Settled her debts long ago' }] },
+        brynOpts: { conditions: [{ id: 'plugs', text: 'wearing wax earplugs', cantHear: true }] },
+    }, async (c) => {
+        const idx = reply(c, 'Hesk tells everyone in the room about the guild chest.');
+        const heskRow = scene.listedPeople(c.chat, idx, { address: TAVERN }).find(p => p.npcId === 'hesk');
+        const parsed = readTrackerAnswer(JSON.stringify({ place: null, people: [
+            { id: heskRow.id, action: 'reveal', secret: 'debt', to: 'here' },
+        ] }));
+        await applyTrackerResult(idx, parsed);
+        const tos = (c.chat[idx].extra.worldscrawl_npc ?? []).filter(s => s.type === 'npc_reveal').map(s => s.to).sort();
+        assert.ok(tos.includes('mara'), 'awake Mara hears the spoken secret: ' + JSON.stringify(tos));
+        assert.ok(!tos.includes('bryn'), 'Bryn with cantHear must not be credited: ' + JSON.stringify(tos));
+    });
+    await withCast({
+        heskOpts: { secrets: [{ id: 'debt', text: 'Stole forty silver from the guild chest', cover: 'Settled her debts long ago' }] },
+    }, async (c) => {
+        const idx = reply(c, 'Hesk tells everyone in the room about the guild chest.');
+        const heskRow = scene.listedPeople(c.chat, idx, { address: TAVERN }).find(p => p.npcId === 'hesk');
+        const parsed = readTrackerAnswer(JSON.stringify({ place: null, people: [
+            { id: heskRow.id, action: 'reveal', secret: 'debt', to: 'here' },
+        ] }));
+        await applyTrackerResult(idx, parsed);
+        const tos = (c.chat[idx].extra.worldscrawl_npc ?? []).filter(s => s.type === 'npc_reveal').map(s => s.to).sort();
+        assert.deepEqual(tos, ['bryn', 'mara'], 'everyone awake here is credited: ' + JSON.stringify(tos));
+    });
+});
