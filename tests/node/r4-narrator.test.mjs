@@ -50,6 +50,8 @@ const SAMPLE = {
     covers: 'says she wants nothing to do with the river trade',
     owner: 'The landlady', about: ' (says: "settled her debts")', status: 'not known to Your character',
     text: 'owes the brewer money', cover: 'settled her debts',
+    // P6/M6b: status, temporary conditions, and current agenda.
+    conditions: 'unconscious; sprained ankle', agenda: 'slip the ledger out before dusk',
 };
 const fillFor = (def, party) => Object.fromEntries((def.placeholders ?? []).map(ph => {
     assert.ok(ph.name in SAMPLE, `${def.id}: add a sample value for {{${ph.name}}} to the R4 grammar table`);
