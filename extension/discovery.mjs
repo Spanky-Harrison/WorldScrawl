@@ -23,7 +23,7 @@ import { decideNpc, epochOf, fillCandidate, findStamp, makeOwner, personOps } fr
 import { appearanceScope, fieldUnchanged, junkAppearanceIntent, normalizeAppearanceItem, opForTarget, resolveTarget } from './npceffects.mjs';
 import { liveOps, messageKey, pinBaseline, readBaselineMap, reviewFields } from './replay.mjs';
 import { effectWhat, trackerExpiryLines } from './npcexpiry.mjs';
-import { findPerson, handleOf, markDisguisedMemory, maskForModel, shownName, storeCheck } from './names.mjs';
+import { canHear, findPerson, handleOf, markDisguisedMemory, maskForModel, shownName, storeCheck } from './names.mjs';
 import { REWRITE_NOT_JUDGED, judgeRewrite } from './arearewrite.mjs';
 import { withWait } from './work.mjs';
 import { placeName } from './schedulepick.mjs';
@@ -558,7 +558,7 @@ async function applyReveals(id, reveals, source, present = null) {
         const rawList = row.to == null ? (v ? [v] : []) : Array.isArray(row.to) ? row.to : String(row.to).split(',').map(t => t.trim()).filter(Boolean);
         const recipients = new Set();
         for (const token of rawList) {
-            if (token.toLowerCase() === 'here') { for (const p of everyoneHere) if (p.id !== target.id) recipients.add(p.id); continue; }
+            if (token.toLowerCase() === 'here') { for (const p of everyoneHere) if (p.id !== target.id && canHear(p)) recipients.add(p.id); continue; } // Ast P6 R1: a spoken "here" secret only reaches listeners who can hear
             const hit = resolveAt(c.chat, id, token, folded, { noteAt: id }).person;
             if (!hit) { noteCall(id, { kind: 'npc_reveal', status: 'skipped', reason: `${target.name || target.id}: no saved person matched "${token}" (to)` }); continue; } // name-ok: call log
             if (hit.id !== target.id) recipients.add(hit.id);
